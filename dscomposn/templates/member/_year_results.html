@@ -35,6 +35,8 @@
         {% if yr.show_result %}
           {% if yr.result and yr.result.passed %}
             <span class="badge bg-success"><i class="bi bi-trophy-fill me-1"></i>ผ่านการคัดเลือกเข้าค่าย 2</span>
+          {% elif yr.camp2_candidate and yr.camp2_candidate.source == 'extra' and yr.camp2_candidate.status == 'confirmed' %}
+            <span class="badge bg-success"><i class="bi bi-trophy-fill me-1"></i>ผ่านเข้าค่าย 2 (เพิ่มเติม)</span>
           {% elif yr.result %}
             <span class="badge bg-secondary">ไม่ผ่านการคัดเลือกเข้าค่าย 2</span>
           {% else %}

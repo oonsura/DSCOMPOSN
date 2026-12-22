@@ -354,7 +354,7 @@ def profile(request):
                 return redirect('composn:profile')
 
     from food.certificate_pdf import check_certificate_eligibility
-    from food.models import CertificateYearStatus, ScoreApproval
+    from food.models import CertificateYearStatus, ScoreApproval, user_has_camp2_exam_rights
     summary = rights.member_rights_summary(user)
     open_request = SchoolChangeRequest.objects.filter(user=user, is_cleared=False).first()
     raw_levels = [
@@ -405,10 +405,11 @@ def profile(request):
         }
     cert_year_published = CertificateYearStatus.is_year_published(cert_year)
     cohort_approved = ScoreApproval.is_year_approved(cert_year)
+    profile_has_camp2_exam_rights = user_has_camp2_exam_rights(user)
     show_profile_exam_status = (
         ((not summary['is_current_student']) and summary['status'] != 'หมดสิทธิ์')
         or cohort_approved
-        or bool(user.camp2_code)
+        or profile_has_camp2_exam_rights
     )
     open_exam_seats = []
     if not user.camp2_code:
@@ -439,6 +440,7 @@ def profile(request):
         'cert_eligibility': cert_eligibility,
         'cert_year_published': cert_year_published,
         'show_profile_exam_status': show_profile_exam_status,
+        'profile_has_camp2_exam_rights': profile_has_camp2_exam_rights,
         'open_exam_seats': open_exam_seats,
     }
     return render(request, 'member/profile.html', ctx)

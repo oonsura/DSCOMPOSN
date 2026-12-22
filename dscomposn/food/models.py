@@ -964,6 +964,78 @@ class Camp2Candidate(models.Model):
         return f'{self.user} ปี {self.academic_year} ({self.get_source_display()} - {self.get_status_display()})'
 
 
+def user_has_camp2_in_year(user, year, result=None, camp2_candidate=None, use_record=None, camp2_year=None):
+    """ตรวจว่าในปีการศึกษา `year` (ที่อนุมัติประกาศผลแล้ว) นักเรียนมีสิทธิ์สอบท้ายค่าย 2 หรือไม่"""
+    year_int = int(year)
+    if result is not None and result.passed:
+        return True
+    if camp2_candidate is not None and (
+        bool(camp2_candidate.assigned_camp2_code)
+        or camp2_candidate.source == Camp2Candidate.SOURCE_INITIAL
+        or (
+            camp2_candidate.source == Camp2Candidate.SOURCE_EXTRA
+            and camp2_candidate.status == Camp2Candidate.STATUS_CONFIRMED
+        )
+    ):
+        return True
+    if user.camp2_code:
+        if camp2_year is None:
+            m_c2 = re.match(r'^(\d{2})', user.camp2_code)
+            camp2_year = (2500 + int(m_c2.group(1))) if m_c2 else None
+        if camp2_year is None or camp2_year <= year_int:
+            return True
+    if use_record is not None and int(use_record.camp_level) == 2:
+        return True
+    return False
+
+
+def user_has_camp2_exam_rights(user):
+    """ตรวจว่าปัจจุบันนักเรียนมีสิทธิ์สอบท้ายค่าย 2 แล้วหรือไม่ (สำหรับหน้าข้อมูลส่วนตัว)"""
+    if user.camp2_code:
+        return True
+    from composn.models import RightsRound, UseRecord
+    cohort_year = user.base_academic_year
+    used_records = {
+        int(r.academic_year): r
+        for r in UseRecord.objects.filter(user=user, is_used=True).select_related('rights_round')
+    }
+    visible_years = []
+    candidate_years = set(used_records.keys())
+    if cohort_year:
+        candidate_years.add(int(cohort_year))
+    if not candidate_years:
+        return False
+    approved_years = set(
+        ScoreApproval.objects.filter(academic_year__in=candidate_years, is_approved=True)
+        .values_list('academic_year', flat=True)
+    )
+    for y in candidate_years:
+        if y not in approved_years:
+            continue
+        if cohort_year and int(y) == int(cohort_year):
+            visible_years.append(y)
+        else:
+            rec = used_records.get(y)
+            if rec is None:
+                continue
+            if rec.rights_round_id and rec.rights_round.is_open:
+                continue
+            if RightsRound.objects.filter(academic_year=y, camp_level=rec.camp_level, is_open=True).exists():
+                continue
+            visible_years.append(y)
+    if not visible_years:
+        return False
+    if QualificationResult.objects.filter(user=user, academic_year__in=visible_years, passed=True).exists():
+        return True
+    if Camp2Candidate.objects.filter(user=user, academic_year__in=visible_years).filter(
+        models.Q(assigned_camp2_code__gt='')
+        | models.Q(source=Camp2Candidate.SOURCE_INITIAL)
+        | models.Q(source=Camp2Candidate.SOURCE_EXTRA, status=Camp2Candidate.STATUS_CONFIRMED)
+    ).exists():
+        return True
+    return any(used_records[y].camp_level == 2 for y in visible_years if y in used_records)
+
+
 def member_year_results(user):
     """ข้อมูลคะแนน/เวลาเรียน/ผลการคัดเลือกของนักเรียน แยกตามปีการศึกษา (ปีล่าสุดอยู่บนสุด)
     - ปีที่เข้าอบรม (ปีรุ่นของนักเรียน): แสดงเวลาเรียน + คะแนน (เฉพาะหมวดที่เปิดแสดงผล) + ผลคัดเลือกเมื่อ Admin อนุมัติ
@@ -1110,12 +1182,13 @@ def member_year_results(user):
             item['show_result'] = True
         if item['show_result']:
             item['show_exam_status'] = True
-            has_camp2_in_year = bool(
-                user.camp2_code and (
-                    (item['result'] is not None and item['result'].passed and (camp2_year is None or camp2_year <= year))
-                    or (camp2_year is not None and camp2_year <= year)
-                    or (rec is not None and rec.camp_level == 2)
-                )
+            has_camp2_in_year = user_has_camp2_in_year(
+                user,
+                year,
+                result=item['result'],
+                camp2_candidate=item['camp2_candidate'],
+                use_record=rec,
+                camp2_year=camp2_year,
             )
             if has_camp2_in_year:
                 item['exam_status_camp'] = 2

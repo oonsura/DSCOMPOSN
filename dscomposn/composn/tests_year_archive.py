@@ -356,3 +356,97 @@ class YearArchiveTests(TestCase):
     def test_view_requires_admin(self):
         resp = self.client.get(reverse('composn:admin_year_archives'))
         self.assertNotEqual(resp.status_code, 200)
+
+
+class Camp2ExamStatusBeforeCodesTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('1234')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+        self.m_pass = User.objects.create_user('69DS11', role=User.ROLE_MEMBER, academic_year=2569, current_level='ม.4')
+        self.m_fail = User.objects.create_user('69DS12', role=User.ROLE_MEMBER, academic_year=2569, current_level='ม.4')
+        self.m_extra = User.objects.create_user('69DS13', role=User.ROLE_MEMBER, academic_year=2569, current_level='ม.4')
+        self.m_rights = User.objects.create_user('68DS10', role=User.ROLE_MEMBER, academic_year=2568, current_level='ม.4')
+        for u in (self.m_pass, self.m_fail, self.m_extra, self.m_rights):
+            u.set_password('x1234567')
+            u.is_first_login = False
+            u.save()
+
+    def test_exam_status_shown_immediately_after_approval_before_codes(self):
+        from composn.models import RightsRound, UseRecord
+        from food.models import Camp2Candidate, QualificationResult, ScoreApproval
+
+        QualificationResult.objects.create(academic_year=2569, user=self.m_pass, total=90, rank=1, passed=True)
+        QualificationResult.objects.create(academic_year=2569, user=self.m_fail, total=50, rank=2, passed=False)
+        QualificationResult.objects.create(academic_year=2569, user=self.m_extra, total=45, rank=3, passed=False)
+
+        # 1. ก่อนอนุมัติประกาศผล ยังไม่แสดงสถานะสิทธิ์สอบท้ายค่าย
+        self.client.force_login(self.m_pass)
+        prof_before = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_before = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 1', prof_before)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', prof_before)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 1', tr_before)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_before)
+
+        # 2. หลังอนุมัติประกาศผล (ยังไม่กำหนดรหัสค่าย 2: camp2_code=None)
+        ScoreApproval.objects.create(academic_year=2569, is_approved=True, approved_by=self.admin)
+        prof_pass = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_pass = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', prof_pass)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 1', prof_pass)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', tr_pass)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 1', tr_pass)
+
+        # นักเรียนไม่ผ่านยังแสดง มีสิทธิ์สอบท้ายค่าย 1
+        self.client.force_login(self.m_fail)
+        prof_fail = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_fail = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', prof_fail)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', prof_fail)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', tr_fail)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_fail)
+
+        # 3. นักเรียนใช้สิทธิ์ปี 2569 ที่ผ่านคัดเลือก (ยังไม่มีรหัสค่าย 2)
+        ScoreApproval.objects.create(academic_year=2568, is_approved=True, approved_by=self.admin)
+        QualificationResult.objects.create(academic_year=2568, user=self.m_rights, total=55, rank=20, passed=False)
+        rr = RightsRound.objects.create(academic_year=2569, camp_level=1, is_open=False)
+        UseRecord.objects.create(
+            user=self.m_rights, rights_round=rr, academic_year=2569, camp_level=1,
+            rights_code='68DS10', grade_level='ม.5', is_used=True,
+        )
+        QualificationResult.objects.create(academic_year=2569, user=self.m_rights, total=88, rank=1, passed=True)
+        self.client.force_login(self.m_rights)
+        prof_rights = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_69 = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        tr_68 = self.client.get(reverse('composn:training_scores_year', args=[2568])).content.decode('utf-8')
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', prof_rights)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', tr_69)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', tr_68)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_68)
+
+        # 4. นักเรียนพิจารณาเพิ่มเติม (1.2) ยอมรับ -> ค่าย 2 / สละสิทธิ์ -> ค่าย 1
+        cand = Camp2Candidate.objects.create(
+            academic_year=2569, user=self.m_extra,
+            source=Camp2Candidate.SOURCE_EXTRA, status=Camp2Candidate.STATUS_CONFIRMED,
+        )
+        self.client.force_login(self.m_extra)
+        prof_ext = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_ext = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', prof_ext)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', tr_ext)
+        self.assertIn('ผ่านเข้าค่าย 2 (เพิ่มเติม)', tr_ext)
+
+        cand.status = Camp2Candidate.STATUS_WAIVED
+        cand.save(update_fields=['status'])
+        prof_ext_w = self.client.get(reverse('composn:profile')).content.decode('utf-8')
+        tr_ext_w = self.client.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', prof_ext_w)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', prof_ext_w)
+        self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', tr_ext_w)
+        self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_ext_w)
