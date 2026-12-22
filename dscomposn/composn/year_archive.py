@@ -44,6 +44,7 @@ SEEDS = [
     ('composn.RightsRound', {'academic_year': '{y}'}),
     ('composn.UseRecord', {'academic_year': '{y}'}),
     ('composn.ArchiveRecord', {'academic_year': '{y}'}),
+    ('composn.LevelChangeRequest', {'academic_year': '{y}'}),
     ('food.Attendance', {'academic_year': '{y}'}),
     ('food.AcademicYearConfig', {'academic_year': '{y}'}),
     ('food.TrainingDate', {'academic_year': '{y}'}),

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from .models import (
-    ArchiveRecord, AuditLog, RightsRound, SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User,
+    ArchiveRecord, AuditLog, LevelChangeRequest, RightsRound, SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User,
 )
 
 
@@ -51,6 +51,11 @@ class RightsRoundAdmin(admin.ModelAdmin):
 @admin.register(SchoolChangeRequest)
 class SchoolChangeRequestAdmin(admin.ModelAdmin):
     list_display = ('user', 'new_school_name', 'status', 'is_cleared', 'created_at')
+
+
+@admin.register(LevelChangeRequest)
+class LevelChangeRequestAdmin(admin.ModelAdmin):
+    list_display = ('user', 'academic_year', 'old_level', 'new_level', 'status', 'is_cleared', 'created_at')
 
 
 @admin.register(AuditLog)

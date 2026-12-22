@@ -38,7 +38,7 @@ from .html_sanitize import sanitize_announcement_html
 from .logo_utils import convert_existing_setting_logos_to_transparent, process_logo_upload
 from .models import (ArchiveRecord, AuditLog, CAMP_CODE_REGEX, DASHBOARD_PRESETS,
                      DASHBOARD_SUMMARY_CHOICES, DASHBOARD_WIDGET_CHOICES, DASHBOARD_WIDGET_GROUPS,
-                     DEFAULT_DASHBOARD_WIDGETS, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
+                     DEFAULT_DASHBOARD_WIDGETS, LevelChangeRequest, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
                      PROFILE_EDITABLE_CHOICES, RightsRound,
                      SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User)
 from .roster import current_cohort_q, rights_user_ids_for_year
@@ -633,9 +633,25 @@ def dashboard(request):
         .annotate(selected_users_count=Count('selections__user', distinct=True))[:6]
     ) if 'food_orders' in active_widget_set else []
 
-    pending_school_req_list = list(
-        SchoolChangeRequest.objects.filter(status='pending').select_related('user').order_by('-created_at')[:10]
-    ) if 'school_requests' in active_widget_set else []
+    pending_school_req_list = []
+    if 'school_requests' in active_widget_set:
+        _sr_list = list(
+            SchoolChangeRequest.objects.filter(status='pending').select_related('user').order_by('-created_at')[:10]
+        )
+        for _r in _sr_list:
+            _r.req_type = 'school'
+            _r.old_val = _r.old_school_name
+            _r.new_val = _r.new_school_name
+        _lr_list = list(
+            LevelChangeRequest.objects.filter(status='pending').select_related('user').order_by('-created_at')[:10]
+        )
+        for _r in _lr_list:
+            _r.req_type = 'level'
+            _r.old_val = _r.old_level
+            _r.new_val = f'{_r.new_level} (ปี {_r.academic_year})'
+        pending_school_req_list = sorted(
+            _sr_list + _lr_list, key=lambda x: x.created_at, reverse=True
+        )[:10]
 
     open_rounds = list(
         RightsRound.objects.filter(is_open=True, academic_year=year).annotate(
@@ -669,7 +685,10 @@ def dashboard(request):
         'used_camp1': ur_stats['used_camp1'],
         'used_camp2': ur_stats['used_camp2'],
         'waived_this_year': ur_stats['waived_this_year'],
-        'pending_requests': SchoolChangeRequest.objects.filter(status='pending').count(),
+        'pending_requests': (
+            SchoolChangeRequest.objects.filter(status='pending').count()
+            + LevelChangeRequest.objects.filter(status='pending').count()
+        ),
         'pending_school_req_list': pending_school_req_list,
         'absent_this_year': Attendance.objects.filter(academic_year=year, status='absent').count(),
         'food_active': FoodOrder.objects.filter(academic_year=year, edit_toggle_open=True,
@@ -727,7 +746,10 @@ def users_settings(request):
         'selected': setting.get_editable_fields(),
         'dashboard_choices': DASHBOARD_SUMMARY_CHOICES,
         'dashboard_selected': setting.get_dashboard_summary_fields(),
-        'pending_requests': SchoolChangeRequest.objects.filter(status='pending').count(),
+        'pending_requests': (
+            SchoolChangeRequest.objects.filter(status='pending').count()
+            + LevelChangeRequest.objects.filter(status='pending').count()
+        ),
     })
 
 
@@ -1063,6 +1085,7 @@ def user_detail(request, pk):
         'can_view_scores': can_view_scores,
         'summary': rights.member_rights_summary(user) if user.is_member_role else None,
         'school_requests': user.school_requests.all() if is_admin_viewer else [],
+        'level_requests': user.level_requests.all() if is_admin_viewer else [],
         'absence': absence_status(user),
         'attendances': Attendance.objects.filter(user=user)[:30],
         'total_score': total, 'score_breakdown': breakdown,
@@ -1625,7 +1648,10 @@ def calculate_level(request):
                                       + ', '.join(unknown[:30]) + (' ...' if len(unknown) > 30 else ''))
         return redirect('composn:admin_calculate_level')
     sample = User.objects.filter(role=User.ROLE_MEMBER).order_by('camp1_code')[:20]
-    return render(request, 'admin/calculate_level.html', {'sample': sample})
+    return render(request, 'admin/calculate_level.html', {
+        'sample': sample,
+        'current_year': SystemSetting.get().current_academic_year,
+    })
 
 
 # =============================================================================
@@ -1906,9 +1932,51 @@ def use_record_delete(request, pk):
 @admin_required
 def school_requests(request):
     if request.method == 'POST':
-        req = get_object_or_404(SchoolChangeRequest, pk=request.POST.get('id'))
+        req_type = (request.POST.get('req_type') or 'school').strip()
         action = request.POST.get('action')
         note = request.POST.get('admin_note', '').strip()
+        if req_type == 'level':
+            req = get_object_or_404(LevelChangeRequest, pk=request.POST.get('id'))
+            if action in ('approve', 'reject') and req.status == LevelChangeRequest.STATUS_PENDING:
+                req.reviewed_by = request.user
+                req.reviewed_at = timezone.now()
+                req.admin_note = note
+                if action == 'approve':
+                    try:
+                        levels.apply_level_for_year(req.user, req.academic_year, req.new_level)
+                    except ValueError as e:
+                        messages.error(request, str(e))
+                        return redirect(request.get_full_path())
+                    req.user.save(update_fields=[
+                        'current_level', 'year_plus_1', 'year_plus_2',
+                        'year_plus_3', 'year_plus_4', 'year_plus_5', 'updated_at',
+                    ])
+                    ScoreApproval, *_ = _lock_helpers()
+                    if not ScoreApproval.is_year_approved(req.academic_year):
+                        UseRecord.objects.filter(user=req.user, academic_year=req.academic_year).update(
+                            grade_level=req.new_level,
+                        )
+                    req.status = LevelChangeRequest.STATUS_APPROVED
+                    log_action(
+                        request.user, 'level_approve', target=req.user,
+                        old_value={'academic_year': req.academic_year, 'level': req.old_level},
+                        new_value={'academic_year': req.academic_year, 'level': req.new_level},
+                        request=request,
+                    )
+                    messages.success(request, f'อนุมัติระดับชั้น ({req.new_level}) ของ {req.user.camp1_code} แล้ว')
+                else:
+                    req.status = LevelChangeRequest.STATUS_REJECTED
+                    log_action(request.user, 'level_reject', target=req, new_value=note, request=request)
+                    messages.success(request, 'บันทึกไม่อนุมัติแล้ว')
+                req.save()
+            elif action == 'clear':
+                req.is_cleared = True
+                req.save(update_fields=['is_cleared'])
+                log_action(request.user, 'level_clear', target=req, request=request)
+                messages.success(request, 'เคลียร์สถานะแล้ว ผู้ใช้สามารถส่งคำขอใหม่ได้')
+            return redirect(request.get_full_path())
+
+        req = get_object_or_404(SchoolChangeRequest, pk=request.POST.get('id'))
         if action in ('approve', 'reject') and req.status == SchoolChangeRequest.STATUS_PENDING:
             req.reviewed_by = request.user
             req.reviewed_at = timezone.now()
@@ -1939,12 +2007,38 @@ def school_requests(request):
             messages.success(request, 'เคลียร์สถานะแล้ว ผู้ใช้สามารถส่งคำขอใหม่ได้')
         return redirect(request.get_full_path())
     status = request.GET.get('status', 'open')
-    qs = SchoolChangeRequest.objects.select_related('user', 'reviewed_by')
-    if status == 'open':
-        qs = qs.filter(is_cleared=False)
-    elif status in ('pending', 'approved', 'rejected'):
-        qs = qs.filter(status=status)
-    return render(request, 'admin/school_requests.html', {'page': _paginate(request, qs), 'status': status})
+    kind = request.GET.get('kind', 'all')
+    if kind not in ('all', 'school', 'level'):
+        kind = 'all'
+    combined = []
+    if kind in ('all', 'school'):
+        sq = SchoolChangeRequest.objects.select_related('user', 'reviewed_by')
+        if status == 'open':
+            sq = sq.filter(is_cleared=False)
+        elif status in ('pending', 'approved', 'rejected'):
+            sq = sq.filter(status=status)
+        for r in sq:
+            r.req_type = 'school'
+            r.old_val = r.old_school_name
+            r.new_val = r.new_school_name
+            combined.append(r)
+    if kind in ('all', 'level'):
+        lq = LevelChangeRequest.objects.select_related('user', 'reviewed_by')
+        if status == 'open':
+            lq = lq.filter(is_cleared=False)
+        elif status in ('pending', 'approved', 'rejected'):
+            lq = lq.filter(status=status)
+        for r in lq:
+            r.req_type = 'level'
+            r.old_val = r.old_level
+            r.new_val = r.new_level
+            combined.append(r)
+    combined.sort(key=lambda r: (r.is_cleared, -r.created_at.timestamp()))
+    return render(request, 'admin/school_requests.html', {
+        'page': _paginate(request, combined),
+        'status': status,
+        'kind': kind,
+    })
 
 
 # =============================================================================

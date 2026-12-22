@@ -542,3 +542,94 @@ class FirstLoginIdentityConfirmTests(TestCase):
         self.stu.refresh_from_db()
         self.assertFalse(self.stu.is_first_login)
         self.assertTrue(self.stu.check_password('ExamPass#2569'))
+
+
+class AutoLevelAndLevelRequestTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('1234')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.m66 = User.objects.create_user(
+            '66DS01', role=User.ROLE_MEMBER, academic_year=2566, current_level='ม.2',
+            first_name='รุ่น66', last_name='ทดสอบ',
+        )
+        self.m68 = User.objects.create_user(
+            '68DS02', role=User.ROLE_MEMBER, academic_year=2568, current_level='ม.3',
+            first_name='รุ่น68', last_name='ทดสอบ',
+        )
+        self.m69 = User.objects.create_user(
+            '69DS01', role=User.ROLE_MEMBER, academic_year=2569, current_level='ม.3',
+            first_name='รุ่น69', last_name='ทดสอบ',
+        )
+        for u in (self.m66, self.m68, self.m69):
+            u.set_password('x1234567')
+            u.is_first_login = False
+            u.save()
+
+    def test_auto_level_advances_by_system_year_and_preserves_base_year(self):
+        # User.save() คำนวณ year_plus_1..5 ให้ทันทีเมื่อสร้างใหม่
+        self.assertEqual(self.m66.current_level, 'ม.2')
+        self.assertEqual(self.m66.year_plus_3, 'ม.5')
+        self.assertEqual(self.m66.active_level, 'ม.5')
+        self.assertEqual(self.m68.active_level, 'ม.4')
+        self.assertEqual(self.m69.active_level, 'ม.3')
+
+        # หน้าโปรไฟล์ของนักเรียนรุ่น 2566 แสดง "ม.5" เป็นระดับชั้นปัจจุบัน (ปี 2569)
+        mc = Client()
+        mc.force_login(self.m66)
+        prof_html = mc.get(reverse('composn:profile')).content.decode('utf-8')
+        self.assertIn('(ปี 2569)', prof_html)
+        self.assertIn('ม.5', prof_html)
+
+        # เมื่อปรับปีการศึกษาของระบบเป็น 2570 ระดับชั้นเลื่อนอัตโนมัติเป็น ม.6 / ม.5 / ม.4
+        s = SystemSetting.get()
+        s.current_academic_year = 2570
+        s.save()
+        self.assertEqual(self.m66.active_level, 'ม.6')
+        self.assertEqual(self.m68.active_level, 'ม.5')
+        self.assertEqual(self.m69.active_level, 'ม.4')
+
+    def test_level_change_request_submit_approve_and_clear(self):
+        from composn.models import LevelChangeRequest
+
+        mc = Client()
+        mc.force_login(self.m68)
+        # ส่งคำร้องครั้งแรกจาก ม.4 (ปี 2569) -> ม.5
+        mc.post(reverse('composn:level_request'), {'new_level': 'ม.5', 'reason': 'ข้อมูลเดิมผิด'})
+        # ส่งซ้ำก่อน Admin เคลียร์ต้องไม่สร้างแถวที่ 2
+        mc.post(reverse('composn:level_request'), {'new_level': 'ม.6', 'reason': 'ซ้ำ'})
+        self.assertEqual(LevelChangeRequest.objects.filter(user=self.m68).count(), 1)
+        req = LevelChangeRequest.objects.get(user=self.m68)
+        self.assertEqual(req.old_level, 'ม.4')
+        self.assertEqual(req.new_level, 'ม.5')
+        self.assertEqual(req.academic_year, 2569)
+
+        # Admin เห็นคำขอในหน้ารวมและแดชบอร์ด พร้อมตัวกรอง kind=level
+        ac = Client()
+        ac.force_login(self.admin)
+        list_html = ac.get(reverse('composn:admin_school_requests') + '?status=open&kind=level').content.decode('utf-8')
+        self.assertIn('68DS02', list_html)
+        self.assertIn('ม.5', list_html)
+
+        # Admin อนุมัติ -> อัปเดตปี 2569 เป็น ม.5 และปีถัดไปเป็น ม.6, หมดสิทธิ์ โดยคงปีฐาน 2568 (ม.3)
+        ac.post(reverse('composn:admin_school_requests'), {
+            'id': req.pk, 'req_type': 'level', 'action': 'approve', 'admin_note': 'ตรวจสอบแล้ว',
+        })
+        req.refresh_from_db()
+        self.m68.refresh_from_db()
+        self.assertEqual(req.status, LevelChangeRequest.STATUS_APPROVED)
+        self.assertEqual(self.m68.current_level, 'ม.3')
+        self.assertEqual(self.m68.level_for_year(2569), 'ม.5')
+        self.assertEqual(self.m68.level_for_year(2570), 'ม.6')
+        self.assertEqual(self.m68.level_for_year(2571), 'หมดสิทธิ์')
+
+        # เคลียร์สถานะแล้วส่งคำขอใหม่ได้
+        ac.post(reverse('composn:admin_school_requests'), {
+            'id': req.pk, 'req_type': 'level', 'action': 'clear',
+        })
+        mc.post(reverse('composn:level_request'), {'new_level': 'ม.6'})
+        self.assertEqual(LevelChangeRequest.objects.filter(user=self.m68).count(), 2)

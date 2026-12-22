@@ -53,7 +53,7 @@
       <div>
         <div class="small text-muted fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>ป้ายชื่อของคุณ (ลากไปยังกลุ่มที่ต้องการ)</div>
         <div class="fs-5 fw-bold text-primary">{{ user.camp1_code }} {{ user.get_full_name }}</div>
-        <div class="small text-muted">{{ user.school_name|default:"-" }} · {{ user.current_level|default:"-" }}</div>
+        <div class="small text-muted">{{ user.school_name|default:"-" }} · {{ user.active_level|default:user.current_level|default:"-" }}</div>
       </div>
       <div class="text-end">
         <span id="myGroupBadge" class="badge bg-secondary fs-6 rounded-pill px-3">ยังไม่มีกลุ่ม</span>

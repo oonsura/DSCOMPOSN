@@ -4,6 +4,7 @@ from django import forms
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import AuthenticationForm
 
+from . import levels
 from .excel import parse_date
 
 from .models import (
@@ -361,6 +362,22 @@ class SchoolRequestForm(BootstrapMixin, forms.Form):
         if not val:
             raise forms.ValidationError('กรุณากรอกชื่อโรงเรียนใหม่ให้ถูกต้อง')
         return val
+
+
+class LevelRequestForm(BootstrapMixin, forms.Form):
+    new_level = forms.ChoiceField(label='ระดับชั้นที่ถูกต้อง', choices=levels.LEVEL_REQUEST_CHOICES)
+    reason = forms.CharField(label='เหตุผล (ไม่บังคับ)', required=False,
+                             widget=forms.Textarea(attrs={'rows': 2}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._bootstrap()
+
+    def clean_new_level(self):
+        norm = levels.normalize_level(self.cleaned_data.get('new_level'))
+        if not norm:
+            raise forms.ValidationError('กรุณาเลือกระดับชั้นที่ถูกต้อง')
+        return norm
 
 
 class SystemSettingForm(BootstrapMixin, forms.ModelForm):

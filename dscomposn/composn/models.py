@@ -301,6 +301,17 @@ class User(AbstractBaseUser, PermissionsMixin):
         self.is_superuser = (self.role == self.ROLE_ADMIN)
         if self.school_name:
             self.school_name = normalize_school_name(self.school_name)
+        if self.role == self.ROLE_MEMBER and self.current_level and not any([
+            self.year_plus_1, self.year_plus_2, self.year_plus_3, self.year_plus_4, self.year_plus_5
+        ]):
+            from . import levels as _lv
+            if _lv.apply_levels(self):
+                uf = kwargs.get('update_fields')
+                if uf is not None:
+                    kwargs['update_fields'] = list(set(uf) | {
+                        'current_level', 'year_plus_1', 'year_plus_2',
+                        'year_plus_3', 'year_plus_4', 'year_plus_5',
+                    })
         if self.profile_photo and not getattr(self.profile_photo, '_committed', True):
             from .image_utils import compress_profile_fallback_image, ensure_compressed_field
             ensure_compressed_field(self, 'profile_photo', compress_profile_fallback_image)
@@ -422,6 +433,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def level_for_year(self, year):
         """ระดับชั้นในปีการศึกษาที่ระบุ ('' = ไม่ทราบ, 'หมดสิทธิ์' = เกินระดับ)"""
+        from . import levels as _lv
         base = self.base_academic_year
         if not base or not year:
             return ''
@@ -429,9 +441,34 @@ class User(AbstractBaseUser, PermissionsMixin):
         if offset < 0:
             return ''
         if offset > 5:
-            return EXPIRED_TEXT
-        return [self.current_level, self.year_plus_1, self.year_plus_2,
-                self.year_plus_3, self.year_plus_4, self.year_plus_5][offset] or ''
+            tail = (
+                _lv.level_at_offset(self.year_plus_5, offset - 5)
+                if self.year_plus_5
+                else _lv.level_at_offset(self.current_level, offset)
+            )
+            return tail or EXPIRED_TEXT
+        val = [self.current_level, self.year_plus_1, self.year_plus_2,
+               self.year_plus_3, self.year_plus_4, self.year_plus_5][offset]
+        if val:
+            return val
+        return _lv.level_at_offset(self.current_level, offset)
+
+    def get_level_for_active_year(self, academic_year=None):
+        """ระดับชั้นปัจจุบันตามปีการศึกษาของระบบ (เลื่อนชั้นอัตโนมัติตาม current_academic_year)"""
+        if academic_year is None:
+            try:
+                academic_year = SystemSetting.get().current_academic_year
+            except Exception:
+                academic_year = None
+        if academic_year:
+            lv = self.level_for_year(academic_year)
+            if lv:
+                return lv
+        return self.current_level or ''
+
+    @property
+    def active_level(self):
+        return self.get_level_for_active_year()
 
     def rights_used_count(self):
         """นับจำนวนครั้งที่ใช้สิทธิ์จากจำนวนแถวใน ARCHIVE_RECORD (ไม่ใช้ฟิลด์ total_rights_used)"""
@@ -984,6 +1021,39 @@ class SchoolChangeRequest(models.Model):
         if self.new_school_name:
             self.new_school_name = normalize_school_name(self.new_school_name)
         super().save(*args, **kwargs)
+
+
+# =============================================================================
+# คำขอแก้ไขระดับชั้น
+# =============================================================================
+class LevelChangeRequest(models.Model):
+    STATUS_PENDING = 'pending'
+    STATUS_APPROVED = 'approved'
+    STATUS_REJECTED = 'rejected'
+    STATUS_CHOICES = SchoolChangeRequest.STATUS_CHOICES
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='level_requests',
+                             verbose_name='ผู้ขอ')
+    academic_year = models.IntegerField('ปีการศึกษาที่ขอปรับ', default=2569)
+    old_level = models.CharField('ระดับชั้นเดิม', max_length=30, blank=True)
+    new_level = models.CharField('ระดับชั้นใหม่', max_length=30)
+    reason = models.TextField('เหตุผล', blank=True)
+    status = models.CharField('สถานะ', max_length=10, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    admin_note = models.TextField('หมายเหตุจาก Admin', blank=True)
+    is_cleared = models.BooleanField('เคลียร์สถานะแล้ว', default=False,
+                                     help_text='เมื่อเคลียร์แล้ว ผู้ใช้จึงส่งคำขอใหม่ได้')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+', verbose_name='ตรวจโดย')
+    reviewed_at = models.DateTimeField('ตรวจเมื่อ', null=True, blank=True)
+    created_at = models.DateTimeField('ส่งคำขอเมื่อ', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'คำขอแก้ไขระดับชั้น'
+        verbose_name_plural = 'คำขอแก้ไขระดับชั้น'
+        ordering = ['is_cleared', '-created_at']
+
+    def __str__(self):
+        return f'{self.user} ({self.academic_year}): {self.new_level} ({self.get_status_display()})'
 
 
 # =============================================================================

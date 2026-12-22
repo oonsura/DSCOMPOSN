@@ -79,7 +79,7 @@
               <tr>
                 <th class="text-start text-nowrap px-2">ปีการศึกษา</th>
                 {% for pl in profile_levels %}
-                <th class="px-1">{{ pl.year|default:"-" }}</th>
+                <th class="px-1 {% if pl.year == active_academic_year %}table-primary text-primary fw-bold{% endif %}">{{ pl.year|default:"-" }}</th>
                 {% endfor %}
               </tr>
             </thead>
@@ -87,7 +87,7 @@
               <tr>
                 <th class="table-light text-start text-nowrap px-2">ระดับชั้น</th>
                 {% for pl in profile_levels %}
-                <td class="px-1 {% if pl.level == '-' %}text-muted{% else %}fw-semibold{% endif %}">{{ pl.level }}</td>
+                <td class="px-1 {% if pl.year == active_academic_year %}table-primary text-primary fw-bold{% elif pl.level == '-' %}text-muted{% else %}fw-semibold{% endif %}">{{ pl.level }}</td>
                 {% endfor %}
               </tr>
               <tr>
@@ -342,8 +342,8 @@
               </td>
             </tr>
             <tr>
-              <th>ระดับชั้นปัจจุบัน</th>
-              <td>{{ user.current_level|default:"-" }}</td>
+              <th>ระดับชั้นปัจจุบัน <span class="text-muted fw-normal small">(ปี {{ active_academic_year }})</span></th>
+              <td class="fw-semibold">{{ current_academic_level|default:"-" }}</td>
             </tr>
             <tr class="{% if 'student_phone' in editable_field_names %}pf-editable-row{% endif %}">
               <th>เบอร์โทรนักเรียน</th>
@@ -458,29 +458,94 @@
           {% endif %}
         </form>
 
-        <!-- ปุ่มคำร้องขอเปลี่ยนชื่อโรงเรียน -->
+        <!-- ปุ่มคำร้องขอเปลี่ยนชื่อโรงเรียน / แก้ไขระดับชั้น -->
         <hr class="my-3">
-        {% if open_request %}
-          <div class="alert alert-info small mb-0 py-2">
-            <div class="fw-semibold mb-1">
-              <i class="bi bi-building-check me-1"></i>คำร้องขอเปลี่ยนชื่อโรงเรียน
-              {% info_tip "ส่งคำร้องได้ครั้งเดียว จนกว่าผู้ดูแลระบบจะเคลียร์สถานะ" %}
-            </div>
-            <div>เดิม: <span class="text-muted">{{ open_request.old_school_name|default:"-" }}</span></div>
-            <div>ใหม่: <b>{{ open_request.new_school_name }}</b></div>
-            <div>สถานะ: <span class="badge bg-primary">{{ open_request.get_status_display }}</span></div>
-            {% if open_request.admin_note %}<div>หมายเหตุ: {{ open_request.admin_note }}</div>{% endif %}
+        <div class="row g-2">
+          <div class="col-md-6">
+            {% if open_request %}
+              <div class="alert alert-info small mb-0 py-2 h-100">
+                <div class="fw-semibold mb-1">
+                  <i class="bi bi-building-check me-1"></i>คำร้องขอเปลี่ยนชื่อโรงเรียน
+                  {% info_tip "ส่งคำร้องได้ครั้งเดียว จนกว่าผู้ดูแลระบบจะเคลียร์สถานะ" %}
+                </div>
+                <div>เดิม: <span class="text-muted">{{ open_request.old_school_name|default:"-" }}</span></div>
+                <div>ใหม่: <b>{{ open_request.new_school_name }}</b></div>
+                <div>สถานะ: <span class="badge bg-primary">{{ open_request.get_status_display }}</span></div>
+                {% if open_request.admin_note %}<div>หมายเหตุ: {{ open_request.admin_note }}</div>{% endif %}
+              </div>
+            {% else %}
+              <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-semibold h-100"
+                      data-bs-toggle="modal" data-bs-target="#schoolRequestModal">
+                <i class="bi bi-building-gear me-1"></i>คำร้องขอเปลี่ยนชื่อโรงเรียน
+              </button>
+            {% endif %}
           </div>
-        {% else %}
-          <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-semibold"
-                  data-bs-toggle="modal" data-bs-target="#schoolRequestModal">
-            <i class="bi bi-building-gear me-1"></i>คำร้องขอเปลี่ยนชื่อโรงเรียน
-          </button>
-        {% endif %}
+          <div class="col-md-6">
+            {% if open_level_request %}
+              <div class="alert alert-info small mb-0 py-2 h-100">
+                <div class="fw-semibold mb-1">
+                  <i class="bi bi-mortarboard-fill me-1"></i>คำร้องขอแก้ไขระดับชั้น (ปี {{ open_level_request.academic_year }})
+                  {% info_tip "ส่งคำร้องได้ครั้งเดียว จนกว่าผู้ดูแลระบบจะเคลียร์สถานะ" %}
+                </div>
+                <div>เดิม: <span class="text-muted">{{ open_level_request.old_level|default:"-" }}</span></div>
+                <div>ใหม่: <b>{{ open_level_request.new_level }}</b></div>
+                <div>สถานะ: <span class="badge bg-primary">{{ open_level_request.get_status_display }}</span></div>
+                {% if open_level_request.admin_note %}<div>หมายเหตุ: {{ open_level_request.admin_note }}</div>{% endif %}
+              </div>
+            {% else %}
+              <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-semibold h-100"
+                      data-bs-toggle="modal" data-bs-target="#levelRequestModal">
+                <i class="bi bi-mortarboard me-1"></i>คำร้องขอแก้ไขระดับชั้น
+              </button>
+            {% endif %}
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </div>
+
+<!-- Modal คำร้องขอแก้ไขระดับชั้น -->
+{% if not open_level_request %}
+<div class="modal fade" id="levelRequestModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" action="{% url 'composn:level_request' %}">
+        {% csrf_token %}
+        <div class="modal-header">
+          <h6 class="modal-title fw-bold"><i class="bi bi-mortarboard me-2 text-primary"></i>คำร้องขอแก้ไขระดับชั้น</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label small fw-semibold text-muted">ระดับชั้นปัจจุบันในระบบ (ปี {{ active_academic_year }})</label>
+            <input type="text" class="form-control bg-light" value="{{ current_academic_level|default:'-' }}" readonly>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold" for="id_new_level">ระดับชั้นที่ถูกต้อง <span class="text-danger">*</span></label>
+            <select name="new_level" id="id_new_level" class="form-select" required>
+              <option value="">-- เลือกระดับชั้น --</option>
+              {% for val, label in level_request_choices %}
+                <option value="{{ val }}" {% if val == current_academic_level %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-0">
+            <label class="form-label small fw-semibold" for="id_level_reason">เหตุผล (ไม่บังคับ)</label>
+            <textarea name="reason" id="id_level_reason" rows="2" class="form-control" placeholder="ระบุเหตุผล เช่น ข้อมูลเดิมคลาดเคลื่อน / ซ้ำชั้น / เปลี่ยนสายการเรียน"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-sm btn-primary fw-semibold">
+            <i class="bi bi-send me-1"></i>ส่งคำร้องให้ผู้ดูแลระบบอนุมัติ
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <!-- Modal คำร้องขอเปลี่ยนชื่อโรงเรียน -->
 {% if not open_request %}

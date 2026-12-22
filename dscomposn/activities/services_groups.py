@@ -44,7 +44,7 @@ def _build_attr_extractors(use_school, use_level, use_gender):
     if use_school:
         extractors.append(lambda u: (u.school_name or 'ไม่ระบุโรงเรียน').strip())
     if use_level:
-        extractors.append(lambda u: (u.current_level or 'ไม่ระบุชั้น').strip())
+        extractors.append(lambda u: (u.active_level or u.current_level or 'ไม่ระบุชั้น').strip())
     if use_gender:
         extractors.append(lambda u: infer_gender(u))
     return extractors
@@ -610,7 +610,7 @@ def serialize_group_session_state(session, viewer_user=None, is_teacher=False):
         show_members = bool(can_see_all or is_mine)
         if show_members:
             genders = Counter(infer_gender(u) for u in m_users)
-            levels = Counter((u.current_level or 'ไม่ระบุ') for u in m_users)
+            levels = Counter((u.active_level or u.current_level or 'ไม่ระบุ') for u in m_users)
             schools = len({(u.school_name or 'ไม่ระบุ').strip() for u in m_users})
             summary = {
                 'male': genders.get('M', 0),

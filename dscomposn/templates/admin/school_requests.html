@@ -1,40 +1,54 @@
 {% extends 'base.html' %}
 {% load composn_tags %}
-{% block title %}คำขอแก้ไขชื่อโรงเรียน{% endblock %}
+{% block title %}คำขอแก้ไขชื่อโรงเรียน / ระดับชั้น{% endblock %}
 {% block content %}
-<h4>คำขอแก้ไขชื่อโรงเรียน</h4>
-<div class="d-flex flex-wrap gap-1 mb-3">
-  <a class="btn btn-sm {% if status == 'open' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=open">ยังไม่เคลียร์</a>
-  <a class="btn btn-sm {% if status == 'pending' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=pending">รออนุมัติ</a>
-  <a class="btn btn-sm {% if status == 'approved' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=approved">อนุมัติแล้ว</a>
-  <a class="btn btn-sm {% if status == 'rejected' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=rejected">ไม่อนุมัติ</a>
-  <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=all">ทั้งหมด</a>
+<h4>คำขอแก้ไขชื่อโรงเรียน / ระดับชั้น</h4>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div class="d-flex flex-wrap gap-1">
+    <a class="btn btn-sm {% if status == 'open' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=open&kind={{ kind }}">ยังไม่เคลียร์</a>
+    <a class="btn btn-sm {% if status == 'pending' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=pending&kind={{ kind }}">รออนุมัติ</a>
+    <a class="btn btn-sm {% if status == 'approved' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=approved&kind={{ kind }}">อนุมัติแล้ว</a>
+    <a class="btn btn-sm {% if status == 'rejected' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=rejected&kind={{ kind }}">ไม่อนุมัติ</a>
+    <a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-outline-primary{% endif %}" href="?status=all&kind={{ kind }}">ทั้งหมด</a>
+  </div>
+  <div class="btn-group btn-group-sm">
+    <a class="btn {% if kind == 'all' %}btn-dark{% else %}btn-outline-dark{% endif %}" href="?status={{ status }}&kind=all">ทุกประเภท</a>
+    <a class="btn {% if kind == 'school' %}btn-dark{% else %}btn-outline-dark{% endif %}" href="?status={{ status }}&kind=school">ชื่อโรงเรียน</a>
+    <a class="btn {% if kind == 'level' %}btn-dark{% else %}btn-outline-dark{% endif %}" href="?status={{ status }}&kind=level">ระดับชั้น</a>
+  </div>
 </div>
-<div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table mb-0">
-  <thead class="table-light"><tr><th>ผู้ขอ</th><th>โรงเรียนเดิม</th><th>โรงเรียนใหม่</th><th>เหตุผล</th><th>สถานะ</th><th>ส่งเมื่อ</th><th style="min-width:260px"></th></tr></thead>
+<div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table mb-0 align-middle">
+  <thead class="table-light"><tr><th>ผู้ขอ</th><th>ประเภท</th><th>ค่าเดิม</th><th>ค่าใหม่</th><th>เหตุผล</th><th>สถานะ</th><th>ส่งเมื่อ</th><th style="min-width:260px"></th></tr></thead>
   {% for r in page %}<tr>
     <td><a href="{% url 'composn:admin_user_detail' r.user.pk %}">{{ r.user.camp1_code }}</a><br><small>{{ r.user.get_full_name }}</small></td>
-    <td>{{ r.old_school_name }}</td><td><b>{{ r.new_school_name }}</b></td><td class="small">{{ r.reason }}</td>
-    <td>{{ r.get_status_display }}{% if r.is_cleared %}<br><small class="text-muted">เคลียร์แล้ว</small>{% endif %}</td><td class="small">{{ r.created_at|datetime_thai }}</td>
+    <td class="text-nowrap">
+      {% if r.req_type == 'level' %}
+        <span class="badge bg-info text-dark">ระดับชั้น (ปี {{ r.academic_year }})</span>
+      {% else %}
+        <span class="badge bg-secondary">โรงเรียน</span>
+      {% endif %}
+    </td>
+    <td>{{ r.old_val|default:"-" }}</td><td><b>{{ r.new_val }}</b></td><td class="small">{{ r.reason }}</td>
+    <td>{{ r.get_status_display }}{% if r.is_cleared %}<br><small class="text-muted">เคลียร์แล้ว</small>{% endif %}</td><td class="small text-nowrap">{{ r.created_at|datetime_thai }}</td>
     <td>
       {% if r.status == 'pending' %}
-      <form method="post" class="d-flex flex-wrap gap-1">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
+      <form method="post" class="d-flex flex-wrap gap-1">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><input type="hidden" name="req_type" value="{{ r.req_type }}">
         <input class="form-control form-control-sm flex-grow-1" style="min-width:120px;" name="admin_note" placeholder="หมายเหตุ">
         <button name="action" value="approve" class="btn btn-sm btn-success">อนุมัติ</button>
         <button name="action" value="reject" class="btn btn-sm btn-danger">ไม่อนุมัติ</button></form>
       {% elif not r.is_cleared %}
-      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><button name="action" value="clear" class="btn btn-sm btn-outline-secondary">เคลียร์สถานะ (ให้ส่งคำขอใหม่ได้)</button></form>
+      <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><input type="hidden" name="req_type" value="{{ r.req_type }}"><button name="action" value="clear" class="btn btn-sm btn-outline-secondary">เคลียร์สถานะ (ให้ส่งคำขอใหม่ได้)</button></form>
       {% endif %}
     </td></tr>
-  {% empty %}<tr><td colspan="7" class="text-center text-muted py-4">ไม่มีคำขอ</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-4">ไม่มีคำขอ</td></tr>{% endfor %}
 </table></div></div></div>
 {% if page.paginator.num_pages > 1 %}
 <nav class="mt-3 d-flex justify-content-between align-items-center">
   <span class="text-muted small">ทั้งหมด {{ page.paginator.count }} รายการ</span>
   <div>
-    {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status|urlencode }}&page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>{% endif %}
+    {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status|urlencode }}&kind={{ kind|urlencode }}&page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>{% endif %}
     <span class="mx-2 small">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status|urlencode }}&page={{ page.next_page_number }}">ถัดไป ›</a>{% endif %}
+    {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?status={{ status|urlencode }}&kind={{ kind|urlencode }}&page={{ page.next_page_number }}">ถัดไป ›</a>{% endif %}
   </div>
 </nav>
 {% endif %}

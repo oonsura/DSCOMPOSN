@@ -985,10 +985,10 @@
   </div>
 
   {% elif w_key == 'school_requests' %}
-  <!-- ส่วน: คำขอเปลี่ยนชื่อโรงเรียนรออนุมัติ -->
+  <!-- ส่วน: คำขอเปลี่ยนชื่อโรงเรียน / ระดับชั้นรออนุมัติ -->
   <div class="card mb-4" id="widget-school_requests">
     <div class="card-header d-flex justify-content-between align-items-center">
-      <span><i class="bi bi-building-check me-2 text-primary"></i>คำขอเปลี่ยนชื่อโรงเรียนรออนุมัติ ({{ pending_requests }})</span>
+      <span><i class="bi bi-building-check me-2 text-primary"></i>คำขอเปลี่ยนชื่อโรงเรียน / ระดับชั้นรออนุมัติ ({{ pending_requests }})</span>
       <div class="d-flex gap-1 align-items-center">
         <a href="{% url 'composn:admin_school_requests' %}" class="btn btn-sm btn-outline-primary">ตรวจสอบทั้งหมด</a>
         {% include "admin/_dash_section_controls.html" with widget_key="school_requests" %}
@@ -998,21 +998,22 @@
       {% if pending_school_req_list %}
       <div class="table-responsive">
         <table class="table table-sm table-hover mb-0">
-          <thead><tr><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>โรงเรียนเดิม</th><th>โรงเรียนใหม่</th></tr></thead>
+          <thead><tr><th>รหัส</th><th>ชื่อ-นามสกุล</th><th>ประเภท</th><th>ค่าเดิม</th><th>ค่าใหม่</th></tr></thead>
           <tbody>
             {% for sr in pending_school_req_list %}
             <tr>
               <td class="code">{{ sr.user.camp1_code }}</td>
               <td>{{ sr.user.get_full_name }}</td>
-              <td class="small text-muted">{{ sr.old_school_name|default:"-" }}</td>
-              <td class="small fw-semibold text-primary">{{ sr.new_school_name }}</td>
+              <td class="small">{% if sr.req_type == 'level' %}<span class="badge bg-info text-dark">ระดับชั้น</span>{% else %}<span class="badge bg-secondary">โรงเรียน</span>{% endif %}</td>
+              <td class="small text-muted">{{ sr.old_val|default:"-" }}</td>
+              <td class="small fw-semibold text-primary">{{ sr.new_val }}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
       {% else %}
-      <div class="text-center py-3 text-muted small">ไม่มีคำขอเปลี่ยนชื่อโรงเรียนรออนุมัติ</div>
+      <div class="text-center py-3 text-muted small">ไม่มีคำขอเปลี่ยนชื่อโรงเรียน / ระดับชั้นรออนุมัติ</div>
       {% endif %}
     </div>
   </div>

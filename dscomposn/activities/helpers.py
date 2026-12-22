@@ -149,7 +149,7 @@ def student_display_dict(user, bounds=None, active_keys=None):
         'full_name': user.get_full_name() or user.camp1_code,
         'nickname': user.nickname or '',
         'school_name': user.school_name or 'ไม่ระบุโรงเรียน',
-        'current_level': user.current_level or 'ไม่ระบุชั้น',
+        'current_level': user.active_level or user.current_level or 'ไม่ระบุชั้น',
         'gender': g,
         'gender_label': gender_label(g),
         'photo_url': photo_url,

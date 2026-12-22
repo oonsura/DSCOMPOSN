@@ -63,7 +63,7 @@
       <tr><th>โรงเรียน</th><td>{{ obj.school_name }}</td></tr>
       <tr><th>วันเกิด</th><td>{{ obj.birth_date|date_thai_short }}</td></tr>
       <tr><th>ปีการศึกษา</th><td>{{ obj.academic_year|default:"-" }}</td></tr>
-      <tr><th>ระดับชั้น</th><td>{{ obj.current_level }} → {{ obj.year_plus_1 }}, {{ obj.year_plus_2 }}, {{ obj.year_plus_3 }}, {{ obj.year_plus_4 }}, {{ obj.year_plus_5 }}</td></tr>
+      <tr><th>ระดับชั้นปัจจุบัน (ปี {{ site_setting.current_academic_year }})</th><td><strong>{{ obj.active_level|default:obj.current_level|default:"-" }}</strong> <span class="text-muted small">(ปีฐาน {{ obj.base_academic_year|default:"-" }}: {{ obj.current_level }} → {{ obj.year_plus_1 }}, {{ obj.year_plus_2 }}, {{ obj.year_plus_3 }}, {{ obj.year_plus_4 }}, {{ obj.year_plus_5 }})</span></td></tr>
       <tr><th>เบอร์โทรนักเรียน</th><td>{{ obj.student_phone|default:"-" }}</td></tr>
       <tr><th>เบอร์โทรผู้ปกครอง</th><td>{{ obj.parent_phone|default:"-" }}</td></tr>
       <tr><th>อีเมล</th><td>{{ obj.email|default:"-" }}</td></tr>
@@ -95,8 +95,10 @@
         <div class="form-check small mb-2">{{ password_form.force_change }} {{ password_form.force_change.label }}</div>
         <button class="btn btn-outline-primary btn-sm">ตั้งรหัสผ่านใหม่</button></form>
     </div></div>
-    <div class="card"><div class="card-body"><h6>คำขอแก้ไขโรงเรียน</h6>
-      {% for r in school_requests %}<div class="small border-bottom py-1">{{ r.created_at|date_thai }}: {{ r.old_school_name }} → <b>{{ r.new_school_name }}</b> ({{ r.get_status_display }}{% if r.is_cleared %}, เคลียร์แล้ว{% endif %})</div>{% empty %}<span class="text-muted small">ไม่มี</span>{% endfor %}
+    <div class="card"><div class="card-body"><h6>คำขอแก้ไขชื่อโรงเรียน / ระดับชั้น</h6>
+      {% for r in school_requests %}<div class="small border-bottom py-1"><span class="badge bg-secondary me-1">โรงเรียน</span>{{ r.created_at|date_thai }}: {{ r.old_school_name }} → <b>{{ r.new_school_name }}</b> ({{ r.get_status_display }}{% if r.is_cleared %}, เคลียร์แล้ว{% endif %})</div>{% endfor %}
+      {% for r in level_requests %}<div class="small border-bottom py-1"><span class="badge bg-info text-dark me-1">ระดับชั้น ปี {{ r.academic_year }}</span>{{ r.created_at|date_thai }}: {{ r.old_level }} → <b>{{ r.new_level }}</b> ({{ r.get_status_display }}{% if r.is_cleared %}, เคลียร์แล้ว{% endif %})</div>{% endfor %}
+      {% if not school_requests and not level_requests %}<span class="text-muted small">ไม่มี</span>{% endif %}
     </div></div>
     {% endif %}
   </div>

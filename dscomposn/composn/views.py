@@ -15,16 +15,17 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import rights
+from . import levels, rights
 from .audit import diff_snapshot, get_client_ip, log_action, model_snapshot
 from .context_processors import get_academic_year_choices
 from .decorators import admin_required, member_required, role_required
 from .excel import (USE_RECORD_HEADERS, build_workbook, history_workbook, use_record_rows,
                     workbook_response)
 from .face_photo import FacePhotoError, process_and_validate_profile_photo
-from .forms import (ChangePasswordForm, ExamLoginForm, FirstLoginSetPasswordForm, LoginForm,
-                    ProfileForm, SchoolRequestForm)
-from .models import RightsRound, SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User
+from .forms import (ChangePasswordForm, ExamLoginForm, FirstLoginSetPasswordForm, LevelRequestForm,
+                    LoginForm, ProfileForm, SchoolRequestForm)
+from .models import (LevelChangeRequest, RightsRound, SchoolChangeRequest, SiteAnnouncement,
+                     SystemSetting, UseRecord, User)
 from .roster import current_students_qs
 from .security import check_login_lockout, normalize_username, should_log_login_blocked
 
@@ -396,6 +397,9 @@ def profile(request):
     from food.models import CertificateYearStatus, ScoreApproval, user_has_camp2_exam_rights
     summary = rights.member_rights_summary(user)
     open_request = SchoolChangeRequest.objects.filter(user=user, is_cleared=False).first()
+    open_level_request = LevelChangeRequest.objects.filter(user=user, is_cleared=False).first()
+    active_academic_year = int(setting.current_academic_year)
+    current_academic_level = user.get_level_for_active_year(active_academic_year)
     raw_levels = [
         (y, '-' if (not lv or lv == 'หมดสิทธิ์') else lv)
         for y, lv in user.future_levels()
@@ -475,6 +479,10 @@ def profile(request):
         'edit_mode_open': bool(form and form.errors),
         'school_form': SchoolRequestForm(),
         'open_request': open_request,
+        'open_level_request': open_level_request,
+        'active_academic_year': active_academic_year,
+        'current_academic_level': current_academic_level,
+        'level_request_choices': levels.LEVEL_REQUEST_CHOICES,
         'cert_year': cert_year,
         'cert_eligibility': cert_eligibility,
         'cert_year_published': cert_year_published,
@@ -560,6 +568,39 @@ def school_request(request):
         messages.success(request, 'ส่งคำขอแก้ไขชื่อโรงเรียนแล้ว กรุณารอผู้ดูแลระบบอนุมัติ')
     else:
         messages.error(request, 'กรุณากรอกชื่อโรงเรียนใหม่')
+    return redirect('composn:profile')
+
+
+@member_required
+@require_POST
+def level_request(request):
+    user = request.user
+    if LevelChangeRequest.objects.filter(user=user, is_cleared=False).exists():
+        messages.error(request, 'ท่านส่งคำขอแก้ไขระดับชั้นไปแล้ว ต้องรอให้ผู้ดูแลระบบเคลียร์สถานะก่อนจึงจะส่งใหม่ได้')
+        return redirect('composn:profile')
+    form = LevelRequestForm(request.POST)
+    if form.is_valid():
+        cur_year = int(SystemSetting.get().current_academic_year)
+        base = user.base_academic_year
+        if base and (cur_year - int(base)) > 5:
+            messages.error(request, 'เกินช่วง 5 ปีหลังปีที่เข้าค่าย ไม่สามารถส่งคำร้องแก้ไขระดับชั้นได้')
+            return redirect('composn:profile')
+        old_lv = user.get_level_for_active_year(cur_year)
+        new_lv = form.cleaned_data['new_level']
+        if new_lv == old_lv:
+            messages.warning(request, 'ระดับชั้นที่เลือกตรงกับระดับชั้นปัจจุบันในระบบอยู่แล้ว')
+            return redirect('composn:profile')
+        req = LevelChangeRequest.objects.create(
+            user=user,
+            academic_year=cur_year,
+            old_level=old_lv,
+            new_level=new_lv,
+            reason=form.cleaned_data['reason'].strip(),
+        )
+        log_action(user, 'level_request', target=req, old_value=old_lv, new_value=new_lv, request=request)
+        messages.success(request, 'ส่งคำขอแก้ไขระดับชั้นแล้ว กรุณารอผู้ดูแลระบบอนุมัติ')
+    else:
+        messages.error(request, 'กรุณาเลือกระดับชั้นที่ถูกต้อง')
     return redirect('composn:profile')
 
 

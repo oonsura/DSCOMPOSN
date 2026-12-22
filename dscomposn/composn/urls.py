@@ -20,6 +20,7 @@ urlpatterns = [
     path('confirm-rights/', views.confirm_rights, name='confirm_rights'),
     path('cancel-rights/', views.cancel_rights, name='cancel_rights'),
     path('school-request/', views.school_request, name='school_request'),
+    path('profile/level-request/', views.level_request, name='level_request'),
     path('profile/history.xlsx', views.my_history_export, name='my_history_export'),
 
     # Display (ดูได้หลัง Login)

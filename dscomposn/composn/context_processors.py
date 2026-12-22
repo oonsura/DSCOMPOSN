@@ -2,7 +2,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .models import (
-    DEFAULT_ACADEMIC_YEARS, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
+    DEFAULT_ACADEMIC_YEARS, LevelChangeRequest, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
     RightsRound, SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User,
 )
 from .roster import is_current_cohort_user
@@ -141,8 +141,10 @@ def site_context(request):
                 ctx['activity_menu_games'] = []
         if user.is_admin_role:
             try:
-                ctx['pending_school_requests'] = SchoolChangeRequest.objects.filter(
-                    status=SchoolChangeRequest.STATUS_PENDING).count()
+                ctx['pending_school_requests'] = (
+                    SchoolChangeRequest.objects.filter(status=SchoolChangeRequest.STATUS_PENDING).count()
+                    + LevelChangeRequest.objects.filter(status=LevelChangeRequest.STATUS_PENDING).count()
+                )
             except Exception:
                 ctx['pending_school_requests'] = 0
         elif user.role == User.ROLE_MEMBER:

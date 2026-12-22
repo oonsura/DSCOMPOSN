@@ -7,6 +7,15 @@ import re
 
 EXPIRED_TEXT = 'หมดสิทธิ์'
 
+ALL_VALID_LEVELS = [
+    'ป.1', 'ป.2', 'ป.3', 'ป.4', 'ป.5', 'ป.6',
+    'ม.1', 'ม.2', 'ม.3', 'ม.4', 'ม.5', 'ม.6',
+    'ปวช.1', 'ปวช.2', 'ปวช.3',
+]
+LEVEL_REQUEST_CHOICES = [(lv, lv) for lv in ALL_VALID_LEVELS] + [
+    (EXPIRED_TEXT, f'จบ ม.6 / ปวช.3 ({EXPIRED_TEXT})'),
+]
+
 # ลำดับการเลื่อนชั้น: ป.1 -> ... -> ป.6 -> ม.1 -> ... -> ม.6 -> หมดสิทธิ์
 #                     ปวช.1 -> ปวช.2 -> ปวช.3 -> หมดสิทธิ์
 SEQUENCES = {
@@ -73,3 +82,47 @@ def apply_levels(user):
     plus = next_levels(user.current_level)
     user.year_plus_1, user.year_plus_2, user.year_plus_3, user.year_plus_4, user.year_plus_5 = plus
     return norm is not None
+
+
+def level_at_offset(start_level, offset):
+    """คืนระดับชั้นที่ห่างจาก start_level ไป offset ปี (offset >= 0)"""
+    if offset < 0:
+        return ''
+    norm = normalize_level(start_level)
+    if norm is None:
+        return ''
+    if offset == 0 or norm == EXPIRED_TEXT:
+        return norm
+    return next_levels(norm, offset)[-1]
+
+
+def apply_level_for_year(user, target_year, new_level):
+    """ปรับระดับชั้นของ user ในปีการศึกษา target_year และคำนวณปีถัดไปต่อให้อัตโนมัติ (ยังไม่ save)"""
+    norm = normalize_level(new_level)
+    if norm is None:
+        raise ValueError('ระดับชั้นไม่ถูกต้อง')
+    if user.current_level and not any([
+        user.year_plus_1, user.year_plus_2, user.year_plus_3, user.year_plus_4, user.year_plus_5
+    ]):
+        apply_levels(user)
+    base = user.base_academic_year
+    if not base or int(target_year) <= int(base):
+        user.current_level = norm
+        p = next_levels(norm, 5)
+        user.year_plus_1, user.year_plus_2, user.year_plus_3, user.year_plus_4, user.year_plus_5 = p
+        return
+    offset = int(target_year) - int(base)
+    if offset > 5:
+        raise ValueError('ปีการศึกษาเกินช่วง 5 ปีหลังปีที่เข้าค่าย ไม่สามารถปรับระดับชั้นผ่านคำร้องได้')
+    slots = [
+        user.current_level, user.year_plus_1, user.year_plus_2,
+        user.year_plus_3, user.year_plus_4, user.year_plus_5,
+    ]
+    for i in range(1, offset):
+        if not slots[i]:
+            slots[i] = level_at_offset(user.current_level, i)
+    slots[offset] = norm
+    rem = 5 - offset
+    if rem > 0:
+        slots[offset + 1:] = next_levels(norm, rem)
+    user.current_level, user.year_plus_1, user.year_plus_2, user.year_plus_3, user.year_plus_4, user.year_plus_5 = slots
