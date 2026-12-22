@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from composn import drive_upload, year_archive
@@ -450,3 +450,95 @@ class Camp2ExamStatusBeforeCodesTests(TestCase):
         self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', prof_ext_w)
         self.assertIn('มีสิทธิ์สอบท้ายค่าย 1', tr_ext_w)
         self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_ext_w)
+
+
+class FirstLoginIdentityConfirmTests(TestCase):
+    def setUp(self):
+        import datetime as dt
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.exam_login_open = True
+        s.save()
+        self.stu = User.objects.create_user(
+            '69DS21',
+            password='69DS21',
+            role=User.ROLE_MEMBER,
+            academic_year=2569,
+            first_name='เด็กชายทดสอบ',
+            last_name='เจ้าตัว',
+            school_name='โรงเรียนเทพศิรินทร์',
+            exam_code='EX69210',
+            birth_date=dt.date(2010, 5, 15),
+            parent_phone='0891234567',
+            is_first_login=True,
+        )
+
+    def test_camp1_first_login_identity_confirm_and_cancel(self):
+        c = Client()
+        r_login = c.post(reverse('composn:login'), {'username': '69DS21', 'password': '69DS21'})
+        self.assertRedirects(r_login, reverse('composn:change_password'), fetch_redirect_response=False)
+
+        # หน้าแรกหลัง login ครั้งแรกต้องแสดงชื่อ-นามสกุล + ปุ่มใช่/ยกเลิก และยังไม่แสดงฟอร์มรหัสผ่าน
+        step1 = c.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertIn('เด็กชายทดสอบ เจ้าตัว', step1)
+        self.assertIn('ใช่ตัวท่านเอง', step1)
+        self.assertIn('value="confirm_identity"', step1)
+        self.assertIn('value="cancel_identity"', step1)
+        self.assertNotIn('name="new_password1"', step1)
+        self.assertNotIn('id="sidebar"', step1)
+
+        # กดยกเลิก -> ออกจากระบบและกลับหน้า login
+        r_cancel = c.post(reverse('composn:change_password'), {'action': 'cancel_identity'})
+        self.assertRedirects(r_cancel, reverse('composn:login'), fetch_redirect_response=False)
+        r_prof = c.get(reverse('composn:profile'))
+        self.assertTrue(r_prof['Location'].startswith(reverse('composn:login')))
+
+        # เข้าใหม่แล้วกดใช่ -> แสดงฟอร์มตั้งรหัสผ่านพร้อมชื่อ-นามสกุล
+        c.post(reverse('composn:login'), {'username': '69DS21', 'password': '69DS21'})
+        r_yes = c.post(reverse('composn:change_password'), {'action': 'confirm_identity'})
+        self.assertRedirects(r_yes, reverse('composn:change_password'), fetch_redirect_response=False)
+        step2 = c.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertIn('เด็กชายทดสอบ เจ้าตัว', step2)
+        self.assertIn('name="new_password1"', step2)
+        self.assertIn('name="new_password2"', step2)
+
+        r_pw = c.post(reverse('composn:change_password'), {
+            'old_password': '69DS21',
+            'new_password1': 'MyNewPass#2569',
+            'new_password2': 'MyNewPass#2569',
+        })
+        self.assertRedirects(r_pw, reverse('composn:home'), fetch_redirect_response=False)
+        self.stu.refresh_from_db()
+        self.assertFalse(self.stu.is_first_login)
+        self.assertTrue(self.stu.check_password('MyNewPass#2569'))
+
+    def test_exam_code_first_login_identity_confirm_and_cancel(self):
+        c = Client()
+        r_login = c.post(reverse('composn:login'), {
+            'login_mode': 'exam',
+            'exam_code': 'EX69210',
+            'birth_date_text': '15/05/2553',
+            'parent_phone': '0891234567',
+        })
+        self.assertRedirects(r_login, reverse('composn:change_password'), fetch_redirect_response=False)
+
+        step1 = c.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertIn('เด็กชายทดสอบ เจ้าตัว', step1)
+        self.assertIn('ใช่ตัวท่านเอง', step1)
+        self.assertNotIn('name="new_password1"', step1)
+
+        r_yes = c.post(reverse('composn:change_password'), {'action': 'confirm_identity'})
+        self.assertRedirects(r_yes, reverse('composn:change_password'), fetch_redirect_response=False)
+        step2 = c.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertIn('เด็กชายทดสอบ เจ้าตัว', step2)
+        self.assertIn('name="new_password1"', step2)
+        self.assertNotIn('name="old_password"', step2)
+
+        r_pw = c.post(reverse('composn:change_password'), {
+            'new_password1': 'ExamPass#2569',
+            'new_password2': 'ExamPass#2569',
+        })
+        self.assertRedirects(r_pw, reverse('composn:home'), fetch_redirect_response=False)
+        self.stu.refresh_from_db()
+        self.assertFalse(self.stu.is_first_login)
+        self.assertTrue(self.stu.check_password('ExamPass#2569'))

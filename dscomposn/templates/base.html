@@ -521,7 +521,7 @@
   {% block extra_css %}{% endblock %}
 </head>
 <body>
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not hide_nav_for_first_login %}
 {% with url_name=request.resolver_match.url_name %}
 <!-- Sidebar Overlay (Mobile) -->
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
@@ -1087,7 +1087,7 @@
 
   <!-- Content Area -->
   <div class="content-area">
-    {% if user.is_authenticated and user.role == 'member' and show_camp2_confirm_menu and camp2_confirm_needs_action and request.resolver_match.url_name != 'member_camp2_confirm' %}
+    {% if user.is_authenticated and not hide_nav_for_first_login and user.role == 'member' and show_camp2_confirm_menu and camp2_confirm_needs_action and request.resolver_match.url_name != 'member_camp2_confirm' %}
     <div class="alert alert-success border-success shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3" role="alert">
       <div>
         <i class="bi bi-award-fill text-warning me-2"></i>
@@ -1103,7 +1103,7 @@
       </a>
     </div>
     {% endif %}
-    {% if user.is_authenticated and user.role == 'member' and pending_food_orders and request.resolver_match.url_name != 'my_food_detail' %}
+    {% if user.is_authenticated and not hide_nav_for_first_login and user.role == 'member' and pending_food_orders and request.resolver_match.url_name != 'my_food_detail' %}
     <div class="alert alert-warning border-warning shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3" role="alert">
       <div>
         <i class="bi bi-bell-fill text-danger me-2"></i>
@@ -1132,7 +1132,7 @@
   </div>
 </div>
 
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not hide_nav_for_first_login %}
 {% with url_name=request.resolver_match.url_name %}
 <!-- แถบเมนูลัดด้านล่างสำหรับมือถือ (Mobile Bottom Navigation) -->
 <nav class="mobile-bottom-nav no-print" id="mobileBottomNav" aria-label="เมนูหลักมือถือ">

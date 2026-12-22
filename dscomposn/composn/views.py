@@ -49,6 +49,7 @@ def _complete_login_session(request, user, backend=None, extra_audit=None):
             Session.objects.filter(session_key=old_key).delete()
         User.objects.filter(pk=user.pk).update(current_session_key=new_key)
     user.current_session_key = new_key
+    request.session.pop('first_login_identity_confirmed', None)
     audit_payload = {'kicked_old_session': kicked_old}
     if extra_audit:
         audit_payload.update(extra_audit)
@@ -138,7 +139,6 @@ def login_view(request):
                         extra_audit={'mode': 'exam_code'},
                     )
                     request.session['exam_first_login_verified'] = True
-                    messages.info(request, 'ยืนยันตัวตนสำเร็จ กรุณาตั้งรหัสผ่านใหม่ก่อนเข้าใช้งาน')
                     return redirect('composn:change_password')
             else:
                 log_action(None, 'login_failed', target_model='User',
@@ -176,7 +176,8 @@ def login_view(request):
                 user = form.get_user()
                 _complete_login_session(request, user, extra_audit={'mode': 'standard'})
                 if user.is_first_login:
-                    messages.info(request, 'กรุณาเปลี่ยนรหัสผ่านก่อนใช้งานครั้งแรก')
+                    if user.role != User.ROLE_MEMBER:
+                        messages.info(request, 'กรุณาเปลี่ยนรหัสผ่านก่อนใช้งานครั้งแรก')
                     return redirect('composn:change_password')
                 nxt = request.GET.get('next')
                 if nxt:
@@ -227,16 +228,42 @@ def _do_logout(request):
 
 @login_required
 def change_password(request):
-    if getattr(request, 'is_view_as', False) and request.method == 'POST':
+    is_view_as = bool(getattr(request, 'is_view_as', False))
+    action = (request.POST.get('action') or '').strip() if request.method == 'POST' else ''
+
+    if request.method == 'POST' and action == 'cancel_identity':
+        if is_view_as:
+            return render(request, 'auth/view_as_closed.html')
+        request.session.pop('exam_first_login_verified', None)
+        request.session.pop('first_login_identity_confirmed', None)
+        _do_logout(request)
+        return redirect('composn:login')
+
+    if is_view_as and request.method == 'POST':
         messages.warning(request, 'ไม่สามารถเปลี่ยนรหัสผ่านในโหมดดูมุมมองผู้ใช้ได้')
         return redirect('composn:change_password')
+
+    is_member_first_login = bool(
+        request.user.role == User.ROLE_MEMBER
+        and (
+            request.user.is_first_login
+            or request.session.get('exam_first_login_verified')
+            or not request.user.has_usable_password()
+        )
+    )
+
+    if request.method == 'POST' and action == 'confirm_identity':
+        request.session['first_login_identity_confirmed'] = True
+        return redirect('composn:change_password')
+
     need_old_pw = not (
         bool(request.session.get('exam_first_login_verified'))
         or not request.user.has_usable_password()
     )
     FormClass = ChangePasswordForm if need_old_pw else FirstLoginSetPasswordForm
-    form = FormClass(request.user, request.POST or None)
-    if request.method == 'POST' and form.is_valid():
+    is_pw_post = (request.method == 'POST' and action not in ('confirm_identity', 'cancel_identity'))
+    form = FormClass(request.user, request.POST if is_pw_post else None)
+    if is_pw_post and form.is_valid():
         user = request.user
         was_first_login = user.is_first_login
         user.set_password(form.cleaned_data['new_password1'])
@@ -246,6 +273,7 @@ def change_password(request):
         # session key อาจเปลี่ยน -> อัปเดตให้ตรง
         User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
         request.session.pop('exam_first_login_verified', None)
+        request.session.pop('first_login_identity_confirmed', None)
         if (
             was_first_login
             and user.role == User.ROLE_MEMBER
@@ -256,7 +284,18 @@ def change_password(request):
         log_action(user, 'change_password', target=user, request=request)
         messages.success(request, 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว')
         return redirect('composn:home')
-    return render(request, 'auth/change_password.html', {'form': form, 'need_old_pw': need_old_pw})
+
+    identity_confirmed = (
+        (not is_member_first_login)
+        or bool(request.session.get('first_login_identity_confirmed'))
+        or is_pw_post
+    )
+    return render(request, 'auth/change_password.html', {
+        'form': form,
+        'need_old_pw': need_old_pw,
+        'is_member_first_login': is_member_first_login,
+        'identity_confirmed': identity_confirmed,
+    })
 
 
 def session_ping(request):

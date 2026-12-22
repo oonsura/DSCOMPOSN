@@ -114,6 +114,7 @@ def site_context(request):
         'camp2_confirm_needs_action': False,
         'member_has_camp2': False,
         'member_hide_event_menus': False,
+        'hide_nav_for_first_login': False,
         'camp1_rules_popup': None,
     }
     user = getattr(request, 'user', None)
@@ -145,6 +146,10 @@ def site_context(request):
             except Exception:
                 ctx['pending_school_requests'] = 0
         elif user.role == User.ROLE_MEMBER:
+            ctx['hide_nav_for_first_login'] = bool(
+                not getattr(request, 'is_view_as', False)
+                and (user.is_first_login or not user.has_usable_password())
+            )
             used_map = {}
             if setting:
                 base_y = user.base_academic_year
