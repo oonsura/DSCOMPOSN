@@ -85,7 +85,7 @@
               <td>{{ r.full_name_snapshot }}</td>
               <td>{{ r.school_snapshot }}</td>
               <td>{{ r.grade_level }}</td>
-              <td>{{ r.confirmed_at|date:"d/m/Y H:i"|default:"-" }}</td>
+              <td>{{ r.confirmed_at|datetime_thai|default:"-" }}</td>
               <td>
                 <form method="post" action="{% url 'composn:admin_use_record_delete' r.pk %}"
                       onsubmit="return confirm('ลบรายการใช้สิทธิ์นี้?')">

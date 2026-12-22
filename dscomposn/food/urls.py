@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_exam_seating as ves, views_food as vf
+from . import views, views_camp2, views_exam_seating as ves, views_food as vf
 
 app_name = 'food'
 
@@ -9,8 +9,11 @@ urlpatterns = [
     path('admin/score-categories/', views.score_categories, name='score_categories'),
     path('admin/colors/', views.colors_manage, name='colors_manage'),
     path('staff/scores/', views.staff_scores, name='staff_scores'),
+    path('staff/scores/template/', views.staff_scores_template, name='staff_scores_template'),
     path('staff/scores/summary/', views.score_summary, name='score_summary'),
     path('staff/scores/announcement/', views.score_announcement, name='score_announcement'),
+    path('admin/camp2/', views_camp2.camp2_manage, name='camp2_manage'),
+    path('camp2/confirm/', views_camp2.member_camp2_confirm, name='member_camp2_confirm'),
     path('staff/certificates/', views.admin_certificates, name='admin_certificates'),
     path('staff/certificates/download/<int:user_id>/', views.certificate_download, name='certificate_download'),
     path('staff/certificates/export-all/', views.certificates_export_all, name='certificates_export_all'),
@@ -18,7 +21,6 @@ urlpatterns = [
     path('my-certificate/', views.my_certificate, name='my_certificate'),
     path('certificate/verify/', views.certificate_verify, name='certificate_verify_index'),
     path('certificate/verify/<str:ref_code>/', views.certificate_verify, name='certificate_verify'),
-    path('admin/certificate-settings/', views.certificate_settings_redirect, name='certificate_settings'),
     path('staff/certificates/preview-pdf/', views.certificate_preview_pdf, name='certificate_preview_pdf'),
     path('staff/certificates/recipient/<int:pk>/download/', views.certificate_recipient_download, name='certificate_recipient_download'),
     path('staff/certificates/recipients/export-pdf/', views.certificate_recipients_export_pdf, name='certificate_recipients_export_pdf'),
@@ -40,6 +42,7 @@ urlpatterns = [
     path('staff/exam-seating/export/pdf/<int:plan_id>/', ves.exam_seating_export_pdf, name='exam_seating_export_pdf'),
     path('staff/exam-seating/export/xlsx/<int:plan_id>/', ves.exam_seating_export_xlsx, name='exam_seating_export_xlsx'),
     path('exam-seating/', ves.member_exam_seating, name='member_exam_seating'),
+    path('training-schedule/', views.member_training_schedule, name='member_training_schedule'),
 
     # 3. อาหาร & แบบสอบถามในค่าย
     path('admin/food/settings/', vf.food_settings, name='food_settings'),

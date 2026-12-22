@@ -216,6 +216,11 @@ def orders(request):
 @staff_perm_required('staff_can_manage_food')
 def order_create(request):
     setting = SystemSetting.get()
+    year_req = request.GET.get('year') or request.POST.get('year')
+    try:
+        year = int(year_req) if year_req else int(setting.current_academic_year)
+    except (ValueError, TypeError):
+        year = int(setting.current_academic_year)
     form = FoodOrderForm(request.POST or None, request.FILES or None,
                          initial={'food_date': timezone.localdate()})
     existing_restaurants = list(
@@ -223,7 +228,7 @@ def order_create(request):
     )
     if request.method == 'POST' and form.is_valid():
         o = form.save(commit=False)
-        o.academic_year = setting.current_academic_year
+        o.academic_year = year
         o.created_by = request.user
         o.save()
         log_action(request.user, 'food_order', target=o, new_value={'action': 'create', 'name': o.restaurant_name,
@@ -301,16 +306,17 @@ def order_detail(request, pk):
     if center_filter not in ('DS', 'KM'):
         center_filter = ''
 
+    menus_list = list(o.menus.all())
     menu_form = FoodMenuForm(request.POST or None, request.FILES or None, prefix='m',
-                             initial={'sort_order': o.menus.count() + 1})
+                             initial={'sort_order': len(menus_list) + 1})
     if request.method == 'POST' and request.POST.get('action') == 'add_menu':
         # รองรับทั้งแบบใช้ prefix 'm-' และแบบส่งตรงจากฟอร์มใหม่
         m_name = (request.POST.get('m-menu_name') or request.POST.get('menu_name') or '').strip()
         m_desc = (request.POST.get('m-menu_description') or request.POST.get('menu_description') or '').strip()
         try:
-            m_sort = int(request.POST.get('m-sort_order') or request.POST.get('sort_order') or (o.menus.count() + 1))
+            m_sort = int(request.POST.get('m-sort_order') or request.POST.get('sort_order') or (len(menus_list) + 1))
         except ValueError:
-            m_sort = o.menus.count() + 1
+            m_sort = len(menus_list) + 1
         if not m_name:
             messages.error(request, 'กรุณากรอกชื่อเมนู')
         else:
@@ -331,11 +337,16 @@ def order_detail(request, pk):
     selections_qs = o.selections.select_related('user', 'food_menu').order_by('camp_code_snapshot')
     if center_filter:
         selections_qs = selections_qs.filter(center_snapshot=center_filter)
+    selections_list = list(selections_qs)
+
+    sels_by_menu = {}
+    for s in selections_list:
+        sels_by_menu.setdefault(s.food_menu_id, []).append(s)
 
     menu_stats = []
     grand_total = 0
-    for idx, m in enumerate(o.menus.all(), 1):
-        m_sels = [s for s in selections_qs if s.food_menu_id == m.pk]
+    for m in menus_list:
+        m_sels = sels_by_menu.get(m.pk, [])
         tot = sum(s.quantity for s in m_sels)
         grand_total += tot
         m.total = tot
@@ -344,21 +355,25 @@ def order_detail(request, pk):
 
     return render(request, 'food/order_detail.html', {
         'o': o, 'menu_form': menu_form, 'summary': menu_stats,
-        'selections': selections_qs, 'grand_total': grand_total, 'center_filter': center_filter,
+        'selections': selections_list, 'grand_total': grand_total, 'center_filter': center_filter,
     })
 
 
 def _build_order_report_data(o, center_filter=''):
     _decorate_order(o)
     _attach_order_selection_counts([o])
-    menus = o.menus.all().order_by('sort_order', 'id')
+    menus = list(o.menus.all().order_by('sort_order', 'id'))
+    all_sels_qs = FoodSelection.objects.filter(food_order=o).order_by('camp_code_snapshot')
+    if center_filter in ('DS', 'KM'):
+        all_sels_qs = all_sels_qs.filter(center_snapshot=center_filter)
+    sels_by_menu = {}
+    for sel in all_sels_qs:
+        sels_by_menu.setdefault(sel.food_menu_id, []).append(sel)
+
     menu_data = []
     grand_total = 0
     for idx, menu in enumerate(menus, 1):
-        qs = FoodSelection.objects.filter(food_menu=menu)
-        if center_filter in ('DS', 'KM'):
-            qs = qs.filter(center_snapshot=center_filter)
-        members = list(qs.order_by('camp_code_snapshot'))
+        members = sels_by_menu.get(menu.pk, [])
         total = sum(m.quantity for m in members)
         grand_total += total
         name_list = [
@@ -494,6 +509,9 @@ def order_export(request, pk):
 # --------------------------------- Member ------------------------------------
 @member_required
 def my_food(request):
+    if request.user.camp2_code:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
     setting = getattr(request, '_site_setting', None) or SystemSetting.get()
     year = int(setting.current_academic_year)
     today = timezone.localdate()
@@ -540,33 +558,50 @@ def my_food(request):
         ).select_related('food_order', 'food_menu')
         .order_by('food_order__food_date', 'food_menu__sort_order')
     )
+    food_closed = not bool(getattr(setting, 'food_system_open', True))
+    food_closed_message = (getattr(setting, 'food_closed_message', '') or '').strip() or 'ระบบสั่งอาหารปิดให้บริการชั่วคราว'
     return render(request, 'food/my_food.html', {
-        'orders': items, 'flt': flt, 'year': year,
+        'orders': [] if food_closed else items,
+        'flt': flt, 'year': year,
         'open_surveys': open_surveys,
         'selections': my_selections_list,
+        'food_closed': food_closed,
+        'food_closed_message': food_closed_message,
     })
 
 
 @member_required
 def my_selections(request):
     """รวมอยู่ในหน้ารายการอาหารแล้ว (Redirect เพื่อรองรับลิงก์/บุ๊กมาร์กเดิม)"""
+    if request.user.camp2_code:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
     return redirect('food:my_food')
 
 
 @member_required
 def my_food_detail(request, pk):
-    o = _decorate_order(get_object_or_404(FoodOrder, pk=pk))
+    if request.user.camp2_code:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
+    setting = getattr(request, '_site_setting', None) or SystemSetting.get()
+    food_closed = not bool(getattr(setting, 'food_system_open', True))
+    food_closed_message = (getattr(setting, 'food_closed_message', '') or '').strip() or 'ระบบสั่งอาหารปิดให้บริการชั่วคราว'
+    o = _decorate_order(get_object_or_404(FoodOrder, pk=pk), setting)
     _attach_order_selection_counts([o])
     if not o.is_visible_to(request.user):
         messages.error(request, 'รายการนี้ไม่เปิดให้กลุ่มหรือศูนย์ของท่าน')
         return redirect('food:my_food')
-    editable = o.is_editable_by_member()
+    editable = (not food_closed) and o.is_editable_by_member()
     existing_qs = list(FoodSelection.objects.filter(food_order=o, user=request.user).select_related('food_menu'))
     current = {s.food_menu_id: s.quantity for s in existing_qs}
     existing_map = {s.food_menu_id: s for s in existing_qs}
     total_selected = sum(current.values())
 
     if request.method == 'POST':
+        if food_closed:
+            messages.error(request, food_closed_message)
+            return redirect('food:my_food')
         if not editable:
             messages.error(request, 'รายการนี้ปิดการแก้ไขแล้ว')
             return redirect(request.path)
@@ -625,21 +660,26 @@ def my_food_detail(request, pk):
 
         # รองรับการส่งแบบฟอร์มรวม qty_<id> (คงความเข้ากันได้กับชุดทดสอบอัตโนมัติ)
         chosen = {}
-        for m in o.menus.all():
-            try:
-                q = int(request.POST.get(f'qty_{m.pk}') or 0)
-            except ValueError:
-                q = 0
-            if q > 0:
-                chosen[m.pk] = q if o.selection_mode == FoodOrder.MODE_REPEAT else 1
-        total = sum(chosen.values())
-        if total > o.max_selection_count:
-            messages.error(request, f'เลือกได้สูงสุด {o.max_selection_count} รายการ (ท่านเลือก {total})')
-            return redirect(request.path)
         with transaction.atomic():
-            FoodSelection.objects.filter(food_order=o, user=request.user).exclude(food_menu_id__in=chosen).delete()
+            locked_o = FoodOrder.objects.select_for_update().get(pk=o.pk)
+            if not locked_o.is_editable_by_member():
+                messages.error(request, 'รายการนี้ปิดการแก้ไขแล้ว')
+                return redirect(request.path)
+            for m in locked_o.menus.all():
+                try:
+                    q = int(request.POST.get(f'qty_{m.pk}') or 0)
+                except ValueError:
+                    q = 0
+                if q > 0:
+                    chosen[m.pk] = q if locked_o.selection_mode == FoodOrder.MODE_REPEAT else 1
+            total = sum(chosen.values())
+            if total > locked_o.max_selection_count:
+                messages.error(request, f'เลือกได้สูงสุด {locked_o.max_selection_count} รายการ (ท่านเลือก {total})')
+                return redirect(request.path)
+            list(FoodSelection.objects.select_for_update().filter(food_order=locked_o, user=request.user))
+            FoodSelection.objects.filter(food_order=locked_o, user=request.user).exclude(food_menu_id__in=chosen).delete()
             for mid, q in chosen.items():
-                FoodSelection.objects.update_or_create(food_order=o, food_menu_id=mid, user=request.user,
+                FoodSelection.objects.update_or_create(food_order=locked_o, food_menu_id=mid, user=request.user,
                                                        defaults={'quantity': q})
         log_action(request.user, 'food_select', target=o, new_value=chosen, request=request)
         messages.success(request, 'บันทึกการเลือกอาหารเรียบร้อย')
@@ -650,6 +690,7 @@ def my_food_detail(request, pk):
         'o': o, 'editable': editable, 'current': current,
         'existing_selections': existing_qs, 'existing_map': existing_map,
         'total_selected': total_selected, 'menus': menus,
+        'food_closed': food_closed, 'food_closed_message': food_closed_message,
     })
 
 
@@ -752,8 +793,8 @@ def surveys_manage(request):
                     question_text='ข้อเสนอแนะเพิ่มเติมเกี่ยวกับการสั่งอาหาร / เมนูที่อยากให้จัดเพิ่ม',
                     question_type=CampSurveyQuestion.TYPE_TEXT,
                 )
-            log_action(request.user, 'food_order', target=s,
-                       new_value={'create_default_food_survey': s.title}, request=request)
+            log_action(request.user, 'survey_manage', target=s,
+                       new_value={'create_default_food_survey': s.title, 'year': year}, request=request)
             messages.success(request, 'สร้างแบบสอบถามสำรวจการสั่งอาหารมาตรฐานเรียบร้อยแล้ว')
             return redirect(f'{request.path}?year={year}')
 
@@ -765,7 +806,7 @@ def surveys_manage(request):
             if not q_text:
                 messages.error(request, 'กรุณาระบุข้อความคำถาม')
             else:
-                CampSurveyQuestion.objects.create(
+                q_obj = CampSurveyQuestion.objects.create(
                     survey=s,
                     question_text=q_text,
                     question_type=q_type,
@@ -773,12 +814,18 @@ def surveys_manage(request):
                     is_required=bool(request.POST.get('is_required')),
                     sort_order=s.questions.count() + 1,
                 )
+                log_action(request.user, 'survey_manage', target=q_obj,
+                           new_value={'add_question': q_text, 'survey': s.title}, request=request)
                 messages.success(request, 'เพิ่มคำถามในแบบสอบถามเรียบร้อย')
             return redirect(f'{request.path}?year={year}')
 
         elif action == 'delete_question':
             q = get_object_or_404(CampSurveyQuestion, pk=request.POST.get('question_id'))
+            q_txt = q.question_text
+            s_title = q.survey.title
             q.delete()
+            log_action(request.user, 'survey_manage', target_model='CampSurveyQuestion',
+                       new_value={'delete_question': q_txt, 'survey': s_title}, request=request)
             messages.success(request, 'ลบคำถามเรียบร้อย')
             return redirect(f'{request.path}?year={year}')
 
@@ -786,12 +833,17 @@ def surveys_manage(request):
             s = get_object_or_404(CampSurvey, pk=request.POST.get('survey_id'))
             s.is_open = not s.is_open
             s.save(update_fields=['is_open', 'updated_at'])
+            log_action(request.user, 'survey_manage', target=s,
+                       new_value={'toggle_survey': s.title, 'is_open': s.is_open}, request=request)
             messages.success(request, f'{"เปิด" if s.is_open else "ปิด"}แบบสอบถาม "{s.title}" แล้ว')
             return redirect(f'{request.path}?year={year}')
 
         elif action == 'delete_survey':
             s = get_object_or_404(CampSurvey, pk=request.POST.get('survey_id'))
+            s_title = s.title
             s.delete()
+            log_action(request.user, 'survey_manage', target_model='CampSurvey',
+                       new_value={'delete_survey': s_title, 'year': year}, request=request)
             messages.success(request, 'ลบแบบสอบถามเรียบร้อย')
             return redirect(f'{request.path}?year={year}')
 
@@ -834,6 +886,9 @@ def surveys_manage(request):
 @member_required
 def member_surveys(request):
     """หน้านักเรียนทำแบบสอบถามในค่าย (เกี่ยวกับการสั่งอาหาร/ความต้องการในค่าย)"""
+    if request.user.camp2_code:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied('เมนูแบบสอบถามในค่ายถูกปิดสำหรับนักเรียนค่าย 2')
     from composn.models import UseRecord
     year = int(SystemSetting.get().current_academic_year)
     is_rights_user = UseRecord.objects.filter(
@@ -849,18 +904,30 @@ def member_surveys(request):
         if not survey.is_visible_to(request.user, year=year, is_rights_user=is_rights_user):
             messages.error(request, 'แบบสอบถามนี้ไม่เปิดให้กลุ่มของท่าน')
             return redirect('food:member_surveys')
+        answers_to_save = []
+        missing_required = []
+        for q in survey.questions.all():
+            if q.question_type == CampSurveyQuestion.TYPE_MULTIPLE:
+                vals = [v.strip() for v in request.POST.getlist(f'q_{q.pk}') if v.strip()]
+                ans_text = ', '.join(vals)
+            else:
+                ans_text = (request.POST.get(f'q_{q.pk}') or '').strip()
+            if q.is_required and not ans_text:
+                missing_required.append(q.question_text)
+            answers_to_save.append((q, ans_text))
+        if missing_required and not any(ans for _, ans in answers_to_save):
+            messages.error(request, f'กรุณาตอบคำถามที่จำเป็นให้ครบถ้วน: {", ".join(missing_required[:3])}')
+            return redirect('food:member_surveys')
         with transaction.atomic():
-            for q in survey.questions.all():
-                if q.question_type == CampSurveyQuestion.TYPE_MULTIPLE:
-                    vals = [v.strip() for v in request.POST.getlist(f'q_{q.pk}') if v.strip()]
-                    ans_text = ', '.join(vals)
-                else:
-                    ans_text = (request.POST.get(f'q_{q.pk}') or '').strip()
-                CampSurveyAnswer.objects.update_or_create(
-                    question=q,
-                    user=request.user,
-                    defaults={'survey': survey, 'answer_text': ans_text},
-                )
+            for q, ans_text in answers_to_save:
+                if ans_text:
+                    CampSurveyAnswer.objects.update_or_create(
+                        question=q,
+                        user=request.user,
+                        defaults={'survey': survey, 'answer_text': ans_text},
+                    )
+                elif not q.is_required:
+                    CampSurveyAnswer.objects.filter(question=q, user=request.user).delete()
         log_action(request.user, 'food_select', target=survey,
                    new_value={'survey_submit': survey.title}, request=request)
         messages.success(request, f'บันทึกคำตอบแบบสอบถาม "{survey.title}" เรียบร้อยแล้ว')

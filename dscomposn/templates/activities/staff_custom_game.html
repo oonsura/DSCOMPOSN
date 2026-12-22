@@ -1,0 +1,224 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ app_obj.title }} (ครู/เจ้าหน้าที่){% endblock %}
+{% block extra_css %}
+<style>
+  .cg-frame {
+    width: 100%;
+    min-height: 360px;
+    border: none;
+    display: block;
+    background: transparent;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi {{ app_obj.icon }} {{ app_obj.color_class }} me-2"></i>{{ app_obj.title }} (ปีการศึกษา {{ academic_year }})
+      <span class="badge bg-success ms-1" style="font-size:0.7rem;">Custom SDK</span>
+    </h4>
+    {% if app_obj.description %}<div class="small text-muted">{{ app_obj.description }}</div>{% endif %}
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == academic_year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    {% if user.is_admin_role %}
+    <a href="{% url 'activities:staff_game_settings_edit' app_obj.pk %}" class="btn btn-sm btn-outline-primary">
+      <i class="bi bi-code-slash me-1"></i>แก้ไขโค้ดเกม
+    </a>
+    {% endif %}
+    <button type="button" class="btn btn-sm btn-primary fw-semibold" data-bs-toggle="collapse" data-bs-target="#createCgCollapse">
+      <i class="bi bi-plus-circle me-1"></i>สร้างรอบใหม่
+    </button>
+  </div>
+</div>
+
+{% if rules_html_safe %}
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 py-2 d-flex justify-content-between align-items-center" style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#cgRulesCollapse">
+    <span class="fw-bold small text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาเกม — {{ app_obj.title }}</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2">เปิดอ่าน / ซ่อน</span>
+  </div>
+  <div id="cgRulesCollapse" class="collapse">
+    <div class="card-body small">{{ rules_html_safe|safe }}</div>
+  </div>
+</div>
+{% endif %}
+
+<div class="collapse {% if not active_session or preselected_group_session_id %}show{% endif %} mb-3" id="createCgCollapse">
+  <div class="card border-primary">
+    <div class="card-header bg-primary bg-opacity-10 text-primary fw-bold">สร้างรอบเกม {{ app_obj.title }}</div>
+    <div class="card-body">
+      <form method="post" class="row g-3 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">ชื่อรอบเกม (เว้นว่างตั้งให้อัตโนมัติ)</label>
+          <input type="text" name="title" class="form-control" placeholder="เช่น รอบที่ 1">
+        </div>
+        {% if app_obj.supports_groups %}
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">โหมดการเล่น</label>
+          <select name="mode" class="form-select" id="cgModeSel">
+            <option value="solo" {% if not preselected_group_session_id %}selected{% endif %}>เล่นแบบเดี่ยว (ทั้งห้อง)</option>
+            <option value="group" {% if preselected_group_session_id %}selected{% endif %}>เล่นแบบกลุ่ม</option>
+          </select>
+        </div>
+        <div class="col-md-3 {% if not preselected_group_session_id %}d-none{% endif %}" id="cgGsWrap">
+          <label class="form-label fw-semibold">ชุดจับกลุ่ม</label>
+          <select name="group_session_id" class="form-select">
+            {% for gs in group_sessions %}
+              <option value="{{ gs.pk }}" {% if preselected_group_session_id == gs.pk %}selected{% endif %}>{{ gs.title }} ({{ gs.group_count }} กลุ่ม · {{ gs.get_status_display }} · {{ gs.member_count }} คน)</option>
+            {% empty %}
+              <option value="">— ยังไม่มีชุดจับกลุ่ม —</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% else %}
+          <input type="hidden" name="mode" value="solo">
+        {% endif %}
+        <div class="col-md-2">
+          <button type="submit" class="btn btn-primary fw-semibold w-100"><i class="bi bi-play-fill me-1"></i>สร้างรอบ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if sessions %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for s in sessions %}
+    <a href="?session={{ s.pk }}" class="btn btn-sm {% if active_session and s.pk == active_session.pk %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
+      {{ s.title }} <span class="badge bg-light text-dark ms-1">R{{ s.current_round }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if active_session %}
+<div class="card shadow-sm mb-3">
+  <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span class="fw-bold fs-5">{{ active_session.title }}</span>
+      <span class="badge bg-info text-dark ms-1">{{ active_session.get_mode_display }}</span>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-danger" id="btnCgDelete" title="ลบรอบเกมนี้">
+      <i class="bi bi-trash me-1"></i>ลบรอบนี้
+    </button>
+  </div>
+  <div class="card-body">
+    <div id="cgHostError" class="alert alert-danger py-2 small d-none font-monospace"></div>
+    <iframe id="cgStaffFrame" class="cg-frame" sandbox="allow-scripts"></iframe>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_session %}
+{{ initial_state|json_script:"cgStaffInitialState" }}
+{{ staff_code|json_script:"cgStaffCodeData" }}
+{% endif %}
+<script src="/static/activities/dsgame_host.js"></script>
+<script>
+(function () {
+  var mSel = document.getElementById('cgModeSel');
+  var gsWrap = document.getElementById('cgGsWrap');
+  if (mSel && gsWrap) {
+    mSel.addEventListener('change', function () { gsWrap.classList.toggle('d-none', mSel.value !== 'group'); });
+  }
+
+  {% if active_session %}
+  var state = JSON.parse(document.getElementById('cgStaffInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var staffCode = JSON.parse(document.getElementById('cgStaffCodeData').textContent || '""');
+  var STATE_URL = "{% url 'activities:api_custom_game_state' active_session.pk %}";
+  var ACTION_URL = "{% url 'activities:api_custom_game_staff_action' active_session.pk %}";
+
+  function getCookie(name) {
+    var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+    return m ? m.pop() : '';
+  }
+
+  function postAction(payload) {
+    return fetch(ACTION_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.ok) {
+          throw new Error((res.data && res.data.error) || 'ดำเนินการไม่สำเร็จ');
+        }
+        if (res.data.deleted && res.data.redirect) {
+          window.location.href = res.data.redirect;
+          return res.data;
+        }
+        if (res.data.revision && res.data.session) {
+          state = res.data;
+          currentRev = state.revision;
+          host.pushState(state);
+        }
+        return res.data;
+      });
+  }
+
+  var errBox = document.getElementById('cgHostError');
+  var host = DSGameHost.mountHost({
+    iframe: document.getElementById('cgStaffFrame'),
+    code: staffCode,
+    initialState: state,
+    onError: function (msg) {
+      errBox.classList.remove('d-none');
+      errBox.textContent = 'SDK Error: ' + msg;
+    },
+    onRpc: function (action, args) {
+      if (action === 'start_session') return postAction({ action: 'start_session' });
+      if (action === 'set_state') return postAction(Object.assign({ action: 'set_state' }, args || {}));
+      if (action === 'set_player_state') return postAction({ action: 'set_player_state', userId: args.userId, privateState: args.privateState });
+      if (action === 'set_players_state') return postAction({ action: 'set_players_state', states: args.states, replace: !!args.replace });
+      if (action === 'get_submissions') return postAction({ action: 'get_submissions', round: args.round }).then(function (d) { return d.submissions || []; });
+      if (action === 'clear_submissions') return postAction({ action: 'clear_submissions', round: args.round });
+      if (action === 'get_actions') return postAction({ action: 'get_actions', round: args.round, sinceId: args.sinceId }).then(function (d) { return d.actions || []; });
+      if (action === 'clear_actions') return postAction({ action: 'clear_actions', round: args.round });
+      if (action === 'add_scores') return postAction({ action: 'add_scores', updates: args.updates });
+      if (action === 'reset_scores') return postAction({ action: 'reset_scores' });
+      if (action === 'start_countdown') return postAction({ action: 'start_countdown', seconds: args.seconds || 30 });
+      if (action === 'cancel_countdown') return postAction({ action: 'cancel_countdown' });
+      if (action === 'finish_session') return postAction({ action: 'finish_session' });
+      if (action === 'clear_chat') return postAction({ action: 'clear_chat', group_id: args.group_id });
+      return Promise.reject(new Error('Unsupported action: ' + action));
+    }
+  });
+
+  document.getElementById('btnCgDelete').addEventListener('click', function () {
+    if (confirm('ลบรอบเกมนี้?')) postAction({ action: 'delete_session' });
+  });
+
+  setInterval(function () {
+    if (document.hidden) return;
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) {
+          state = d; currentRev = d.revision;
+          host.pushState(state);
+        }
+      }).catch(function () {});
+  }, 2000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

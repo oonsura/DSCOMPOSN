@@ -1,0 +1,15 @@
+<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+        onclick="toggleDashSectionBody('{{ widget_key }}')"
+        data-dash-collapse-btn="{{ widget_key }}"
+        title="ย่อ / ขยายส่วนนี้">
+  <i class="bi bi-chevron-up" id="dash-chev-{{ widget_key }}"></i>
+</button>
+<form method="post" class="d-inline m-0">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="dash_toggle_widget">
+  <input type="hidden" name="year" value="{{ year }}">
+  <input type="hidden" name="widget_key" value="{{ widget_key }}">
+  <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2" title="ปิดซ่อนส่วนนี้ (เปิดกลับได้ด้านบน)">
+    <i class="bi bi-eye-slash"></i>
+  </button>
+</form>

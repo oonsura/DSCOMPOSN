@@ -177,7 +177,7 @@
             <tbody>
               {% for st in order_stats %}
               <tr>
-                <td>{{ st.order.food_date|date:"d/m/Y" }}</td>
+                <td>{{ st.order.food_date|date_thai }}</td>
                 <td><a href="{% url 'food:order_detail' st.order.pk %}">{{ st.order.restaurant_name }}</a></td>
                 <td class="text-center">{{ st.user_count }} คน</td>
                 <td class="text-center fw-bold text-success">{{ st.total_quantity }}</td>

@@ -1,0 +1,781 @@
+{% extends 'base.html' %}
+{% load composn_tags static %}
+{% block title %}Fruit Basket (ครู/เจ้าหน้าที่){% endblock %}
+{% block extra_css %}
+<style>
+  .fb-queue-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+    gap: 10px;
+  }
+  .fb-basket-card {
+    position: relative;
+    border-radius: 12px;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    padding: 8px 6px 7px;
+    text-align: center;
+    transition: transform 0.15s ease;
+  }
+  .fb-basket-card.is-open {
+    border-color: #16a34a;
+    background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 75%);
+    box-shadow: 0 3px 10px rgba(22, 163, 74, 0.14);
+  }
+  .fb-basket-card.is-waiting {
+    opacity: 0.72;
+    background: #f8fafc;
+    border-style: dashed;
+  }
+  .fb-basket-card img {
+    width: 76px;
+    height: 76px;
+    object-fit: contain;
+    display: block;
+    margin: 4px auto;
+  }
+  .fb-pos-pill {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #15803d;
+    color: #fff;
+  }
+  .fb-rotate-tag {
+    position: absolute;
+    top: -8px;
+    right: 6px;
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #f59e0b;
+    color: #fff;
+  }
+  .fb-result-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 991.98px) {
+    .fb-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 575.98px) {
+    .fb-result-grid { grid-template-columns: 1fr; }
+  }
+  .fb-res-card {
+    border-radius: 12px;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    padding: 10px;
+  }
+  .fb-res-card.status-eliminated {
+    border-color: #ef4444;
+    background: #fef2f2;
+  }
+  .fb-res-card.status-tied_max {
+    border-color: #f59e0b;
+    background: #fffbeb;
+  }
+  .fb-res-card.status-scored {
+    border-color: #22c55e;
+    background: #f0fdf4;
+  }
+  .fb-res-card img {
+    width: 72px;
+    height: 72px;
+    object-fit: contain;
+  }
+  .fb-top20-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 1199.98px) {
+    .fb-top20-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 767.98px) {
+    .fb-top20-grid { grid-template-columns: 1fr; }
+  }
+  .fb-top20-col {
+    border: 1px solid #bbf7d0;
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+  }
+  .fb-top20-head {
+    background: #ecfdf5;
+    border-bottom: 1px solid #bbf7d0;
+    padding: 6px 10px;
+    font-weight: 700;
+    font-size: 0.78rem;
+    color: #065f46;
+  }
+  .fb-top20-row {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) auto 44px;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 0.8rem;
+  }
+  .fb-top20-row:last-child { border-bottom: 0; }
+  .fb-top20-row.is-rank1 { background: #fef9c3; }
+  .fb-top20-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fb-top20-score {
+    text-align: right;
+    font-weight: 800;
+    color: #15803d;
+    font-variant-numeric: tabular-nums;
+  }
+  .fb-countdown-sec {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    font-size: 1.05rem;
+  }
+  @keyframes fbCountdownPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  }
+  .fb-countdown-urgent {
+    animation: fbCountdownPulse 0.9s infinite;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-basket2-fill me-2 text-success"></i>เกม Fruit Basket (ปีการศึกษา {{ academic_year }})
+      {% info_tip "สุ่มคิวตะกร้าผลไม้ 10 ชนิด เปิดรอบละ 4 ตะกร้า (1–4 คะแนน) เลื่อน 2 ตะกร้าต่อท้ายทุกรอบ แสดงผล TOP 20 แบบ 4×5 ทันที" %}
+    </h4>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == academic_year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-success btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#createFbCollapse">
+      <i class="bi bi-plus-circle me-1"></i>สร้างรอบ Fruit Basket ใหม่
+    </button>
+  </div>
+</div>
+
+{% include 'activities/_fruitbasket_rules.html' with rules_open=False rules_role='staff' %}
+
+<!-- ฟอร์มสร้างรอบใหม่ -->
+<div class="collapse {% if not active_game or preselected_group_session_id %}show{% endif %} mb-3" id="createFbCollapse">
+  <div class="card border-success">
+    <div class="card-header bg-success bg-opacity-10 text-success fw-bold">
+      <i class="bi bi-sliders me-2"></i>ตั้งค่าสร้างเกม Fruit Basket (ตะกร้าผลไม้)
+    </div>
+    <div class="card-body">
+      <form method="post" class="row g-3 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">ชื่อรอบเกม</label>
+          <input type="text" name="title" class="form-control" value="{{ default_title }}" placeholder="เช่น FB 1" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">โหมดการเล่น</label>
+          <select name="mode" class="form-select" id="fbModeSel">
+            <option value="solo" {% if not preselected_group_session_id %}selected{% endif %}>เล่นแบบเดี่ยว (ทั้งห้อง · 10 ใบ ลง 1 ใบ)</option>
+            <option value="group_table" {% if preselected_group_session_id %}selected{% endif %}>กลุ่ม แบบ ก (แข่งกันเองในแต่ละกลุ่ม)</option>
+            <option value="group_team">กลุ่ม แบบ ข (ทีมแข่งทีมทั้งห้อง · 20 ใบ ลง 2 ใบ)</option>
+          </select>
+        </div>
+        <div class="col-md-3 {% if not preselected_group_session_id %}d-none{% endif %}" id="fbGsWrap">
+          <label class="form-label fw-semibold">ชุดจับกลุ่ม</label>
+          <select name="group_session_id" class="form-select" id="fbGsSel">
+            {% for gs in group_sessions %}
+              <option value="{{ gs.pk }}" {% if preselected_group_session_id == gs.pk %}selected{% endif %}>{{ gs.title }} ({{ gs.group_count }} กลุ่ม · {{ gs.get_status_display }} · {{ gs.member_count }} คน)</option>
+            {% empty %}
+              <option value="">— ยังไม่มีชุดจับกลุ่ม —</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label fw-semibold">นับถอยหลัง (วินาที)</label>
+          <input type="number" name="countdown_seconds" class="form-control" min="10" max="180" value="{{ default_countdown_seconds }}" required>
+        </div>
+        <div class="col-md-1 d-grid">
+          <button type="submit" class="btn btn-success fw-semibold">
+            <i class="bi bi-play-fill me-1"></i>สร้าง
+          </button>
+        </div>
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="show_scoreboard_to_students" id="fbShowSbCreate" checked>
+            <label class="form-check-label small fw-semibold" for="fbShowSbCreate">
+              แสดงผลคะแนนรอบล่าสุดและ TOP 20 (4 คอลัมน์ × 5 คน) ให้นักเรียนเห็นทันทีทุกจบรอบ
+            </label>
+          </div>
+          <div class="small text-muted mt-1" id="fbModeHint">
+            โหมดเดี่ยว: นักเรียนทุกคนมีการ์ดผลไม้ 10 ชนิด (ชนิดละ 1 ใบ) ลงรอบละ 1 ใบ จนกว่าการ์ดหมดมือทุกคน
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- รายการเกม -->
+{% if games %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for g in games %}
+    <a href="?game={{ g.pk }}"
+       class="btn btn-sm {% if active_game and g.pk == active_game.pk %}btn-success fw-bold{% else %}btn-outline-secondary{% endif %}">
+      <i class="bi bi-basket2 me-1"></i>{{ g.title }}
+      <span class="badge {% if g.status == 'round_open' %}bg-warning text-dark{% elif g.status == 'finished' %}bg-dark{% else %}bg-light text-dark{% endif %} ms-1">
+        {% if g.status == 'finished' %}จบเกม{% else %}R{{ g.current_round }}{% endif %}
+      </span>
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if active_game %}
+<div class="card shadow-sm mb-3">
+  <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <span class="fw-bold fs-5 me-2">{{ active_game.title }}</span>
+      <span class="badge bg-info text-dark" id="fbModeBadge"></span>
+      <span class="badge bg-primary ms-1" id="fbRoundBadge"></span>
+      <span class="badge bg-secondary ms-1" id="fbStatusBadge"></span>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="form-check form-switch mb-0 me-1">
+        <input class="form-check-input" type="checkbox" id="toggleFbScoreboard">
+        <label class="form-check-label small" for="toggleFbScoreboard">แสดงผลให้นักเรียน</label>
+      </div>
+      <button type="button" class="btn btn-sm btn-success fw-semibold" id="btnFbStartRound">
+        <i class="bi bi-play-circle me-1"></i>เปิดรับการ์ดรอบนี้
+      </button>
+      <button type="button" class="btn btn-sm btn-warning fw-semibold text-dark d-none" id="btnFbCountdown">
+        <i class="bi bi-stopwatch me-1"></i>จับเวลา <span id="fbCdSecLbl">{{ active_game.countdown_seconds }}</span> วิ
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-warning fw-semibold text-dark d-none" id="btnFbCancelCountdown">
+        <i class="bi bi-stop-circle me-1"></i>ยกเลิกจับเวลา
+      </button>
+      <button type="button" class="btn btn-sm btn-danger fw-semibold" id="btnFbCloseRound">
+        <i class="bi bi-lock-fill me-1"></i>ปิดรอบ &amp; สรุปผล
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="btnFbResetRound">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ตรอบนี้
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-danger" id="btnFbDelete" title="ลบเกม">
+        <i class="bi bi-trash"></i>
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div id="fbStaffCountdownBox" class="d-none mb-3"></div>
+    <div id="fbTableTabs" class="d-flex flex-wrap gap-2 mb-3"></div>
+    <div id="fbLiveContainer"></div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-light border text-center py-4">
+  ยังไม่มีเกม Fruit Basket ในปีการศึกษานี้ กรุณากดสร้างรอบใหม่ด้านบน
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_game %}
+{{ initial_state|json_script:"fbStaffInitialState" }}
+{% endif %}
+<script>
+(function () {
+  var modeSel = document.getElementById('fbModeSel');
+  var gsWrap = document.getElementById('fbGsWrap');
+  var modeHint = document.getElementById('fbModeHint');
+  if (modeSel && gsWrap) {
+    function syncModeForm() {
+      var v = modeSel.value;
+      gsWrap.classList.toggle('d-none', v === 'solo');
+      if (modeHint) {
+        if (v === 'solo') {
+          modeHint.textContent = 'โหมดเดี่ยว: นักเรียนทุกคนมีการ์ดผลไม้ 10 ชนิด (ชนิดละ 1 ใบ) ลงรอบละ 1 ใบ จนกว่าการ์ดหมดมือทุกคน';
+        } else if (v === 'group_table') {
+          modeHint.textContent = 'กลุ่ม แบบ ก: แยกกระดานและคิวตะกร้าตามกลุ่ม สมาชิกในกลุ่มแข่งกันเอง (คนละ 10 ใบ ลงรอบละ 1 ใบ)';
+        } else {
+          modeHint.textContent = 'กลุ่ม แบบ ข (ทีมแข่งทีม): ทีมละ 20 ใบ (ชนิดละ 2 ใบ) ลงรอบละ 2 ใบ (ซ้ำชนิดได้) พร้อมโหวตเสียงข้างมากอัตโนมัติและแชทในทีม';
+        }
+      }
+    }
+    modeSel.addEventListener('change', syncModeForm);
+    syncModeForm();
+  }
+
+  {% if active_game %}
+  var state = JSON.parse(document.getElementById('fbStaffInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var selectedTableId = (state && state.active_table) ? state.active_table.id : null;
+  var showAllRanks = false;
+  var STATE_URL = "{% url 'activities:api_fruitbasket_state' active_game.pk %}";
+  var ACTION_URL = "{% url 'activities:api_fruitbasket_teacher_action' active_game.pk %}";
+
+  var countdownDeadlineMs = null;
+  var countdownTotalMs = 30000;
+  var countdownExpirePolled = false;
+
+  function syncCountdownFromState(st) {
+    var g = st && st.game;
+    countdownTotalMs = Math.max(5000, ((g && g.countdown_seconds) || 30) * 1000);
+    if (g && g.status === 'round_open' && g.countdown_active && g.countdown_remaining_ms != null) {
+      countdownDeadlineMs = Date.now() + Math.max(0, Number(g.countdown_remaining_ms));
+      countdownExpirePolled = false;
+    } else {
+      countdownDeadlineMs = null;
+      countdownExpirePolled = false;
+    }
+  }
+  syncCountdownFromState(state);
+
+  function getCookie(name) {
+    var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+    return m ? m.pop() : '';
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fruitImg(url, name, size) {
+    var sz = size || 44;
+    return '<img src="' + escHtml(url) + '" alt="' + escHtml(name) + '" style="width:' + sz + 'px;height:' + sz + 'px;object-fit:contain;">';
+  }
+
+  function postTeacher(payload) {
+    if (selectedTableId) payload.table_id = selectedTableId;
+    return fetch(ACTION_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify(payload),
+    })
+    .then(function (r) { return r.json().then(function (d) { return {status: r.status, data: d}; }); })
+    .then(function (res) {
+      if (!res.data || !res.data.ok) {
+        alert((res.data && res.data.error) || 'เกิดข้อผิดพลาด');
+        return;
+      }
+      if (res.data.deleted && res.data.redirect) {
+        window.location.href = res.data.redirect;
+        return;
+      }
+      state = res.data;
+      currentRev = state.revision;
+      syncCountdownFromState(state);
+      renderLive();
+    })
+    .catch(function () { alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  }
+
+  function renderQueueStrip(tbl, g) {
+    var openHtml = (tbl.open_baskets || []).map(function (b) {
+      return (
+        '<div class="fb-basket-card is-open">' +
+          (b.will_rotate_back ? '<span class="fb-rotate-tag" title="จบรอบจะเลื่อนไปต่อท้ายแถว">เลื่อนต่อท้าย</span>' : '') +
+          '<div class="fb-pos-pill mb-1">+' + b.position_score + ' คะแนน</div>' +
+          fruitImg(b.basket_image_url || b.image_url, b.name, 84) +
+          '<div class="fw-bold small text-dark">' + escHtml(b.name) + '</div>' +
+          '<div class="text-muted" style="font-size:0.68rem;">' + (g && g.status === 'round_open' ? 'รอปิดรอบเพื่อสรุปจำนวน' : ('ตะกร้าเปิด #' + b.position)) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+    var waitHtml = (tbl.waiting_baskets || []).map(function (b) {
+      return (
+        '<div class="fb-basket-card is-waiting">' +
+          '<div class="badge bg-secondary-subtle text-secondary-emphasis mb-1">คิวที่ ' + b.queue_pos + '</div>' +
+          fruitImg(b.basket_image_url || b.image_url, b.name, 68) +
+          '<div class="fw-semibold small text-muted">' + escHtml(b.name) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+    return (
+      '<div class="card border-success-subtle mb-3">' +
+        '<div class="card-header bg-light py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+          '<span class="fw-bold small text-success"><i class="bi bi-arrow-repeat me-1"></i>คิวตะกร้าผลไม้ 10 ชนิด (เปิดใช้ 4 ตะกร้าหน้าสุด · จบรอบเลื่อน 2 ใบหน้าสุดไปต่อท้าย)</span>' +
+          '<span class="small text-muted">สีเขียว = เปิดลงรอบนี้ · ป้ายส้ม = จบรอบเลื่อนไปท้ายแถว</span>' +
+        '</div>' +
+        '<div class="card-body py-2 px-2">' +
+          '<div class="fb-queue-strip">' + openHtml + waitHtml + '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderLatestRound(r) {
+    if (!r) return '';
+    var headerBanner = '';
+    if (r.is_tie) {
+      var tiedNames = (r.baskets || []).filter(function (b) { return b.status === 'tied_max'; }).map(function (b) { return b.emoji + ' ' + b.name + ' (' + b.count + ' ใบ)'; }).join(', ');
+      headerBanner =
+        '<div class="alert alert-warning py-2 px-3 mb-3">' +
+          '<strong><i class="bi bi-exclamation-triangle-fill me-1"></i>รอบที่ ' + r.round + ' — ยอดสูงสุดเสมอกัน!</strong> ' +
+          escHtml(tiedNames) + ' → คืนการ์ดรอบนี้กลับเข้ามือทุกคน (0 คะแนน) และเลื่อน 2 ตะกร้าไปต่อท้ายแถวทันที' +
+        '</div>';
+    } else if (r.eliminated_fruit) {
+      var elimB = (r.baskets || []).find(function (b) { return b.status === 'eliminated'; });
+      headerBanner =
+        '<div class="alert alert-info py-2 px-3 mb-3">' +
+          '<strong><i class="bi bi-check-circle-fill me-1"></i>สรุปผลรอบที่ ' + r.round + ':</strong> ' +
+          (elimB ? ('ตะกร้าที่โดนคัดออกคือ <strong>' + escHtml(elimB.emoji + ' ' + elimB.name) + '</strong> (' + elimB.count + ' ใบ · 0 คะแนน) ') : '') +
+          '· เลื่อน 2 ตะกร้าหน้าสุดไปต่อท้ายเรียบร้อย' +
+        '</div>';
+    } else {
+      headerBanner =
+        '<div class="alert alert-secondary py-2 px-3 mb-3">' +
+          '<strong>รอบที่ ' + r.round + ':</strong> ไม่มีใบลงใน 4 ตะกร้า — เลื่อน 2 ตะกร้าไปต่อท้ายแล้ว' +
+        '</div>';
+    }
+
+    var cardsHtml = (r.baskets || []).map(function (b) {
+      var badge = '';
+      var formula = '';
+      if (b.status === 'eliminated') {
+        badge = '<span class="badge bg-danger">คัดออก (มากสุด ' + b.count + ' ใบ) = 0 คะแนน</span>';
+      } else if (b.status === 'tied_max') {
+        badge = '<span class="badge bg-warning text-dark">เสมอสูงสุด (' + b.count + ' ใบ) → คืนการ์ด</span>';
+      } else if (b.status === 'scored') {
+        badge = '<span class="badge bg-success">รับคะแนน!</span>';
+        formula = '<div class="fw-bold text-success small mt-1">' + b.count + ' ใบ × ' + b.position_score + ' คะแนน = +' + b.per_card_score + ' คะแนน/ใบ</div>';
+      } else if (b.status === 'returned') {
+        badge = '<span class="badge bg-secondary">คืนการ์ด (' + b.count + ' ใบ)</span>';
+      } else {
+        badge = '<span class="badge bg-light text-muted border">ไม่มีคนลง (0 ใบ)</span>';
+      }
+      var who = (b.players || []).map(function (p) {
+        return '<span class="badge bg-light text-dark border me-1 mb-1">' + escHtml(p.code) + (p.card_count > 1 ? ' ×' + p.card_count : '') + (p.points_earned > 0 ? ' (+' + p.points_earned + ')' : '') + '</span>';
+      }).join('');
+      return (
+        '<div class="fb-res-card status-' + escHtml(b.status) + '">' +
+          '<div class="d-flex align-items-center gap-2 mb-2">' +
+            fruitImg(b.basket_image_url || b.image_url, b.name, 76) +
+            '<div class="flex-grow-1">' +
+              '<div class="fw-bold">' + escHtml(b.name) + ' <span class="text-muted small">(+' + b.position_score + ')</span></div>' +
+              badge +
+            '</div>' +
+          '</div>' +
+          formula +
+          '<div class="mt-2">' + (who || '<span class="text-muted small">—</span>') + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    var extraNotes = [];
+    if ((r.discard_players || []).length) {
+      extraNotes.push('ลงทิ้งนอก 4 ตะกร้า (0 คะแนน): ' + r.discard_players.map(function (x) { return escHtml(x.code); }).join(', '));
+    }
+    if ((r.timeout_players || []).length) {
+      extraNotes.push('หมดเวลา/ไม่ส่ง (ระบบสุ่มลงอัตโนมัติ): ' + r.timeout_players.map(function (x) { return escHtml(x.code); }).join(', '));
+    }
+    var extraHtml = extraNotes.length ? '<div class="small text-muted mt-2">' + extraNotes.join(' · ') + '</div>' : '';
+
+    return (
+      '<div class="mb-3">' +
+        headerBanner +
+        '<div class="fb-result-grid">' + cardsHtml + '</div>' +
+        extraHtml +
+      '</div>'
+    );
+  }
+
+  function renderTop20(tbl, g) {
+    if (!tbl.has_completed_round) return '';
+    var cols = tbl.top20_columns || [];
+    var totalAll = (tbl.leaderboard || []).length;
+    if (!totalAll) {
+      return (
+        '<div class="card border-success mb-3">' +
+          '<div class="card-header bg-success bg-opacity-10 py-2 fw-bold text-success">' +
+            '<i class="bi bi-trophy-fill text-warning me-1"></i>ตารางคะแนน TOP 20 (แบ่ง 4 คอลัมน์ × 5 คน)' +
+          '</div>' +
+          '<div class="card-body py-3 text-center text-muted small">ยังไม่มีผู้ที่ได้คะแนน (ผู้ที่ได้ 0 คะแนนจะไม่แสดงในตาราง)</div>' +
+        '</div>'
+      );
+    }
+
+    var colHtml = cols.map(function (col) {
+      var rowsHtml = '';
+      if ((col.rows || []).length) {
+        rowsHtml = col.rows.map(function (row) {
+          var badge = row.rank === 1 ? '🥇' : (row.rank === 2 ? '🥈' : (row.rank === 3 ? '🥉' : ('#' + row.rank)));
+          var delta = '';
+          if (row.last_round_returned) {
+            delta = '<span class="badge bg-warning-subtle text-warning-emphasis" style="font-size:0.65rem;">คืนการ์ด</span>';
+          } else if (row.last_round_points > 0) {
+            delta = '<span class="badge bg-success-subtle text-success-emphasis" style="font-size:0.65rem;">+' + row.last_round_points + '</span>';
+          }
+          return (
+            '<div class="fb-top20-row ' + (row.rank === 1 && row.total_score > 0 ? 'is-rank1' : '') + '">' +
+              '<span class="fw-bold text-center">' + badge + '</span>' +
+              '<div class="fb-top20-name">' +
+                '<span class="fw-semibold text-dark">' + escHtml(row.code) + '</span>' +
+                '<span class="text-muted ms-1" style="font-size:0.72rem;">(เหลือ ' + row.remaining_cards + ')</span>' +
+              '</div>' +
+              '<div>' + delta + '</div>' +
+              '<div class="fb-top20-score">' + row.total_score + '</div>' +
+            '</div>'
+          );
+        }).join('');
+      } else {
+        rowsHtml = '<div class="text-center text-muted small py-3">—</div>';
+      }
+      return (
+        '<div class="fb-top20-col">' +
+          '<div class="fb-top20-head">' + escHtml(col.range_label) + '</div>' +
+          rowsHtml +
+        '</div>'
+      );
+    }).join('');
+
+    var fullTableHtml = '';
+    if (totalAll > 20 && showAllRanks) {
+      var bodyRows = (tbl.leaderboard || []).slice(20).map(function (row) {
+        return '<tr><td>#' + row.rank + '</td><td class="fw-semibold">' + escHtml(row.code) + '</td><td>' + escHtml(row.full_name) + '</td><td class="text-center">' + row.remaining_cards + ' ใบ</td><td class="text-end fw-bold text-success">' + row.total_score + '</td></tr>';
+      }).join('');
+      fullTableHtml =
+        '<div class="table-responsive mt-2"><table class="table table-sm table-bordered mb-0"><thead><tr><th>อันดับ</th><th>รหัส/ทีม</th><th>ชื่อ</th><th class="text-center">เหลือการ์ด</th><th class="text-end">คะแนนรวม</th></tr></thead><tbody>' + bodyRows + '</tbody></table></div>';
+    }
+
+    var toggleAllBtn = totalAll > 20
+      ? '<button type="button" class="btn btn-sm btn-outline-success py-0 px-2" id="btnFbToggleAllRanks">' + (showAllRanks ? 'ซ่อนอันดับ 21+' : 'ดูอันดับทั้งหมด (' + totalAll + ')') + '</button>'
+      : '';
+
+    return (
+      '<div class="card border-success mb-3">' +
+        '<div class="card-header bg-success bg-opacity-10 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+          '<span class="fw-bold text-success"><i class="bi bi-trophy-fill text-warning me-1"></i>ตารางคะแนน TOP 20 (แบ่ง 4 คอลัมน์ × 5 คน)' + (g.status === 'finished' ? ' — สรุปผลผู้ชนะ!' : '') + '</span>' +
+          toggleAllBtn +
+        '</div>' +
+        '<div class="card-body p-2">' +
+          '<div class="fb-top20-grid">' + colHtml + '</div>' +
+          fullTableHtml +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderHistory(tbl) {
+    var hist = (tbl.rounds_history || []).slice().reverse();
+    if (hist.length <= 1) return '';
+    var items = hist.slice(1).map(function (r) {
+      var info = r.is_tie
+        ? 'ยอดสูงสุดเสมอ (คืนการ์ดทุกคน · 0 คะแนน)'
+        : (r.eliminated_fruit ? ('คัดออก: ' + ((r.baskets || []).find(function (b) { return b.fruit === r.eliminated_fruit; }) || {}).name) : 'ไม่มีลงใน 4 ตะกร้า');
+      var sc = (r.baskets || []).filter(function (b) { return b.per_card_score > 0; }).map(function (b) {
+        return b.emoji + b.name + ' +' + b.per_card_score;
+      }).join(', ');
+      return '<div class="border-bottom py-1 small"><strong>รอบ ' + r.round + ':</strong> ' + escHtml(info) + (sc ? ' · <span class="text-success fw-semibold">' + escHtml(sc) + '</span>' : '') + '</div>';
+    }).join('');
+    return (
+      '<div class="card border-secondary-subtle mb-3">' +
+        '<div class="card-header bg-light py-2 fw-semibold small"><i class="bi bi-clock-history me-1"></i>ประวัติรอบก่อนหน้า</div>' +
+        '<div class="card-body py-2">' + items + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderRoomChat(tbl) {
+    var rc = tbl.room_chat;
+    if (!rc) return '';
+    var msgsHtml = (rc.messages || []).map(function (msg) {
+      var nick = msg.nickname ? (' (' + msg.nickname + ')') : '';
+      return '<div class="small mb-1">' +
+        (msg.is_signal ? '<span class="badge bg-info text-dark me-1">ปั่น</span>' : '') +
+        '<strong>' + escHtml(msg.code + nick) + ':</strong> ' + escHtml(msg.message) +
+        ' <span class="text-muted" style="font-size:0.68rem;">' + escHtml(msg.time) + '</span></div>';
+    }).join('') || '<div class="text-muted small text-center py-2">ยังไม่มีข้อความในห้องแชท</div>';
+    return (
+      '<div class="card border-info-subtle">' +
+        '<div class="card-header bg-info bg-opacity-10 py-2 d-flex justify-content-between align-items-center">' +
+          '<span class="fw-bold small text-dark"><i class="bi bi-chat-square-quote-fill text-info me-1"></i>' + escHtml(rc.title) + ' (' + (rc.messages || []).length + ')</span>' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="btnFbClearChat"><i class="bi bi-eraser me-1"></i>ล้างแชท</button>' +
+        '</div>' +
+        '<div class="card-body p-2" style="max-height:190px;overflow-y:auto;background:#f8fafc;" id="fbStaffChatLog">' + msgsHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderLive() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    var tables = state.tables || [];
+    var tbl = tables.find(function (t) { return t.id === selectedTableId; }) || state.active_table || tables[0];
+    if (tbl) selectedTableId = tbl.id;
+
+    document.getElementById('fbModeBadge').textContent = g.mode_label;
+    document.getElementById('fbRoundBadge').textContent = g.status === 'finished' ? ('จบเกม (' + g.current_round + ' รอบ)') : ('รอบที่ ' + g.current_round);
+    document.getElementById('fbStatusBadge').textContent = g.status_label;
+    document.getElementById('toggleFbScoreboard').checked = !!g.show_scoreboard_to_students;
+
+    var btnStart = document.getElementById('btnFbStartRound');
+    var btnCd = document.getElementById('btnFbCountdown');
+    var btnCancelCd = document.getElementById('btnFbCancelCountdown');
+    var btnClose = document.getElementById('btnFbCloseRound');
+    var btnReset = document.getElementById('btnFbResetRound');
+
+    btnStart.disabled = (g.status === 'round_open' || g.status === 'finished');
+    btnStart.innerHTML = g.status === 'round_closed'
+      ? '<i class="bi bi-play-circle me-1"></i>เปิดรับการ์ดรอบที่ ' + (g.current_round + 1)
+      : '<i class="bi bi-play-circle me-1"></i>เปิดรับการ์ดรอบที่ ' + g.current_round;
+    btnClose.disabled = (g.status !== 'round_open');
+    btnReset.disabled = (g.status !== 'round_open');
+    btnCd.classList.toggle('d-none', !(g.status === 'round_open' && !g.countdown_active));
+    btnCancelCd.classList.toggle('d-none', !(g.status === 'round_open' && g.countdown_active));
+
+    var tabsEl = document.getElementById('fbTableTabs');
+    if (tables.length > 1) {
+      tabsEl.innerHTML = tables.map(function (t) {
+        return '<button type="button" class="btn btn-sm ' + (t.id === selectedTableId ? 'btn-dark fw-bold' : 'btn-outline-secondary') + ' fb-tab-btn" data-tid="' + t.id + '">' + escHtml(t.label) + (t.is_finished ? ' ✓' : '') + '</button>';
+      }).join('');
+      tabsEl.querySelectorAll('.fb-tab-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+          selectedTableId = parseInt(b.getAttribute('data-tid'), 10);
+          renderLive();
+        });
+      });
+    } else {
+      tabsEl.innerHTML = '';
+    }
+
+    var wrap = document.getElementById('fbLiveContainer');
+    if (!tbl) {
+      if (g.status === 'waiting') {
+        var readyN = g.logged_in_ready_count != null ? g.logged_in_ready_count : 0;
+        wrap.innerHTML =
+          '<div class="alert alert-info py-3 px-3 mb-0">' +
+            '<strong><i class="bi bi-people-fill me-2"></i>รอเปิดรับการ์ดรอบที่ 1</strong> — ' +
+            'นักเรียนที่เข้าสู่ระบบพร้อมเล่นตอนนี้: <strong class="fs-5 text-primary">' + readyN + '</strong> คน ' +
+            '<div class="small text-muted mt-1">เมื่อกด "เปิดรับการ์ดรอบที่ 1" ระบบจะล็อกรายชื่อเฉพาะนักเรียนที่เข้าสู่ระบบในขณะนั้นเท่านั้น (ผู้ที่มาทีหลังจะต้องรอเล่นเกมรอบถัดไป)</div>' +
+          '</div>';
+      } else {
+        wrap.innerHTML = '';
+      }
+      updateStaffCountdownUI();
+      return;
+    }
+
+    var pendingText = tbl.pending_codes && tbl.pending_codes.length
+      ? (' <span class="text-muted">(ยังไม่ลง/โหวต: ' + escHtml(tbl.pending_codes.join(', ')) + (tbl.active_participants_count - tbl.submitted_count > tbl.pending_codes.length ? ' ...' : '') + ')</span>')
+      : '';
+    var progressBar = '';
+    if (g.status === 'round_open') {
+      progressBar =
+        '<div class="alert alert-primary py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">' +
+          '<div><i class="bi bi-hourglass-split me-1"></i><strong>กำลังเปิดรับการ์ดรอบที่ ' + g.current_round + '</strong> — ส่ง/โหวตแล้ว <strong>' + tbl.submitted_count + ' / ' + tbl.active_participants_count + '</strong>' + pendingText + ' · <span class="text-muted small">ต้องปิดรอบก่อนจึงจะสรุปจำนวนในแต่ละตะกร้า</span></div>' +
+        '</div>';
+    }
+
+    var teamProgressHtml = '';
+    if (g.status === 'round_open' && (tbl.teacher_team_progress || []).length) {
+      var tpPills = tbl.teacher_team_progress.map(function (tp) {
+        return '<span class="badge bg-light text-dark border p-2">' + escHtml(tp.full_name) + ': โหวต ' + tp.voted_count + '/' + tp.total_members + ' คน</span>';
+      }).join(' ');
+      teamProgressHtml = '<div class="mb-3 d-flex flex-wrap gap-2">' + tpPills + '</div>';
+    }
+
+    wrap.innerHTML =
+      progressBar +
+      teamProgressHtml +
+      renderQueueStrip(tbl, g) +
+      (g.status !== 'round_open' ? renderLatestRound(tbl.latest_round) : '') +
+      renderTop20(tbl, g) +
+      renderHistory(tbl) +
+      renderRoomChat(tbl);
+
+    var btnAll = document.getElementById('btnFbToggleAllRanks');
+    if (btnAll) {
+      btnAll.addEventListener('click', function () {
+        showAllRanks = !showAllRanks;
+        renderLive();
+      });
+    }
+    var btnClrChat = document.getElementById('btnFbClearChat');
+    if (btnClrChat) {
+      btnClrChat.addEventListener('click', function () { postTeacher({action: 'clear_chat'}); });
+    }
+    var staffChatLog = document.getElementById('fbStaffChatLog');
+    if (staffChatLog) staffChatLog.scrollTop = staffChatLog.scrollHeight;
+    updateStaffCountdownUI();
+  }
+
+  function updateStaffCountdownUI() {
+    var box = document.getElementById('fbStaffCountdownBox');
+    if (!box) return;
+    var g = state && state.game;
+    if (!g || g.status !== 'round_open' || !g.countdown_active || countdownDeadlineMs == null) {
+      box.classList.add('d-none');
+      box.innerHTML = '';
+      return;
+    }
+    var remMs = Math.max(0, countdownDeadlineMs - Date.now());
+    var sec = Math.ceil(remMs / 1000);
+    var pct = Math.max(0, Math.min(100, (remMs / countdownTotalMs) * 100));
+    var isUrgent = sec <= 10;
+    box.classList.remove('d-none');
+    box.innerHTML =
+      '<div class="p-2 rounded border ' + (isUrgent ? 'border-danger bg-danger bg-opacity-10 text-danger fb-countdown-urgent' : 'border-warning bg-warning bg-opacity-25 text-dark') + '">' +
+        '<div class="small fw-semibold"><i class="bi bi-stopwatch-fill me-1"></i>นับถอยหลัง <span class="fb-countdown-sec">' + sec + '</span> วินาที — หมดเวลาปิดรอบอัตโนมัติ (สุ่มลงการ์ดให้ทุกคนที่ Login ตั้งแต่ต้นเกมและยังไม่ส่ง)</div>' +
+        '<div class="progress mt-1" style="height:6px;"><div class="progress-bar ' + (isUrgent ? 'bg-danger' : 'bg-warning') + '" style="width:' + pct.toFixed(1) + '%;transition:width .18s linear;"></div></div>' +
+      '</div>';
+    if (remMs <= 0 && !countdownExpirePolled) {
+      countdownExpirePolled = true;
+      fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev) + (selectedTableId ? '&table_id=' + selectedTableId : ''), {credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; syncCountdownFromState(state); renderLive(); }
+        }).catch(function () {});
+    }
+  }
+
+  document.getElementById('toggleFbScoreboard').addEventListener('change', function () {
+    postTeacher({action: 'toggle_scoreboard', show_scoreboard_to_students: this.checked});
+  });
+  document.getElementById('btnFbStartRound').addEventListener('click', function () { postTeacher({action: 'start_round'}); });
+  document.getElementById('btnFbCountdown').addEventListener('click', function () { postTeacher({action: 'start_countdown'}); });
+  document.getElementById('btnFbCancelCountdown').addEventListener('click', function () { postTeacher({action: 'cancel_countdown'}); });
+  document.getElementById('btnFbCloseRound').addEventListener('click', function () { postTeacher({action: 'close_round'}); });
+  document.getElementById('btnFbResetRound').addEventListener('click', function () { postTeacher({action: 'reset_round'}); });
+  document.getElementById('btnFbDelete').addEventListener('click', function () {
+    if (confirm('ลบเกม Fruit Basket รอบนี้?')) postTeacher({action: 'delete'});
+  });
+
+  renderLive();
+  setInterval(updateStaffCountdownUI, 200);
+  setInterval(function () {
+    if (document.hidden) return;
+    var url = STATE_URL + '?rev=' + encodeURIComponent(currentRev) + (selectedTableId ? '&table_id=' + selectedTableId : '');
+    fetch(url, {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; syncCountdownFromState(state); renderLive(); }
+      }).catch(function () {});
+  }, 2200);
+  {% endif %}
+})();
+</script>
+{% endblock %}

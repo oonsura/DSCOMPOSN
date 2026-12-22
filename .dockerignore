@@ -1,0 +1,51 @@
+# Git & documentation
+.git/
+.gitignore
+.gitattributes
+README.md
+dscomposn/README.md
+*.bat
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Secrets & environment files
+.env
+.env.*
+.secret_key
+*.pem
+*.key
+*.p12
+*.crt
+
+# Python & virtual environments
+**/__pycache__/
+**/*.py[cod]
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime data (persisted in Docker volumes instead)
+**/db.sqlite3
+**/db.sqlite3-*
+dscomposn/media/
+dscomposn/staticfiles/
+dscomposn/audit_logs/
+dscomposn/backups/
+data/
+
+# IDE, OS & temporary files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+*.orig
+~$*

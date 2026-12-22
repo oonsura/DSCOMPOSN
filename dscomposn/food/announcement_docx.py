@@ -29,17 +29,7 @@ from food.announcement_pdf import (
     to_arabic_num,
 )
 
-THAI_FONT = 'TH Sarabun New'
-
-
-def _set_cell_bg(cell, hex_color):
-    tc = cell._tc
-    tcPr = tc.get_or_add_tcPr()
-    shd = OxmlElement('w:shd')
-    shd.set(qn('w:fill'), hex_color)
-    shd.set(qn('w:color'), 'auto')
-    shd.set(qn('w:val'), 'clear')
-    tcPr.append(shd)
+from .docx_utils import THAI_FONT, add_cell_text as _add_cell_text, set_cell_bg as _set_cell_bg, set_thai_run_font
 
 
 def _set_cell_border_all_none(cell):
@@ -56,31 +46,14 @@ def _set_cell_border_all_none(cell):
 
 
 def _set_thai_font(run, size_pt, bold=False, color_rgb=None):
-    run.font.name = THAI_FONT
-    try:
-        rPr = run._element.get_or_add_rPr()
-        rFonts = OxmlElement('w:rFonts')
-        rFonts.set(qn('w:ascii'), THAI_FONT)
-        rFonts.set(qn('w:hAnsi'), THAI_FONT)
-        rFonts.set(qn('w:eastAsia'), THAI_FONT)
-        rFonts.set(qn('w:cs'), THAI_FONT)
-        rPr.insert(0, rFonts)
-    except Exception:
-        pass
-    run.font.size = Pt(size_pt)
-    run.font.bold = bold
-    if color_rgb:
-        run.font.color.rgb = RGBColor(*color_rgb)
+    set_thai_run_font(run, size_pt, bold=bold, color_rgb=color_rgb, font_name=THAI_FONT)
 
 
 def _add_para(doc_or_cell, text, size_pt=14, bold=False,
               align=WD_ALIGN_PARAGRAPH.CENTER, indent_cm=0.0,
               space_before=0, space_after=3, line_spacing=None):
     """เพิ่ม paragraph พร้อม run"""
-    if hasattr(doc_or_cell, 'add_paragraph'):
-        para = doc_or_cell.add_paragraph()
-    else:
-        para = doc_or_cell.add_paragraph()
+    para = doc_or_cell.add_paragraph()
     para.alignment = align
     if indent_cm:
         para.paragraph_format.first_line_indent = Cm(indent_cm)
@@ -91,22 +64,6 @@ def _add_para(doc_or_cell, text, size_pt=14, bold=False,
     run = para.add_run(text)
     _set_thai_font(run, size_pt, bold=bold)
     return para, run
-
-
-def _add_cell_text(cell, text, size_pt=11, bold=False,
-                   align=WD_ALIGN_PARAGRAPH.CENTER):
-    for para in cell.paragraphs:
-        para.text = ''
-    if cell.paragraphs:
-        para = cell.paragraphs[0]
-    else:
-        para = cell.add_paragraph()
-    para.alignment = align
-    para.paragraph_format.space_before = Pt(0)
-    para.paragraph_format.space_after = Pt(0)
-    run = para.add_run(str(text) if text is not None else '')
-    _set_thai_font(run, size_pt, bold=bold)
-    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
 
 def _load_image_path(field):
@@ -313,21 +270,22 @@ def build_announcement_docx(rows, year, setting):
     _add_para(doc, to_arabic_num(setting.announcement_center_name), fs_list2, bold=False,
               align=WD_ALIGN_PARAGRAPH.CENTER, space_before=0, space_after=4)
 
-    # ตารางรายชื่อ
-    # คอลัมน์: ลำดับ | รหัสค่าย2 | รหัสค่าย1/สิทธิ์ | ชื่อ-นามสกุล | โรงเรียน | ระดับ
-    tbl = doc.add_table(rows=1 + len(rows), cols=6)
+    # ตารางรายชื่อ (5 คอลัมน์: ลำดับ | เลขประจำตัวค่าย 1 | ชื่อ นามสกุล | โรงเรียน | ระดับ — ตัดเลขค่าย 2 ออก)
+    tbl = doc.add_table(rows=1 + len(rows), cols=5)
     tbl.style = 'Table Grid'
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     tbl.autofit = False
 
-    col_widths_cm = [
+    target_table_w_cm = max(14.0, 21.0 - left_m - right_m)
+    raw_cm = [
         float(getattr(setting, 'announcement_col_w_no', 14.0) or 14.0) / 10.0,
-        float(getattr(setting, 'announcement_col_w_camp2', 24.0) or 24.0) / 10.0,
         float(getattr(setting, 'announcement_col_w_rights', 24.0) or 24.0) / 10.0,
         float(getattr(setting, 'announcement_col_w_name', 50.0) or 50.0) / 10.0,
         float(getattr(setting, 'announcement_col_w_school', 54.0) or 54.0) / 10.0,
         float(getattr(setting, 'announcement_col_w_grade', 14.0) or 14.0) / 10.0,
     ]
+    raw_sum_cm = sum(raw_cm) or 15.6
+    col_widths_cm = [(w / raw_sum_cm) * target_table_w_cm for w in raw_cm]
     for ci, cw in enumerate(col_widths_cm):
         for row in tbl.rows:
             row.cells[ci].width = Cm(cw)
@@ -335,7 +293,6 @@ def build_announcement_docx(rows, year, setting):
     # หัวตาราง (บรรทัดเดียวตามคำขอ)
     head_texts = [
         'ลำดับ',
-        'เลขประจำตัวค่าย 2',
         'เลขประจำตัวค่าย 1',
         'ชื่อ นามสกุล',
         'โรงเรียน',
@@ -344,6 +301,7 @@ def build_announcement_docx(rows, year, setting):
     head_row = tbl.rows[0]
     trPr0 = head_row._tr.get_or_add_trPr()
     trPr0.append(OxmlElement('w:cantSplit'))
+    trPr0.append(OxmlElement('w:tblHeader'))
     for ci, hd in enumerate(head_texts):
         cell = head_row.cells[ci]
         _set_cell_bg(cell, 'F0F4F8')
@@ -356,7 +314,7 @@ def build_announcement_docx(rows, year, setting):
         trPr.append(OxmlElement('w:cantSplit'))
 
         if idx % 2 == 0:
-            for ci in range(6):
+            for ci in range(5):
                 _set_cell_bg(row.cells[ci], 'FAFAFA')
 
         school_str = r['user'].school_name or ''
@@ -371,21 +329,30 @@ def build_announcement_docx(rows, year, setting):
         if len(name_str) > 36:
             name_sz = max(8.0, font_table - 1.5)
 
+        rights_val = str(r.get('rights_code') or r['user'].camp1_code or '')
+        grade_val = str(r.get('grade') or r['user'].level_for_year(year) or r['user'].current_level or '')
+
         vals = [
             (str(idx), font_table, False, WD_ALIGN_PARAGRAPH.CENTER),
-            (str(r.get('camp2_code', '')), font_table, True, WD_ALIGN_PARAGRAPH.CENTER),
-            (str(r.get('rights_code', '')), font_table, False, WD_ALIGN_PARAGRAPH.CENTER),
+            (rights_val, font_table, False, WD_ALIGN_PARAGRAPH.CENTER),
             (name_str, name_sz, True, WD_ALIGN_PARAGRAPH.LEFT),
             (school_str, school_sz, False, WD_ALIGN_PARAGRAPH.LEFT),
-            (str(r.get('grade', '')), font_table, False, WD_ALIGN_PARAGRAPH.CENTER),
+            (grade_val, font_table, False, WD_ALIGN_PARAGRAPH.CENTER),
         ]
         for ci, (val, sz, bld, align) in enumerate(vals):
             _add_cell_text(row.cells[ci], val, sz, bold=bld, align=align)
 
-    # หมายเหตุ
-    if getattr(setting, 'announcement_note', ''):
-        _add_para(doc, f'หมายเหตุ: {to_arabic_num(setting.announcement_note)}', 12,
-                  align=WD_ALIGN_PARAGRAPH.LEFT, space_before=8, space_after=0)
+    # หมายเหตุ (รองรับหลายบรรทัด)
+    note_raw = (getattr(setting, 'announcement_note', '') or '').replace('\r\n', '\n').replace('\r', '\n')
+    note_lines = [to_arabic_num(ln.strip()) for ln in note_raw.split('\n') if ln.strip()]
+    if note_lines:
+        for idx_n, n_line in enumerate(note_lines):
+            prefix_txt = 'หมายเหตุ: ' if idx_n == 0 else ''
+            _add_para(
+                doc, f'{prefix_txt}{n_line}', 12,
+                align=WD_ALIGN_PARAGRAPH.LEFT,
+                space_before=(8 if idx_n == 0 else 0), space_after=2,
+            )
 
     buf = io.BytesIO()
     doc.save(buf)

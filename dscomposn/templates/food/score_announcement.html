@@ -234,7 +234,6 @@
           <thead>
             <tr>
               <th style="width: {{ col_w_pct.no }}%;">ลำดับ</th>
-              <th style="width: {{ col_w_pct.camp2 }}%;">เลขประจำตัวค่าย 2</th>
               <th style="width: {{ col_w_pct.rights }}%;">เลขประจำตัวค่าย 1</th>
               <th style="width: {{ col_w_pct.name }}%;">ชื่อ นามสกุล</th>
               <th style="width: {{ col_w_pct.school }}%;">โรงเรียน</th>
@@ -245,7 +244,6 @@
             {% for r in rows %}
             <tr {% if forloop.counter|divisibleby:2 %}class="word-table-even"{% endif %}>
               <td class="text-center col-no">{{ forloop.counter }}</td>
-              <td class="text-center fw-bold col-camp2">{{ r.camp2_code }}</td>
               <td class="text-center col-rights">{{ r.rights_code }}</td>
               <td class="text-start fw-bold col-name">{{ r.user.get_full_name }}</td>
               <td class="text-start col-school">{{ r.user.school_name }}</td>
@@ -253,7 +251,7 @@
             </tr>
             {% empty %}
             <tr>
-              <td colspan="6" class="text-center text-muted py-4">ยังไม่มีรายชื่อผู้ผ่านการคัดเลือก</td>
+              <td colspan="5" class="text-center text-muted py-4">ยังไม่มีรายชื่อผู้ผ่านการคัดเลือก</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -583,43 +581,36 @@
                   </div>
                 </div>
 
-                <div class="col-4 col-md-2 mt-2">
+                <div class="col-6 col-md mt-2">
                   <label class="form-label small fw-semibold mb-1 text-truncate d-block">1. ลำดับ</label>
                   <div class="input-group input-group-sm">
                     <input type="number" step="0.5" min="5" max="40" name="announcement_col_w_no" value="{{ setting.announcement_col_w_no|default:14.0 }}" class="form-control text-center fw-bold">
                     <span class="input-group-text">มม.</span>
                   </div>
                 </div>
-                <div class="col-4 col-md-2 mt-2">
-                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">2. เลขค่าย 2</label>
-                  <div class="input-group input-group-sm">
-                    <input type="number" step="0.5" min="10" max="60" name="announcement_col_w_camp2" value="{{ setting.announcement_col_w_camp2|default:24.0 }}" class="form-control text-center fw-bold">
-                    <span class="input-group-text">มม.</span>
-                  </div>
-                </div>
-                <div class="col-4 col-md-2 mt-2">
-                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">3. เลขค่าย 1</label>
+                <div class="col-6 col-md mt-2">
+                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">2. เลขค่าย 1</label>
                   <div class="input-group input-group-sm">
                     <input type="number" step="0.5" min="10" max="60" name="announcement_col_w_rights" value="{{ setting.announcement_col_w_rights|default:24.0 }}" class="form-control text-center fw-bold">
                     <span class="input-group-text">มม.</span>
                   </div>
                 </div>
-                <div class="col-4 col-md-2 mt-2">
-                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">4. ชื่อ นามสกุล</label>
+                <div class="col-6 col-md mt-2">
+                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">3. ชื่อ นามสกุล</label>
                   <div class="input-group input-group-sm">
                     <input type="number" step="0.5" min="20" max="100" name="announcement_col_w_name" value="{{ setting.announcement_col_w_name|default:50.0 }}" class="form-control text-center fw-bold">
                     <span class="input-group-text">มม.</span>
                   </div>
                 </div>
-                <div class="col-4 col-md-2 mt-2">
-                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">5. โรงเรียน</label>
+                <div class="col-6 col-md mt-2">
+                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">4. โรงเรียน</label>
                   <div class="input-group input-group-sm">
                     <input type="number" step="0.5" min="20" max="100" name="announcement_col_w_school" value="{{ setting.announcement_col_w_school|default:54.0 }}" class="form-control text-center fw-bold">
                     <span class="input-group-text">มม.</span>
                   </div>
                 </div>
-                <div class="col-4 col-md-2 mt-2">
-                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">6. ระดับ</label>
+                <div class="col-6 col-md mt-2">
+                  <label class="form-label small fw-semibold mb-1 text-truncate d-block">5. ระดับ</label>
                   <div class="input-group input-group-sm">
                     <input type="number" step="0.5" min="5" max="40" name="announcement_col_w_grade" value="{{ setting.announcement_col_w_grade|default:14.0 }}" class="form-control text-center fw-bold">
                     <span class="input-group-text">มม.</span>

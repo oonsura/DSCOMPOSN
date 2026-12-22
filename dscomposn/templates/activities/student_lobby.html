@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}ศูนย์รวมกิจกรรม · ปีการศึกษา {{ academic_year }}{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-joystick me-2 text-primary"></i>ศูนย์รวมกิจกรรม (ปีการศึกษา {{ academic_year }})
+    </h4>
+    <div class="small text-muted mt-1">
+      เลือกกิจกรรมจับกลุ่มหรือเกมที่อาจารย์เปิดให้เล่นในขณะนี้
+    </div>
+  </div>
+</div>
+
+<!-- 1. กิจกรรมจับกลุ่ม -->
+<div class="card mb-4 shadow-sm">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span class="fw-bold"><i class="bi bi-diagram-3-fill me-2 text-primary"></i>กิจกรรมจับกลุ่ม</span>
+    {% if open_group_count %}
+      <span class="badge bg-success">{{ open_group_count }} ชุดกำลังเปิดให้นักเรียนจับกลุ่ม</span>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    {% if group_sessions %}
+      <div class="row g-2">
+        {% for gs in group_sessions %}
+          <div class="col-md-6 col-xl-4">
+            <div class="border rounded-3 p-3 h-100 d-flex flex-column justify-content-between {% if gs.status == 'open' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+              <div>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                  <div class="fw-bold">{{ gs.title }}</div>
+                  <span class="badge {% if gs.status == 'open' %}bg-success{% else %}bg-secondary{% endif %}">
+                    {% if gs.status == 'open' %}เปิดให้เข้า{% else %}สรุปกลุ่มแล้ว{% endif %}
+                  </span>
+                </div>
+                <div class="small text-muted mb-2">
+                  {{ gs.group_count }} กลุ่ม · สมาชิก {{ gs.member_count }} คน
+                </div>
+              </div>
+              <a href="{% url 'activities:student_groups' %}?session={{ gs.pk }}"
+                 class="btn btn-sm {% if gs.status == 'open' %}btn-success{% else %}btn-outline-primary{% endif %} w-100 fw-semibold">
+                <i class="bi bi-box-arrow-in-right me-1"></i>
+                {% if gs.status == 'open' %}เข้าจับกลุ่ม{% else %}ดูรายชื่อกลุ่ม{% endif %}
+              </a>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="text-muted small py-2">
+        <i class="bi bi-hourglass-split me-1"></i>ยังไม่มีชุดจับกลุ่มที่เปิดในขณะนี้
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- 2. เกมกิจกรรมทั้งหมด -->
+<h6 class="fw-bold text-secondary mb-2"><i class="bi bi-controller me-1"></i>เกมกิจกรรมทั้งหมด ({{ game_cards|length }} เกม)</h6>
+<div class="row g-3">
+  {% for g in game_cards %}
+    <div class="col-md-6 col-xl-4">
+      <div class="card h-100 shadow-sm {% if g.is_active %}border-primary{% endif %}">
+        <div class="card-body d-flex flex-column justify-content-between">
+          <div>
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+              <h5 class="card-title fw-bold mb-0">
+                <i class="bi {{ g.icon }} {{ g.color_class }} me-2"></i>{{ g.title }}
+              </h5>
+              <span class="badge {{ g.badge_class }}">{{ g.status_label }}</span>
+            </div>
+            {% if g.description %}
+              <p class="small text-muted mb-2">{{ g.description }}</p>
+            {% endif %}
+            {% if g.active_titles %}
+              <div class="small mb-2">
+                <span class="text-muted">รอบที่เปิด:</span>
+                {% for t in g.active_titles %}
+                  <span class="badge bg-primary-subtle text-primary-emphasis">{{ t }}</span>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+          <div class="mt-2">
+            <a href="{{ g.url }}"
+               class="btn btn-sm w-100 fw-semibold {% if g.is_active %}btn-primary{% elif g.total_count %}btn-outline-secondary{% else %}btn-outline-secondary disabled{% endif %}"
+               {% if not g.is_active and not g.total_count %}aria-disabled="true" tabindex="-1"{% endif %}>
+              {% if g.is_active %}
+                <i class="bi bi-play-fill me-1"></i>เข้าเล่นเกมนี้ ({{ g.active_count }} รอบ)
+              {% elif g.total_count %}
+                <i class="bi bi-bar-chart-line me-1"></i>ดูผลย้อนหลัง ({{ g.total_count }} รอบ)
+              {% else %}
+                <i class="bi bi-clock me-1"></i>รอผู้สอนเปิดรอบ
+              {% endif %}
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  {% empty %}
+    <div class="col-12">
+      <div class="alert alert-light border text-muted mb-0">
+        ยังไม่มีเกมกิจกรรมที่เปิดใช้งานในขณะนี้
+      </div>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

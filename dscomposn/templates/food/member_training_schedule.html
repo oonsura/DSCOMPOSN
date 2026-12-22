@@ -1,0 +1,322 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}ตารางการอบรม ปีการศึกษา {{ year }}{% endblock %}
+{% block breadcrumb %}ตารางการอบรม / ปีการศึกษา {{ year }}{% endblock %}
+{% block extra_css %}
+<style>
+  .sch-day-card {
+    border: 1px solid #dee2e6;
+    border-radius: 12px;
+    background: #fff;
+    overflow: hidden;
+    transition: box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+  .sch-day-card.sch-day-today {
+    border: 2px solid #0d6efd;
+    box-shadow: 0 4px 14px rgba(13, 110, 253, 0.14);
+  }
+  .sch-day-header {
+    padding: 0.7rem 1rem;
+    background: #f8fafc;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sch-day-card.sch-day-today .sch-day-header {
+    background: #eaf2ff;
+  }
+  .sch-day-header[aria-expanded="true"] .sch-chev {
+    transform: rotate(180deg);
+  }
+  .sch-chev {
+    transition: transform 0.2s ease;
+    display: inline-block;
+  }
+  .sch-slot-item {
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid var(--primary);
+    border-radius: 9px;
+    padding: 0.65rem 0.85rem;
+    background: #fff;
+  }
+  .sch-time-badge {
+    font-size: 0.84rem;
+    font-weight: 700;
+    padding: 0.3rem 0.65rem;
+    border-radius: 8px;
+    background: #e8f1ff;
+    color: #0d47a1;
+    border: 1px solid #bfdbfe;
+    white-space: nowrap;
+  }
+  .sch-lec-badge {
+    background: #eef6ff;
+    color: #0c4a6e;
+    border: 1px solid #bae6fd;
+    font-weight: 600;
+    font-size: 0.8rem;
+  }
+  @media print {
+    .sch-day-collapse { display: block !important; height: auto !important; }
+    .sch-day-card { break-inside: avoid; box-shadow: none !important; margin-bottom: 0.75rem !important; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-calendar-week me-2 text-primary"></i>ตารางการอบรม ปีการศึกษา {{ year }}
+      {% info_tip "แสดงกำหนดการวันอบรม วันสอบ วันหยุด ช่วงเวลา รายละเอียดหัวข้อ และวิทยากรผู้สอน" %}
+    </h4>
+    <div class="d-flex flex-wrap gap-1 mt-1 small">
+      <span class="badge bg-primary">วันอบรม {{ date_counts.training }} วัน</span>
+      <span class="badge bg-danger">วันสอบ {{ date_counts.exam }} วัน</span>
+      <span class="badge bg-dark">วันหยุด {{ date_counts.holiday }} วัน</span>
+      <span class="badge bg-secondary">รวม {{ date_counts.total }} วัน · {{ date_counts.total_slots }} ช่วงเวลา</span>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 no-print">
+    {% if year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1 mb-0">
+      <label class="small fw-semibold text-muted mb-0">ปีการศึกษา:</label>
+      <select name="year" class="form-select form-select-sm fw-semibold" style="width:auto;" onchange="this.form.submit()">
+        {% for y in year_choices %}
+          <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปี {{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    {% if user.is_admin_role %}
+    <a href="{% url 'food:score_categories' %}?year={{ year }}&tab=dates" class="btn btn-outline-primary btn-sm fw-semibold">
+      <i class="bi bi-pencil-square me-1"></i>แก้ไขตารางเวลา
+    </a>
+    {% endif %}
+    <button type="button" onclick="window.print()" class="btn btn-outline-secondary btn-sm fw-semibold">
+      <i class="bi bi-printer me-1"></i>พิมพ์ตาราง
+    </button>
+  </div>
+</div>
+
+{% if today_td %}
+<!-- การ์ดไฮไลท์ตารางวันนี้ -->
+<div class="card border-primary shadow-sm mb-3">
+  <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+    <span class="fw-bold">
+      <i class="bi bi-stars me-1"></i>ตารางวันนี้ · วัน{{ today_td.date|day_name_thai }}ที่ {{ today_td.date|date_thai_long }}
+    </span>
+    <span class="badge {% if today_td.event_type == 'exam' %}bg-danger{% elif today_td.event_type == 'holiday' %}bg-dark{% else %}bg-light text-primary{% endif %}">
+      {{ today_td.get_event_type_display }}{% if today_td.title %} · {{ today_td.title }}{% endif %}
+    </span>
+  </div>
+  <div class="card-body py-2 px-3">
+    {% if today_td.event_type == 'holiday' %}
+      <div class="text-muted small py-1"><i class="bi bi-calendar-x me-1"></i>วันนี้เป็นวันหยุด ({{ today_td.title|default:"ไม่มีการอบรม" }})</div>
+    {% elif today_td.slots_list %}
+      <div class="d-flex flex-column gap-2 my-1">
+        {% for slot in today_td.slots_list %}
+        <div class="sch-slot-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="sch-time-badge"><i class="bi bi-clock me-1"></i>{{ slot.time_range_display }}</span>
+            <div>
+              <div class="fw-bold text-dark">{{ slot.detail }}</div>
+              {% if slot.room_or_note %}
+                <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>{{ slot.room_or_note }}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-1">
+            {% for lname in slot.lecturer_names_list %}
+              <span class="badge sch-lec-badge"><i class="bi bi-person-video3 me-1"></i>{{ lname }}</span>
+            {% empty %}
+              <span class="small text-muted">-</span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="text-muted small py-1">ยังไม่มีรายละเอียดช่วงเวลาสำหรับวันนี้</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if training_dates %}
+<!-- แถบกรองและเลือกดูเฉพาะวัน (ลดการเลื่อน Scrollbar) -->
+<div class="card mb-3 no-print">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+    <div class="d-flex align-items-center gap-1">
+      <label for="sch-day-select" class="small fw-semibold text-muted text-nowrap mb-0"><i class="bi bi-funnel me-1"></i>เลือกดูวัน:</label>
+      <select id="sch-day-select" class="form-select form-select-sm" style="width:auto;max-width:270px;">
+        <option value="all">แสดงทุกวัน ({{ training_dates|length }} วัน)</option>
+        {% for td in training_dates %}
+        <option value="{{ td.pk }}">
+          {{ td.date|day_short_thai }} {{ td.date|date_thai }} · {{ td.get_event_type_display }}{% if td.title %} ({{ td.title|truncatechars:22 }}){% endif %}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="btn-group btn-group-sm" role="group" id="sch-type-filter">
+      <button type="button" class="btn btn-primary active" data-sch-filter="all">ทั้งหมด</button>
+      <button type="button" class="btn btn-outline-primary" data-sch-filter="training">วันอบรม</button>
+      <button type="button" class="btn btn-outline-danger" data-sch-filter="exam">วันสอบ</button>
+      <button type="button" class="btn btn-outline-dark" data-sch-filter="holiday">วันหยุด</button>
+    </div>
+    <div class="ms-auto d-flex gap-1">
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sch-expand-all">
+        <i class="bi bi-arrows-expand me-1"></i>ขยายทั้งหมด
+      </button>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-sch-collapse-all">
+        <i class="bi bi-arrows-collapse me-1"></i>ย่อทั้งหมด
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- รายการตารางการอบรมรายวัน -->
+<div class="d-flex flex-column gap-2" id="sch-days-container">
+  {% for td in training_dates %}
+  <div class="sch-day-card {% if td.is_today %}sch-day-today{% endif %}"
+       data-td-id="{{ td.pk }}"
+       data-event-type="{{ td.event_type }}">
+    <div class="sch-day-header d-flex flex-wrap justify-content-between align-items-center gap-2"
+         data-bs-toggle="collapse"
+         data-bs-target="#sch-body-{{ td.pk }}"
+         aria-expanded="{% if td.is_today or td.slots_count > 0 and training_dates|length <= 5 %}true{% else %}false{% endif %}">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if td.day_no %}
+          <span class="badge bg-light text-dark border">วันที่ {{ td.day_no }}</span>
+        {% endif %}
+        <span class="fw-bold text-dark">
+          วัน{{ td.date|day_name_thai }}ที่ {{ td.date|date_thai_long }}
+        </span>
+        <span class="badge {% if td.event_type == 'exam' %}bg-danger{% elif td.event_type == 'holiday' %}bg-dark{% else %}bg-primary{% endif %}">
+          {{ td.get_event_type_display }}
+        </span>
+        {% if td.is_today %}
+          <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i>วันนี้</span>
+        {% endif %}
+        {% if td.event_type == 'exam' %}
+          <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">{{ td.get_exam_period_display }}</span>
+        {% endif %}
+        {% if td.title %}
+          <span class="text-muted small">· {{ td.title }}</span>
+        {% endif %}
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        {% if td.event_type == 'holiday' %}
+          <span class="badge bg-secondary-subtle text-secondary-emphasis">งดการอบรม</span>
+        {% elif td.slots_count > 0 %}
+          <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">{{ td.slots_count }} ช่วงเวลา</span>
+        {% else %}
+          <span class="badge bg-light text-muted border">ยังไม่มีช่วงเวลา</span>
+        {% endif %}
+        <i class="bi bi-chevron-down sch-chev text-muted no-print"></i>
+      </div>
+    </div>
+
+    <div class="collapse sch-day-collapse {% if td.is_today or td.slots_count > 0 and training_dates|length <= 5 %}show{% endif %}" id="sch-body-{{ td.pk }}">
+      <div class="p-3 border-top bg-white">
+        {% if td.event_type == 'holiday' %}
+          <div class="text-muted small"><i class="bi bi-calendar-x me-1"></i>วันหยุด ({{ td.title|default:"ไม่มีการอบรม" }})</div>
+        {% elif td.slots_list %}
+          <div class="d-flex flex-column gap-2">
+            {% for slot in td.slots_list %}
+            <div class="sch-slot-item d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+                <span class="sch-time-badge"><i class="bi bi-clock me-1"></i>{{ slot.time_range_display }}</span>
+                <div>
+                  <div class="fw-semibold text-dark">{{ slot.detail }}</div>
+                  {% if slot.room_or_note %}
+                    <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>{{ slot.room_or_note }}</div>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-1">
+                {% for lname in slot.lecturer_names_list %}
+                  <span class="badge sch-lec-badge"><i class="bi bi-person-video3 me-1"></i>{{ lname }}</span>
+                {% empty %}
+                  <span class="small text-muted">ไม่ระบุวิทยากร</span>
+                {% endfor %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="text-muted small text-center py-2">
+            ยังไม่มีรายละเอียดช่วงเวลาอบรมของวันนี้{% if td.title %} ({{ td.title }}){% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-calendar-x fs-1 d-block mb-2 text-secondary"></i>
+    <div class="fw-semibold fs-6 text-dark mb-1">ยังไม่มีตารางการอบรมในปีการศึกษา {{ year }}</div>
+    <div class="small">เมื่อผู้ดูแลระบบกำหนดวันและตารางการอบรมแล้ว ข้อมูลจะแสดงที่นี่</div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var daySelect = document.getElementById('sch-day-select');
+  var filterBtns = document.querySelectorAll('#sch-type-filter [data-sch-filter]');
+  var activeType = 'all';
+
+  function applyScheduleFilter() {
+    var selDay = daySelect ? daySelect.value : 'all';
+    document.querySelectorAll('#sch-days-container .sch-day-card').forEach(function (card) {
+      var tdId = card.getAttribute('data-td-id');
+      var evType = card.getAttribute('data-event-type');
+      var matchDay = (selDay === 'all' || selDay === tdId);
+      var matchType = (activeType === 'all' || activeType === evType);
+      card.classList.toggle('d-none', !(matchDay && matchType));
+      if (selDay !== 'all' && matchDay && window.bootstrap) {
+        var col = document.getElementById('sch-body-' + tdId);
+        if (col) bootstrap.Collapse.getOrCreateInstance(col, {toggle: false}).show();
+      }
+    });
+  }
+
+  if (daySelect) {
+    daySelect.addEventListener('change', applyScheduleFilter);
+  }
+  filterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeType = btn.getAttribute('data-sch-filter') || 'all';
+      filterBtns.forEach(function (b) {
+        var f = b.getAttribute('data-sch-filter');
+        var act = (b === btn);
+        if (f === 'all' || f === 'training') b.className = 'btn ' + (act ? 'btn-primary active' : 'btn-outline-primary');
+        else if (f === 'exam') b.className = 'btn ' + (act ? 'btn-danger active' : 'btn-outline-danger');
+        else b.className = 'btn ' + (act ? 'btn-dark active' : 'btn-outline-dark');
+      });
+      applyScheduleFilter();
+    });
+  });
+
+  var btnExpand = document.getElementById('btn-sch-expand-all');
+  if (btnExpand) {
+    btnExpand.addEventListener('click', function () {
+      document.querySelectorAll('#sch-days-container .sch-day-card:not(.d-none) .sch-day-collapse').forEach(function (col) {
+        if (window.bootstrap) bootstrap.Collapse.getOrCreateInstance(col, {toggle: false}).show();
+      });
+    });
+  }
+  var btnCollapse = document.getElementById('btn-sch-collapse-all');
+  if (btnCollapse) {
+    btnCollapse.addEventListener('click', function () {
+      document.querySelectorAll('#sch-days-container .sch-day-collapse').forEach(function (col) {
+        if (window.bootstrap) bootstrap.Collapse.getOrCreateInstance(col, {toggle: false}).hide();
+      });
+    });
+  }
+})();
+</script>
+{% endblock %}

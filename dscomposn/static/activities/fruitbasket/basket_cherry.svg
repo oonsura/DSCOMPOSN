@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Cherries -->
+  <path d="M52 12 L34 50 M52 12 L62 50 M90 14 L78 52 M90 14 L106 50" stroke="#15803d" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M53 12 C66 4, 78 9, 72 19 C64 21, 57 17, 53 12 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.2"/>
+  <path d="M90 14 C101 7, 113 11, 107 20 C100 22, 93 19, 90 14 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.2"/>
+  <circle cx="34" cy="54" r="15" fill="#e11d48" stroke="#881337" stroke-width="2.8"/>
+  <circle cx="62" cy="54" r="15" fill="#f43f5e" stroke="#881337" stroke-width="2.8"/>
+  <circle cx="80" cy="56" r="15" fill="#e11d48" stroke="#881337" stroke-width="2.8"/>
+  <circle cx="106" cy="54" r="15" fill="#f43f5e" stroke="#881337" stroke-width="2.8"/>
+  <ellipse cx="29" cy="48" rx="3.2" ry="5" fill="#fda4af" opacity="0.72"/>
+  <ellipse cx="57" cy="48" rx="3.2" ry="5" fill="#fda4af" opacity="0.72"/>
+  <ellipse cx="75" cy="50" rx="3.2" ry="5" fill="#fda4af" opacity="0.72"/>
+  <ellipse cx="101" cy="48" rx="3.2" ry="5" fill="#fda4af" opacity="0.72"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

@@ -34,8 +34,20 @@ def _parse_json(raw):
         return {}
 
 
+def _canonical_username(raw_username):
+    uname = normalize_username(raw_username)
+    if not uname:
+        return ''
+    from django.db.models import Q
+    from .models import User
+    u = User.objects.filter(Q(camp2_code__iexact=uname) | Q(exam_code__iexact=uname)).only('camp1_code').first()
+    if u and u.camp1_code:
+        return normalize_username(u.camp1_code)
+    return uname
+
+
 def _scan_recent_auth_events(now=None):
-    from .models import AuditLog
+    from .models import AuditLog, User
 
     use_cache = now is None
     now = now or timezone.now()
@@ -48,15 +60,35 @@ def _scan_recent_auth_events(now=None):
             user_fails, ip_fails = cached
             return now, dt.timedelta(minutes=window_mins), dt.timedelta(minutes=lock_mins), user_fails, ip_fails
 
-    cutoff = now - dt.timedelta(minutes=max(window_mins, lock_mins))
+    cutoff = now - dt.timedelta(minutes=window_mins + lock_mins)
 
-    events = (
+    from django.db.models import Q
+    events = list(
         AuditLog.objects
         .filter(action__in=('login_failed', 'login', 'login_unlock'), created_at__gte=cutoff)
         .select_related('user')
-        .only('action', 'created_at', 'ip_address', 'new_value', 'user__camp1_code', 'user__camp2_code')
+        .only('action', 'created_at', 'ip_address', 'new_value', 'user__camp1_code', 'user__camp2_code', 'user__exam_code')
         .order_by('created_at')
     )
+    # แปลง camp2_code / exam_code ที่ล็อกอินผิดพลาดให้ตรงกับ camp1_code หลักในหนึ่ง query
+    alias_candidates = set()
+    for ev in events:
+        if ev.action == 'login_failed':
+            u_raw = normalize_username(_parse_json(ev.new_value).get('username'))
+            if u_raw:
+                alias_candidates.add(u_raw)
+    alias_to_camp1 = {}
+    if alias_candidates:
+        for c1, c2, ex in User.objects.filter(
+            Q(camp2_code__in=alias_candidates) | Q(exam_code__in=alias_candidates)
+        ).values_list('camp1_code', 'camp2_code', 'exam_code'):
+            if not c1:
+                continue
+            canon_c1 = normalize_username(c1)
+            if c2:
+                alias_to_camp1[normalize_username(c2)] = canon_c1
+            if ex:
+                alias_to_camp1[normalize_username(ex)] = canon_c1
 
     user_fails = {}
     ip_fails = {}
@@ -67,19 +99,24 @@ def _scan_recent_auth_events(now=None):
                 user_fails.pop(normalize_username(ev.user.camp1_code), None)
             if ev.user and ev.user.camp2_code:
                 user_fails.pop(normalize_username(ev.user.camp2_code), None)
+            if ev.user and ev.user.exam_code:
+                user_fails.pop(normalize_username(ev.user.exam_code), None)
         elif ev.action == 'login_unlock':
             data = _parse_json(ev.new_value)
             ltype = data.get('lock_type')
             lval = data.get('lock_value') or ''
             if ltype == 'username':
-                user_fails.pop(normalize_username(lval), None)
+                norm_val = normalize_username(lval)
+                user_fails.pop(norm_val, None)
+                user_fails.pop(alias_to_camp1.get(norm_val, norm_val), None)
             elif ltype == 'ip':
                 ip_fails.pop(lval.strip(), None)
         elif ev.action == 'login_failed':
             data = _parse_json(ev.new_value)
             uname = normalize_username(data.get('username'))
             if uname:
-                user_fails.setdefault(uname, []).append(ev.created_at)
+                canon = alias_to_camp1.get(uname, uname)
+                user_fails.setdefault(canon, []).append(ev.created_at)
             ip = (ev.ip_address or '').strip()
             if ip:
                 ip_fails.setdefault(ip, []).append(ev.created_at)
@@ -113,7 +150,7 @@ def _eval_bucket(times, now, window_td, lock_td, threshold):
 
 def check_login_lockout(username, ip_address='', now=None):
     """ตรวจสอบว่า username หรือ ip_address กำลังถูกล็อกชั่วคราวจากการล็อกอินผิดเกินกำหนดหรือไม่"""
-    uname = normalize_username(username)
+    uname = _canonical_username(username)
     ip = (ip_address or '').strip()
     max_user = _cfg('LOGIN_MAX_FAILURES_PER_USER', 5)
     max_ip = _cfg('LOGIN_MAX_FAILURES_PER_IP', 15)

@@ -12,7 +12,8 @@ from django.views.decorators.http import require_POST
 
 from composn.audit import log_action
 from composn.decorators import member_required, staff_perm_required
-from composn.models import User
+from composn.models import CAMP_CODE_REGEX, User
+from composn.utils import safe_int as _safe_int
 
 from .exam_seating_export import build_exam_seating_pdf, build_exam_seating_xlsx
 from .exam_seating_service import (
@@ -65,13 +66,6 @@ def _seating_redirect(request, **overrides):
     if params:
         url = f'{url}?{urlencode(params)}'
     return redirect(url)
-
-
-def _safe_int(val, default=None):
-    try:
-        return int(val)
-    except (TypeError, ValueError):
-        return default
 
 
 def _compute_default_examinee_range(examinees, all_asgns, active_plan_room, active_layout, active_pattern, active_alternate):
@@ -305,8 +299,12 @@ def exam_seating_index(request):
         examinees, all_asgns, active_plan_room, active_layout, active_pattern, active_alternate,
     )
 
+    unassigned_camp1_count = User.objects.filter(
+        role=User.ROLE_MEMBER, is_active=True, academic_year=year,
+    ).exclude(camp1_code__regex=CAMP_CODE_REGEX).count()
     ctx = {
         'year': year,
+        'unassigned_camp1_count': unassigned_camp1_count,
         'exam_dates': exam_dates,
         'exam_date_items': exam_date_items,
         'selected_date': selected_date,
@@ -415,7 +413,8 @@ def exam_plan_action(request):
                 .values_list('user_id', flat=True)
             )
             user_ids = [ex['user_id'] for ex in examinees if ex['user_id'] not in seated_ids]
-        alternate = request.POST.get('alternate') == '1'
+        raw_alt = request.POST.get('alternate')
+        alternate = None if raw_alt in (None, '', 'auto') else (raw_alt == '1')
         skip_adj = request.POST.get('skip_adjacent_to_reserve', '1') == '1'
         res = auto_assign_multi_rooms(
             plan, pr_ids, user_ids, alternate=alternate, skip_adjacent_to_reserve=skip_adj, actor=request.user,
@@ -468,7 +467,8 @@ def exam_plan_action(request):
             return _seating_redirect(request, year=year, date_id=plan.training_date_id, plan_id=plan.pk, room_id=plan_room.pk)
         pattern = request.POST.get('pattern') or plan_room.effective_fill_pattern
         start_seat_id = _safe_int(request.POST.get('start_seat_id'))
-        alternate = request.POST.get('alternate') == '1'
+        raw_alt = request.POST.get('alternate')
+        alternate = None if raw_alt in (None, '', 'auto') else (raw_alt == '1')
         skip_adj = request.POST.get('skip_adjacent_to_reserve', '1') == '1'
         clear_existing = request.POST.get('clear_existing_students') == '1'
 
@@ -702,14 +702,25 @@ def exam_rooms_manage(request):
             room = get_object_or_404(ExamRoom, pk=request.POST.get('room_id'))
             room.is_active = not room.is_active
             room.save(update_fields=['is_active', 'updated_at'])
+            if not room.is_active:
+                open_plans = list(
+                    ExamSeatingPlan.objects.filter(is_open=True, plan_rooms__room=room).distinct()
+                )
+                for p_obj in open_plans:
+                    auto_close_plan_if_incomplete(p_obj)
             messages.success(request, f'{"เปิด" if room.is_active else "ปิด"}ใช้งานห้อง "{room.name}" เรียบร้อย')
             return redirect('food:exam_rooms_manage')
 
         if action == 'delete_room':
             room = get_object_or_404(ExamRoom, pk=request.POST.get('room_id'))
             r_name = room.name
+            open_plans = list(
+                ExamSeatingPlan.objects.filter(is_open=True, plan_rooms__room=room).distinct()
+            )
             log_action(request.user, 'exam_room_delete', target=room, old_value={'name': r_name}, request=request)
             room.delete()
+            for p_obj in open_plans:
+                auto_close_plan_if_incomplete(p_obj)
             messages.success(request, f'ลบห้องสอบ "{r_name}" เรียบร้อย')
             return redirect('food:exam_rooms_manage')
 
@@ -767,6 +778,8 @@ def exam_room_layout(request, room_id):
                 start_no = _safe_int(request.POST.get('start_no'), 1)
                 direction = request.POST.get('direction') or 'lr'
                 cnt = generate_desk_grid_seats(room, rows, cols, start_no=start_no, direction=direction, clear_existing=True)
+                for p_obj in ExamSeatingPlan.objects.filter(is_open=True, plan_rooms__room=room).distinct():
+                    auto_close_plan_if_incomplete(p_obj)
                 messages.success(request, f'สร้างผังที่นั่ง {rows} แถว × {cols} คอลัมน์ ({cnt} ที่นั่ง) เรียบร้อย')
 
             elif action == 'add_block':
@@ -811,13 +824,19 @@ def exam_room_layout(request, room_id):
             elif action == 'delete_seat':
                 seat = get_object_or_404(ExamSeat, pk=request.POST.get('seat_id'), room=room)
                 lbl = seat.seat_label
+                open_plans = list(ExamSeatingPlan.objects.filter(is_open=True, plan_rooms__room=room).distinct())
                 delete_seat(seat)
+                for p_obj in open_plans:
+                    auto_close_plan_if_incomplete(p_obj)
                 messages.success(request, f'ลบที่นั่ง "{lbl}" เรียบร้อย')
 
             elif action == 'delete_block':
                 blk = _safe_int(request.POST.get('block_index'))
                 if blk:
+                    open_plans = list(ExamSeatingPlan.objects.filter(is_open=True, plan_rooms__room=room).distinct())
                     cnt, _ = delete_room_block(room, blk)
+                    for p_obj in open_plans:
+                        auto_close_plan_if_incomplete(p_obj)
                     messages.success(request, f'ลบกลุ่มแถวที่ {blk} ({cnt} ที่นั่ง) เรียบร้อย')
         except SeatingError as exc:
             messages.error(request, str(exc))
@@ -849,7 +868,7 @@ def exam_room_layout(request, room_id):
 def _resolve_export_rooms(plan):
     sync_plan_rooms(plan)
     qs = plan.plan_rooms.select_related('room').prefetch_related('proctors').order_by('sort_order', 'room__sort_order', 'id')
-    open_rooms = list(qs.filter(is_open=True))
+    open_rooms = list(qs.filter(is_open=True, room__is_active=True))
     with_seats = [pr for pr in open_rooms if pr.room.seats.filter(is_active=True).exists()]
     return with_seats or open_rooms
 
@@ -893,6 +912,10 @@ def exam_seating_export_pdf(request, plan_id):
     plan_rooms = _resolve_export_rooms(plan)
     examinee_map = {ex['user_id']: ex for ex in get_exam_examinees(plan.academic_year)}
     pdf_bytes = build_exam_seating_pdf(plan, plan_rooms, examinee_map)
+    log_action(
+        request.user, 'exam_seating_export', target=plan,
+        new_value={'format': 'pdf', 'rooms': len(plan_rooms), 'year': plan.academic_year}, request=request,
+    )
     resp = HttpResponse(pdf_bytes, content_type='application/pdf')
     fname = f'exam_seating_{plan.academic_year}_{plan.training_date.date}.pdf'
     resp['Content-Disposition'] = f'inline; filename="{fname}"'
@@ -905,6 +928,10 @@ def exam_seating_export_xlsx(request, plan_id):
     plan_rooms = _resolve_export_rooms(plan)
     examinee_map = {ex['user_id']: ex for ex in get_exam_examinees(plan.academic_year)}
     xlsx_bytes = build_exam_seating_xlsx(plan, plan_rooms, examinee_map)
+    log_action(
+        request.user, 'exam_seating_export', target=plan,
+        new_value={'format': 'xlsx', 'rooms': len(plan_rooms), 'year': plan.academic_year}, request=request,
+    )
     resp = HttpResponse(
         xlsx_bytes,
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -917,17 +944,35 @@ def exam_seating_export_xlsx(request, plan_id):
 # =============================================================================
 # มุมมองของนักเรียน (Member): ดูที่นั่งสอบของตนเองที่เปิดประกาศแล้ว
 # =============================================================================
+def _detect_exam_kind(plan):
+    td = getattr(plan, 'training_date', None)
+    et = (getattr(td, 'exam_type', '') or plan.exam_type or '').lower()
+    disp = plan.effective_exam_type_display or ''
+    if et == 'practice' or 'ปฏิบัติ' in disp or 'ปฎิบัติ' in disp:
+        return 'practice'
+    if et == 'theory' or 'ทฤษฎี' in disp:
+        return 'theory'
+    return 'general'
+
+
 @member_required
 def member_exam_seating(request):
     from django.core.cache import cache
+    from django.core.exceptions import PermissionDenied
+    from composn.models import SiteAnnouncement
 
     user = request.user
+    if user.camp2_code:
+        raise PermissionDenied('เมนูที่นั่งสอบค่าย 1 ถูกปิดสำหรับนักเรียนค่าย 2')
+
     assignments = list(
         ExamSeatAssignment.objects.filter(
             user=user,
             status=ExamSeatAssignment.STATUS_ASSIGNED,
             plan__is_open=True,
             plan_room__is_open=True,
+            plan_room__room__is_active=True,
+            seat__is_active=True,
         ).select_related('plan__training_date', 'plan_room__room', 'seat')
         .prefetch_related('plan_room__proctors')
         .order_by('plan__training_date__date', 'plan__session_period')
@@ -935,30 +980,48 @@ def member_exam_seating(request):
 
     items = []
     examinees_by_year = {}
+    has_theory = False
+    has_practice = False
+    seating_ver = cache.get('dscomposn:exam_seating_ver') or 'v0'
     for asgn in assignments:
         pr = asgn.plan_room
         plan = asgn.plan
         if plan.academic_year not in examinees_by_year:
-            ex_cache_key = f'dscomposn:exam_examinees:{plan.academic_year}'
+            ex_cache_key = f'dscomposn:exam_examinees:{plan.academic_year}:{seating_ver}'
             cached_ex = cache.get(ex_cache_key)
             if cached_ex is None:
                 cached_ex = get_exam_examinees(plan.academic_year)
-                cache.set(ex_cache_key, cached_ex, 30)
+                cache.set(ex_cache_key, cached_ex, 60)
             examinees_by_year[plan.academic_year] = cached_ex
         examinees = examinees_by_year[plan.academic_year]
         code_by_user_id = {ex['user_id']: ex['display_code'] for ex in examinees}
-        rights_user_ids = {ex['user_id'] for ex in examinees if ex['is_rights']}
-        asgn_by_seat = {
-            a.seat_id: a
-            for a in ExamSeatAssignment.objects.filter(plan_room=pr).select_related('user', 'seat')
-        }
-        layout = build_room_layout_data(
-            pr.room,
-            assignment_by_seat_id=asgn_by_seat,
-            code_by_user_id=code_by_user_id,
-            rights_user_ids=rights_user_ids,
-        )
-        proctors = sorted(pr.proctors.all(), key=lambda p: (p.sort_order, p.id))
+
+        room_cache_key = f'dscomposn:exam_room_view:{pr.pk}:{seating_ver}'
+        cached_room_view = cache.get(room_cache_key)
+        if cached_room_view is None:
+            rights_user_ids = {ex['user_id'] for ex in examinees if ex['is_rights']}
+            asgn_by_seat = {
+                a.seat_id: a
+                for a in ExamSeatAssignment.objects.filter(plan_room=pr).select_related('user', 'seat')
+            }
+            layout = build_room_layout_data(
+                pr.room,
+                assignment_by_seat_id=asgn_by_seat,
+                code_by_user_id=code_by_user_id,
+                rights_user_ids=rights_user_ids,
+            )
+            proctors = sorted(pr.proctors.all(), key=lambda p: (p.sort_order, p.id))
+            cached_room_view = (layout, proctors)
+            cache.set(room_cache_key, cached_room_view, 60)
+        else:
+            layout, proctors = cached_room_view
+
+        exam_kind = _detect_exam_kind(plan)
+        if exam_kind == 'theory':
+            has_theory = True
+        elif exam_kind == 'practice':
+            has_practice = True
+
         items.append({
             'assignment': asgn,
             'plan': plan,
@@ -967,8 +1030,16 @@ def member_exam_seating(request):
             'display_code': code_by_user_id.get(user.pk) or user.camp1_code,
             'layout': layout,
             'proctors': proctors,
+            'exam_kind': exam_kind,
         })
+
+    ann_theory = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_THEORY_EXAM)
+    ann_practice = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_PRACTICE_EXAM)
+    theory_announcement = ann_theory if (has_theory and ann_theory.is_active and ann_theory.content_html.strip()) else None
+    practice_announcement = ann_practice if (has_practice and ann_practice.is_active and ann_practice.content_html.strip()) else None
 
     return render(request, 'food/member_exam_seating.html', {
         'seating_items': items,
+        'theory_announcement': theory_announcement,
+        'practice_announcement': practice_announcement,
     })

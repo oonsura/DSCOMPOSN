@@ -477,8 +477,33 @@ def draw_announcement_page(c, year, setting, passed_count, width, height, font_r
         c.drawCentredString(sig_x, sig_y - (idx * line_h), shape_thai(pl))
 
 
+def _draw_announcement_table_header(c, start_tx, top_y, table_w, thead_h, col_w, font_bold, font_size_table, pad_x):
+    c.setFillColor(colors.HexColor('#f0f4f8'))
+    c.rect(start_tx, top_y - thead_h, table_w, thead_h, fill=1, stroke=1)
+    c.setFillColor(colors.black)
+
+    headers = ['ลำดับ', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ']
+    cur_x = start_tx
+    for h, w in zip(headers, col_w):
+        mid_cx = cur_x + (w / 2.0)
+        shaped_h, fitted_h_size = _fit_text_shrink(c, h, font_bold, font_size_table, w, min_size=6.8, pad=2 * pad_x)
+        c.setFont(font_bold, fitted_h_size)
+        y_head = top_y - thead_h + (thead_h - fitted_h_size * 0.35 * mm) / 2.0 + 0.3 * mm
+        c.drawCentredString(mid_cx, y_head, shaped_h)
+        cur_x += w
+
+    c.setStrokeColor(colors.HexColor('#333333'))
+    c.setLineWidth(0.5)
+    cur_x = start_tx
+    for w in col_w:
+        c.line(cur_x, top_y, cur_x, top_y - thead_h)
+        cur_x += w
+    c.line(start_tx + table_w, top_y, start_tx + table_w, top_y - thead_h)
+    return top_y - thead_h
+
+
 def draw_attached_students_page(c, rows, year, setting, width, height, font_reg, font_bold):
-    """วาดหน้ารายชื่อแนบท้ายประกาศ (แผ่นที่ 2: บังคับจัดให้อยู่ในหน้าเดียว เพื่อให้เอกสารประกาศผลมี 2 หน้าพอดี)"""
+    """วาดหน้ารายชื่อแนบท้ายประกาศ (แผ่นที่ 2 เป็นต้นไป — รองรับการขึ้นหน้าใหม่อัตโนมัติหากรายชื่อจำนวนมาก)"""
     margin_left = float(getattr(setting, 'announcement_margin_left_mm', 25.0) or 25.0) * mm
     margin_right = float(getattr(setting, 'announcement_margin_right_mm', 25.0) or 25.0) * mm
     margin_top = float(getattr(setting, 'announcement_margin_top_mm', 25.0) or 25.0) * mm
@@ -511,16 +536,15 @@ def draw_attached_students_page(c, rows, year, setting, width, height, font_reg,
     c.setFont(font_reg, fs_list2)
     c.drawCentredString(center_x, head_y - 5.5 * mm, shape_thai(to_arabic_num(setting.announcement_center_name)))
 
-    # 3. คำนวณขนาดคอลัมน์ตารางให้เต็มความกว้าง content_w พอดีตามสัดส่วนที่ปรับ
+    # 3. คำนวณขนาดคอลัมน์ตารางให้เต็มความกว้าง content_w พอดีตามสัดส่วน (5 คอลัมน์: ตัดคอลัมน์ค่าย 2 ออก)
     raw_col_w = [
         float(getattr(setting, 'announcement_col_w_no', 14.0) or 14.0),
-        float(getattr(setting, 'announcement_col_w_camp2', 24.0) or 24.0),
         float(getattr(setting, 'announcement_col_w_rights', 24.0) or 24.0),
         float(getattr(setting, 'announcement_col_w_name', 50.0) or 50.0),
         float(getattr(setting, 'announcement_col_w_school', 54.0) or 54.0),
         float(getattr(setting, 'announcement_col_w_grade', 14.0) or 14.0),
     ]
-    raw_total = sum(raw_col_w) or 176.0
+    raw_total = sum(raw_col_w) or 156.0
     col_w = [(w / raw_total) * content_w for w in raw_col_w]
     table_w = content_w
     start_tx = margin_left
@@ -531,73 +555,62 @@ def draw_attached_students_page(c, rows, year, setting, width, height, font_reg,
     thead_h = max(7.0 * mm, (font_size_table * 0.70) * mm)
     pad_x = 1.5 * mm
 
-    # คำนวณปรับขนาดความสูงแถวอัตโนมัติเพื่อให้รายชื่อทั้งหมดและหมายเหตุอยู่ในแผ่นที่ 2 (เอกสารรวม 2 หน้าพอดี)
     note_lines = [to_arabic_num(l.strip()) for l in (getattr(setting, 'announcement_note', '') or '').splitlines() if l.strip()]
     note_reserve_h = ((6.5 + len(note_lines) * 4.5) * mm) if note_lines else 0.0
     safe_bottom_y = min(margin_bottom, 16 * mm)
     avail_table_h = table_top_y - safe_bottom_y - note_reserve_h
     n_rows = max(len(rows), 1)
+    min_single_page_row_h = 3.6 * mm
+
+    # ถ้าย่อแล้วยังอ่านได้ (>= 3.6 มม.) ให้จัดให้อยู่ในหน้าเดียว (2 หน้าพอดี); หากมากเกินให้ขึ้นหน้าใหม่ด้วยความสูงแถวที่อ่านง่าย
     if (thead_h + n_rows * row_h) > avail_table_h and avail_table_h > 40 * mm:
-        scale = avail_table_h / float(thead_h + n_rows * row_h)
-        row_h = max(3.6 * mm, row_h * scale)
-        thead_h = max(5.0 * mm, thead_h * scale)
-        font_size_table = max(7.0, min(font_size_table, (row_h / mm) / 0.54))
+        needed_scale = avail_table_h / float(thead_h + n_rows * row_h)
+        if row_h * needed_scale >= min_single_page_row_h:
+            row_h = max(min_single_page_row_h, row_h * needed_scale)
+            thead_h = max(5.0 * mm, thead_h * needed_scale)
+            font_size_table = max(7.0, min(font_size_table, (row_h / mm) / 0.54))
+        else:
+            row_h = max(5.0 * mm, min(row_h, 5.4 * mm))
 
-    # Header ตาราง (หัวข้อบรรทัดเดียว สไตล์ Word Table Grid ตามคำขอ)
-    c.setFillColor(colors.HexColor('#f0f4f8'))
-    c.rect(start_tx, table_top_y - thead_h, table_w, thead_h, fill=1, stroke=1)
-    c.setFillColor(colors.black)
-
-    headers = ['ลำดับ', 'เลขประจำตัวค่าย 2', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ']
-    cur_x = start_tx
-    for idx, (h, w) in enumerate(zip(headers, col_w)):
-        mid_cx = cur_x + (w / 2.0)
-        shaped_h, fitted_h_size = _fit_text_shrink(c, h, font_bold, font_size_table, w, min_size=6.8, pad=2 * pad_x)
-        c.setFont(font_bold, fitted_h_size)
-        y_head = table_top_y - thead_h + (thead_h - fitted_h_size * 0.35 * mm) / 2.0 + 0.3 * mm
-        c.drawCentredString(mid_cx, y_head, shaped_h)
-        cur_x += w
-
-    # เส้นแบ่งคอลัมน์ Header
-    c.setStrokeColor(colors.HexColor('#333333'))
-    c.setLineWidth(0.5)
-    cur_x = start_tx
-    for w in col_w:
-        c.line(cur_x, table_top_y, cur_x, table_top_y - thead_h)
-        cur_x += w
-    c.line(start_tx + table_w, table_top_y, start_tx + table_w, table_top_y - thead_h)
-
-    # แถวข้อมูลนักเรียน (ข้อความทุกช่องอยู่บรรทัดเดียว ปรับขนาดย่อลงอัตโนมัติ โดยเฉพาะโรงเรียน)
-    cur_y = table_top_y - thead_h
+    cur_y = _draw_announcement_table_header(
+        c, start_tx, table_top_y, table_w, thead_h, col_w, font_bold, font_size_table, pad_x,
+    )
     c.setFont(font_reg, font_size_table)
 
     for idx, r in enumerate(rows, 1):
-        # สลับสีพื้นหลังแถวคู่
+        is_last_row = (idx == len(rows))
+        min_y_limit = safe_bottom_y + (note_reserve_h if is_last_row else 0.0)
+        if cur_y - row_h < min_y_limit:
+            c.showPage()
+            cont_top_y = height - margin_top
+            c.setFont(font_bold, fs_list1)
+            c.setFillColor(colors.black)
+            c.drawCentredString(center_x, cont_top_y, shape_thai(format_announcement_list_title(setting, year)))
+            cur_y = _draw_announcement_table_header(
+                c, start_tx, cont_top_y - 6 * mm, table_w, thead_h, col_w, font_bold, font_size_table, pad_x,
+            )
+
         if idx % 2 == 0:
             c.setFillColor(colors.HexColor('#fafafa'))
             c.rect(start_tx, cur_y - row_h, table_w, row_h, fill=1, stroke=0)
         c.setFillColor(colors.black)
 
-        # ข้อมูลแต่ละคอลัมน์
-        km_code = r.get('camp2_code') or r['user'].camp2_code or (f'{str(year)[-2:]}KM{idx:02d}' if r.get('passed', True) else '-')
         orig_code = r.get('rights_code') or r['user'].camp1_code
         name = r['user'].get_full_name()
         school = r['user'].school_name or ''
-        grade = r.get('grade') or r['user'].current_level or ''
+        grade = r.get('grade') or r['user'].level_for_year(year) or r['user'].current_level or ''
 
         col_vals = [
             (str(idx), 'center', col_w[0], False),
-            (km_code, 'center', col_w[1], True),
-            (orig_code, 'center', col_w[2], False),
-            (name, 'left', col_w[3], True),
-            (school, 'left', col_w[4], False),
-            (grade, 'center', col_w[5], False),
+            (orig_code, 'center', col_w[1], False),
+            (name, 'left', col_w[2], True),
+            (school, 'left', col_w[3], False),
+            (grade, 'center', col_w[4], False),
         ]
 
         cx = start_tx
         for val, align, cw, is_b in col_vals:
             fn = font_bold if is_b else font_reg
-            # ลดขนาดตัวอักษรลงอัตโนมัติเพื่อให้ข้อความทุกช่องอยู่ในบรรทัดเดียวเสมอ
             shaped_val, fitted_size = _fit_text_shrink(c, val, fn, font_size_table, cw, min_size=5.5, pad=2 * pad_x)
             c.setFont(fn, fitted_size)
             y_text = cur_y - row_h + (row_h - fitted_size * 0.35 * mm) / 2.0 + 0.3 * mm
@@ -607,7 +620,6 @@ def draw_attached_students_page(c, rows, year, setting, width, height, font_reg,
                 c.drawString(cx + pad_x, y_text, shaped_val)
             cx += cw
 
-        # เส้นตารางแนวนอนและแนวตั้ง
         c.setStrokeColor(colors.HexColor('#333333'))
         c.setLineWidth(0.5)
         c.rect(start_tx, cur_y - row_h, table_w, row_h, fill=0, stroke=1)
@@ -619,7 +631,6 @@ def draw_attached_students_page(c, rows, year, setting, width, height, font_reg,
 
         cur_y -= row_h
 
-    # 4. วาดหมายเหตุท้ายตาราง (ถ้ามี) เหมือนหน้าเว็บและ Word
     if note_lines:
         cur_y -= 4.0 * mm
         c.setStrokeColor(colors.HexColor('#444444'))

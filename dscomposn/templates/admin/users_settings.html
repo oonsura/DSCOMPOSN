@@ -15,7 +15,7 @@
       <i class="bi bi-building-check me-1"></i>คำขอแก้ชื่อโรงเรียน ({{ pending_requests }} รออนุมัติ)
     </a>
     <a href="{% url 'composn:admin_users' %}" class="btn btn-outline-primary btn-sm">
-      <i class="bi bi-people me-1"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+      <i class="bi bi-people me-1"></i>นักเรียน
     </a>
   </div>
 </div>
@@ -48,9 +48,27 @@
     </div>
 
     <div class="col-lg-5">
+      <div class="card mb-3 border-primary-subtle">
+        <div class="card-header fw-semibold">
+          <i class="bi bi-person-vcard me-2 text-primary"></i>2. แท็บเข้าสู่ระบบนักเรียนใหม่ (รหัสสอบ)
+        </div>
+        <div class="card-body">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="examLoginOpenSwitch"
+                   name="exam_login_open" value="1" {% if setting.exam_login_open %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="examLoginOpenSwitch">
+              เปิดแสดงแท็บ "นักเรียนใหม่ (รหัสสอบ)" บนหน้าเข้าสู่ระบบ
+            </label>
+          </div>
+          <div class="small text-muted mt-1">
+            แนะนำให้ปิดเมื่อพ้นช่วงยืนยันตัวตนและตั้งรหัสผ่านครั้งแรกของนักเรียนใหม่แล้ว เพื่อลดความเสี่ยงการสวมสิทธิ์
+          </div>
+        </div>
+      </div>
+
       <div class="card mb-3">
         <div class="card-header">
-          <i class="bi bi-bar-chart-steps me-2 text-success"></i>2. ข้อมูลนักเรียนที่แสดงสรุปบนแดชบอร์ด
+          <i class="bi bi-bar-chart-steps me-2 text-success"></i>3. ข้อมูลนักเรียนที่แสดงสรุปบนแดชบอร์ด
         </div>
         <div class="card-body">
           <p class="small text-muted mb-2">

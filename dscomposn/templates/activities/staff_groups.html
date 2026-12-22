@@ -1,0 +1,908 @@
+{% extends 'base.html' %}
+{% load composn_tags static %}
+{% block title %}จับกลุ่มกิจกรรม (ครู/เจ้าหน้าที่){% endblock %}
+{% block extra_css %}
+<style>
+  /* รูปทรงสรุปแบบ Capsule Medallion Ribbon (ต่างจากหน้าแดชบอร์ดโดยสิ้นเชิง) */
+  .grp-summary-ribbon {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+    padding: 0.9rem 1.1rem;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  }
+  .grp-pill-metric {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.65rem 1rem;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1.5px solid #e2e8f0;
+    height: 100%;
+  }
+  .grp-medallion {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+    color: #fff;
+  }
+  .grp-pill-teal { background: #f0fdfa; border-color: #99f6e4; }
+  .grp-pill-teal .grp-medallion { background: linear-gradient(135deg, #0d9488, #0f766e); }
+  .grp-pill-teal .grp-val { color: #0f766e; }
+
+  .grp-pill-emerald { background: #ecfdf5; border-color: #a7f3d0; }
+  .grp-pill-emerald .grp-medallion { background: linear-gradient(135deg, #10b981, #047857); }
+  .grp-pill-emerald .grp-val { color: #047857; }
+
+  .grp-pill-rose { background: #fff1f2; border-color: #fecdd3; }
+  .grp-pill-rose .grp-medallion { background: linear-gradient(135deg, #f43f5e, #be123c); }
+  .grp-pill-rose .grp-val { color: #be123c; }
+
+  .grp-pill-violet { background: #f5f3ff; border-color: #ddd6fe; }
+  .grp-pill-violet .grp-medallion { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+  .grp-pill-violet .grp-val { color: #6d28d9; }
+
+  .grp-val { font-size: 1.45rem; font-weight: 800; line-height: 1.1; }
+  .grp-lbl { font-size: 0.78rem; color: #475569; font-weight: 600; }
+
+  .grp-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 16px;
+    transition: border-color .15s, box-shadow .15s;
+    background: #fff;
+    overflow: hidden;
+  }
+  .grp-card.drag-over { border-color: #0ea5e9 !important; box-shadow: 0 0 0 4px rgba(14,165,233,.22); background: #f0f9ff; }
+  .grp-num-badge {
+    width: 28px; height: 28px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 0.84rem;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .grp-color-picker {
+    width: 24px; height: 24px; padding: 0; border: 2px solid #fff; border-radius: 50%;
+    cursor: pointer; background: transparent; box-shadow: 0 1px 3px rgba(0,0,0,.2);
+  }
+  .stu-chip {
+    display: flex; align-items: center; justify-content: space-between; gap: .4rem;
+    padding: .38rem .55rem; border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc;
+    font-size: .83rem; cursor: grab; user-select: none;
+  }
+  .stu-chip:hover { background: #f0f9ff; border-color: #7dd3fc; }
+  .stu-chip.locked { cursor: default; }
+  .unassigned-box { min-height: 90px; border: 2px dashed #fb7185; border-radius: 14px; background: #fff1f2; padding: .75rem; }
+  .unassigned-box.drag-over { background: #ffe4e6; border-color: #e11d48; }
+  .stu-pick-list { max-height: 290px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-diagram-3-fill me-2 text-primary"></i>กิจกรรมจับกลุ่ม (เฉพาะนักเรียนปัจจุบัน ปีการศึกษา {{ academic_year }})
+      {% info_tip "ครูกำหนดจำนวนกลุ่มและแก้ไขได้ เลือกนักเรียนเข้าร่วมหรือกรองเฉพาะผู้ที่มาอบรม (ตรวจจากการ Login) สุ่มแบบมีเงื่อนไข หรือให้นักเรียนลากชื่อเข้ากลุ่มเอง" %}
+    </h4>
+    <div class="small text-muted mt-1">
+      นักเรียนปัจจุบันทั้งหมด: <strong>{{ total_current_students }}</strong> คน
+      · Login วันนี้แล้ว: <strong class="text-success">{{ logged_in_today_count }}</strong> คน
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == academic_year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#createGroupCollapse">
+      <i class="bi bi-plus-circle me-1"></i>สร้างชุดจับกลุ่มใหม่
+    </button>
+  </div>
+</div>
+
+{% if is_browsing_past_year %}
+<div class="alert alert-info py-2 small mb-3">
+  <i class="bi bi-archive me-1"></i>กำลังดูชุดจับกลุ่มย้อนหลัง ปีการศึกษา {{ academic_year }} (การสร้างชุดใหม่จะบันทึกในปีปัจจุบัน {{ current_academic_year }})
+</div>
+{% endif %}
+
+{% include 'activities/_groups_rules.html' with rules_open=False rules_role='staff' %}
+
+<!-- ฟอร์มสร้างชุดจับกลุ่มใหม่ -->
+<div class="collapse {% if not active_session %}show{% endif %} mb-3" id="createGroupCollapse">
+  <div class="card border-primary">
+    <div class="card-header bg-primary bg-opacity-10 text-primary fw-bold">
+      <i class="bi bi-sliders me-2"></i>ตั้งค่าสร้างชุดจับกลุ่มใหม่
+    </div>
+    <div class="card-body">
+      <form method="post" class="row g-3 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">ชื่อกิจกรรม / รอบจับกลุ่ม</label>
+          <input type="text" name="title" class="form-control" value="{{ default_title }}" placeholder="เช่น จับกลุ่ม 1" required>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">รูปแบบการจับกลุ่ม</label>
+          <select name="mode" class="form-select" id="createModeSel">
+            <option value="teacher">ครูจับกลุ่มเอง (สุ่มแบบมีเงื่อนไข / ลากปรับ)</option>
+            <option value="self">ให้นักเรียนจับกลุ่มเอง (ลากชื่อเข้ากลุ่ม)</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label fw-semibold">จำนวนกลุ่ม</label>
+          <input type="number" name="group_count" class="form-control" min="2" max="50" value="5" required>
+        </div>
+        <div class="col-md-2">
+          <button type="submit" class="btn btn-primary w-100 fw-semibold">
+            <i class="bi bi-check2-circle me-1"></i>สร้างชุดจับกลุ่ม
+          </button>
+        </div>
+
+        <div class="col-12" id="createFilterRow">
+          <div class="p-2 rounded bg-light border d-flex flex-wrap align-items-center gap-3">
+            <span class="fw-semibold small text-dark"><i class="bi bi-funnel-fill me-1 text-primary"></i>เงื่อนไขสุ่มกระจายทุกกลุ่ม (หากไม่เลือกเลย = สุ่มมั่ว):</span>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="distribute_school" value="1" id="cFilterSchool">
+              <label class="form-check-label small" for="cFilterSchool">โรงเรียน</label>
+            </div>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="distribute_level" value="1" id="cFilterLevel">
+              <label class="form-check-label small" for="cFilterLevel">ระดับชั้น</label>
+            </div>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="distribute_gender" value="1" id="cFilterGender">
+              <label class="form-check-label small" for="cFilterGender">เพศ (คำนำหน้า)</label>
+            </div>
+            <div class="vr d-none d-md-block"></div>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="only_logged_in_students" value="1" id="cOnlyLoggedIn">
+              <label class="form-check-label small fw-semibold text-success" for="cOnlyLoggedIn">
+                <i class="bi bi-person-check-fill me-1"></i>เฉพาะนักเรียนที่มาอบรม (ตรวจจาก Login วันนี้: {{ logged_in_today_count }}/{{ total_current_students }} คน)
+              </label>
+            </div>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" name="show_all_members_to_students" value="1" id="cShowAllMembers">
+              <label class="form-check-label small fw-semibold text-primary" for="cShowAllMembers">ให้นักเรียนเห็นสมาชิกทุกกลุ่ม</label>
+            </div>
+          </div>
+        </div>
+
+        <!-- เลือกรายชื่อนักเรียนเข้าร่วมตอนสร้าง -->
+        <div class="col-12">
+          <div class="border rounded p-2 bg-light">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" name="has_custom_participants" value="1" id="cCustomParticipants">
+                <label class="form-check-label small fw-bold text-dark" for="cCustomParticipants">
+                  <i class="bi bi-people-fill me-1 text-primary"></i>ครูเลือกรายชื่อนักเรียนเข้าร่วมจัดกลุ่มเอง (ค่าเริ่มต้น: เข้าร่วมตามเงื่อนไขด้านบน)
+                </label>
+              </div>
+              <span class="badge bg-primary" id="cSelectedCountBadge">เลือกแล้ว {{ total_current_students }} คน</span>
+            </div>
+            <div id="createParticipantsBox" class="d-none mt-2">
+              <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
+                <input type="text" id="cStuSearch" class="form-control form-control-sm" placeholder="ค้นหา รหัส / ชื่อ / โรงเรียน..." style="max-width:260px;">
+                <button type="button" class="btn btn-xs btn-outline-primary btn-sm py-0" id="cPickAll">เลือกทั้งหมด</button>
+                <button type="button" class="btn btn-xs btn-outline-success btn-sm py-0" id="cPickLoggedIn">เฉพาะที่ Login วันนี้ ({{ logged_in_today_count }})</button>
+                <button type="button" class="btn btn-xs btn-outline-secondary btn-sm py-0" id="cPickNone">ล้าง</button>
+              </div>
+              <div class="stu-pick-list p-2 row g-1 mx-0">
+                {% for stu in create_students %}
+                <div class="col-md-6 col-lg-4 c-stu-item" data-search="{{ stu.code }} {{ stu.full_name }} {{ stu.school_name }}">
+                  <label class="d-flex align-items-center gap-2 p-1 rounded border bg-white small mb-0" style="cursor:pointer;">
+                    <input type="checkbox" class="form-check-input c-stu-cb mt-0" name="selected_student_ids" value="{{ stu.id }}"
+                           data-logged="{% if stu.is_logged_in_today %}1{% else %}0{% endif %}" checked>
+                    <span class="text-truncate flex-grow-1">
+                      <span class="code text-primary">{{ stu.code }}</span> {{ stu.full_name }}
+                    </span>
+                    {% if stu.is_logged_in_today %}
+                      <span class="badge bg-success-subtle text-success" style="font-size:0.68rem;">Login{% if stu.last_login_time %} {{ stu.last_login_time }}{% endif %}</span>
+                    {% else %}
+                      <span class="badge bg-light text-muted border" style="font-size:0.68rem;">ยังไม่ Login</span>
+                    {% endif %}
+                  </label>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- เลือกชุดจับกลุ่ม -->
+{% if sessions %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-semibold small text-muted"><i class="bi bi-collection me-1"></i>ชุดจับกลุ่ม:</span>
+    {% for s in sessions %}
+      <a href="{% url 'activities:staff_groups' %}?year={{ academic_year }}&session={{ s.pk }}"
+         class="btn btn-sm {% if active_session and active_session.pk == s.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ s.title }}
+        <span class="badge {% if s.status == 'finalized' %}bg-success{% elif s.status == 'open' %}bg-warning text-dark{% else %}bg-secondary{% endif %} ms-1">
+          {{ s.get_status_display }}
+        </span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_session %}
+<div id="grpAlert" class="alert d-none" role="alert"></div>
+
+<div id="grpQuickLaunchBar" class="alert alert-success py-2 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 {% if active_session.status != 'finalized' %}d-none{% endif %}">
+  <span class="small fw-bold"><i class="bi bi-rocket-takeoff-fill me-1"></i>กลุ่มสรุปแล้ว — เปิดเกมโดยใช้กลุ่มนี้ทันที:</span>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'activities:staff_masterlogic' %}?group_session={{ active_session.pk }}" class="btn btn-sm btn-outline-primary bg-white fw-semibold">
+      <i class="bi bi-grid-3x2-gap-fill me-1"></i>MasterLogic
+    </a>
+    <a href="{% url 'activities:staff_positionx' %}?group_session={{ active_session.pk }}" class="btn btn-sm btn-outline-primary bg-white fw-semibold">
+      <i class="bi bi-layers-fill me-1"></i>Position X
+    </a>
+    <a href="{% url 'activities:staff_trophyline' %}?group_session={{ active_session.pk }}" class="btn btn-sm btn-outline-primary bg-white fw-semibold">
+      <i class="bi bi-trophy-fill me-1 text-warning"></i>Trophy Line
+    </a>
+    <a href="{% url 'activities:staff_fruitbasket' %}?group_session={{ active_session.pk }}" class="btn btn-sm btn-outline-success bg-white fw-semibold">
+      <i class="bi bi-basket2-fill me-1"></i>Fruit Basket
+    </a>
+  </div>
+</div>
+
+<!-- แถบสรุป Capsule Medallion Ribbon -->
+<div class="grp-summary-ribbon mb-3">
+  <div class="row g-2 align-items-stretch">
+    <div class="col-6 col-xl-3">
+      <div class="grp-pill-metric grp-pill-teal">
+        <div class="grp-medallion"><i class="bi bi-mortarboard-fill"></i></div>
+        <div>
+          <div class="grp-lbl">นักเรียนเข้าร่วมจัดกลุ่ม</div>
+          <div class="grp-val" id="statTotal">0</div>
+          <div class="small text-muted" style="font-size:0.7rem;" id="statTotalSub"></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="grp-pill-metric grp-pill-emerald">
+        <div class="grp-medallion"><i class="bi bi-check2-all"></i></div>
+        <div>
+          <div class="grp-lbl">มีกลุ่มแล้ว</div>
+          <div class="grp-val" id="statAssigned">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="grp-pill-metric grp-pill-rose">
+        <div class="grp-medallion"><i class="bi bi-person-dash-fill"></i></div>
+        <div>
+          <div class="grp-lbl">ยังไม่มีกลุ่ม</div>
+          <div class="grp-val" id="statUnassigned">0</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-xl-3">
+      <div class="grp-pill-metric grp-pill-violet">
+        <div class="grp-medallion"><i class="bi bi-grid-fill"></i></div>
+        <div>
+          <div class="grp-lbl">สถานะ / จำนวนกลุ่ม</div>
+          <div class="grp-val" style="font-size:1.02rem;" id="statStatus">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">ความคืบหน้าการจัดกลุ่ม:</span>
+    <div class="progress flex-grow-1" style="height:10px;border-radius:999px;background:#f1f5f9;">
+      <div id="grpProgressBar" class="progress-bar" role="progressbar" style="width:0%;background:linear-gradient(90deg,#0d9488,#10b981);border-radius:999px;"></div>
+    </div>
+    <span class="small fw-bold text-success" id="grpProgressPct">0%</span>
+  </div>
+</div>
+
+<!-- แผงควบคุมครู -->
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <div class="row g-2 align-items-center">
+      <div class="col-lg-auto d-flex flex-wrap align-items-center gap-2">
+        <span class="small fw-semibold text-dark">Filter สุ่ม:</span>
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" id="fltSchool" {% if active_session.distribute_school %}checked{% endif %}>
+          <label class="form-check-label small" for="fltSchool">โรงเรียน</label>
+        </div>
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" id="fltLevel" {% if active_session.distribute_level %}checked{% endif %}>
+          <label class="form-check-label small" for="fltLevel">ระดับชั้น</label>
+        </div>
+        <div class="form-check form-check-inline mb-0">
+          <input class="form-check-input" type="checkbox" id="fltGender" {% if active_session.distribute_gender %}checked{% endif %}>
+          <label class="form-check-label small" for="fltGender">เพศ</label>
+        </div>
+        <div class="vr d-none d-md-block"></div>
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" id="toggleOnlyLoggedIn" {% if active_session.only_logged_in_students %}checked{% endif %}>
+          <label class="form-check-label small fw-semibold text-success" for="toggleOnlyLoggedIn">
+            เฉพาะนักเรียนที่มาอบรม (Login วันนี้: <span id="loggedInCountBadge">0</span>)
+          </label>
+        </div>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="toggleShowAllMembers" {% if active_session.show_all_members_to_students %}checked{% endif %}>
+          <label class="form-check-label small fw-semibold text-primary" for="toggleShowAllMembers">เห็นสมาชิกทุกกลุ่ม</label>
+        </div>
+      </div>
+      <div class="col-lg d-flex flex-wrap gap-2 justify-content-lg-end">
+        <button type="button" class="btn btn-sm btn-outline-dark fw-semibold" id="btnOpenEditSession">
+          <i class="bi bi-pencil-square me-1"></i>แก้ไขชุดจับกลุ่ม
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-info fw-semibold" id="btnOpenParticipants">
+          <i class="bi bi-people-fill me-1"></i>เลือกนักเรียนเข้าร่วม
+        </button>
+        <div class="input-group input-group-sm" style="width:auto;">
+          <span class="input-group-text">กลุ่ม</span>
+          <input type="number" id="resizeCountInput" class="form-control" min="2" max="50" value="{{ active_session.group_count }}" style="width:66px;">
+          <button type="button" class="btn btn-outline-secondary" id="btnResizeGroups">ปรับ</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" id="btnRandomizeAll">
+          <i class="bi bi-shuffle me-1"></i>สุ่มจัดกลุ่มใหม่ทั้งหมด
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-primary" id="btnFillUnassigned">
+          <i class="bi bi-person-plus me-1"></i>สุ่มเติมที่ยังไม่มีกลุ่ม
+        </button>
+        <button type="button" class="btn btn-sm btn-warning text-dark fw-semibold" id="btnOpenSelf">
+          <i class="bi bi-door-open-fill me-1"></i>เปิดให้ลากเอง
+        </button>
+        <button type="button" class="btn btn-sm btn-success fw-semibold" id="btnFinalize">
+          <i class="bi bi-lock-fill me-1"></i>สรุปกลุ่ม
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-warning" id="btnReopen">
+          <i class="bi bi-unlock-fill me-1"></i>ปลดล็อก
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger" id="btnDeleteSession">
+          <i class="bi bi-trash"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- นักเรียนที่ยังไม่มีกลุ่ม -->
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center py-2">
+    <span class="fw-bold" style="color:#be123c;">
+      <i class="bi bi-person-dash-fill me-2"></i>นักเรียนที่ยังไม่มีกลุ่ม (<span id="unassignedHeaderCount">0</span> คน)
+    </span>
+    <span class="small text-muted">ลากชื่อไปวางในกลุ่มด้านล่าง หรือลากสมาชิกมาวางที่นี่เพื่อนำออกจากกลุ่ม</span>
+  </div>
+  <div class="card-body p-2">
+    <div id="unassignedContainer" class="unassigned-box d-flex flex-wrap gap-2"></div>
+  </div>
+</div>
+
+<!-- กริดกลุ่มทั้งหมด -->
+<div class="row g-3" id="groupsGrid"></div>
+
+<!-- Modal แก้ไขชุดจับกลุ่ม -->
+<div class="modal fade" id="editSessionModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="bi bi-pencil-square me-2 text-primary"></i>แก้ไขชุดจับกลุ่ม</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-semibold">ชื่อกิจกรรม / รอบจับกลุ่ม</label>
+          <input type="text" id="editSessTitle" class="form-control">
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-8">
+            <label class="form-label fw-semibold">รูปแบบการจับกลุ่ม</label>
+            <select id="editSessMode" class="form-select">
+              <option value="teacher">ครูจับกลุ่มเอง</option>
+              <option value="self">ให้นักเรียนจับกลุ่มเอง (ลากชื่อเข้ากลุ่ม)</option>
+            </select>
+          </div>
+          <div class="col-4">
+            <label class="form-label fw-semibold">จำนวนกลุ่ม</label>
+            <input type="number" id="editSessGroupCount" class="form-control" min="2" max="50">
+          </div>
+        </div>
+        <div class="border rounded p-2 bg-light">
+          <div class="small fw-semibold mb-1">เงื่อนไขและการแสดงผล</div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="editSessSchool">
+            <label class="form-check-label small" for="editSessSchool">กระจายตามโรงเรียน</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="editSessLevel">
+            <label class="form-check-label small" for="editSessLevel">กระจายตามระดับชั้น</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="editSessGender">
+            <label class="form-check-label small" for="editSessGender">กระจายตามเพศ (คำนำหน้า)</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="editSessLoggedIn">
+            <label class="form-check-label small fw-semibold text-success" for="editSessLoggedIn">เฉพาะนักเรียนที่มาอบรม (ตรวจจากการ Login)</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="editSessShowAll">
+            <label class="form-check-label small fw-semibold text-primary" for="editSessShowAll">ให้นักเรียนเห็นสมาชิกทุกกลุ่ม</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnSaveEditSession">บันทึกการแก้ไข</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal เลือกนักเรียนเข้าร่วมจัดกลุ่ม -->
+<div class="modal fade" id="participantsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h6 class="modal-title fw-bold"><i class="bi bi-people-fill me-2 text-primary"></i>เลือกนักเรียนเข้าร่วมจัดกลุ่ม</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" id="modalUseCustom">
+            <label class="form-check-label fw-semibold" for="modalUseCustom">เลือกรายชื่อผู้เข้าร่วมด้วยตนเอง</label>
+          </div>
+          <div class="form-check mb-0">
+            <input class="form-check-input" type="checkbox" id="modalOnlyLoggedIn">
+            <label class="form-check-label fw-semibold text-success" for="modalOnlyLoggedIn">เฉพาะนักเรียนที่ Login วันนี้</label>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
+          <input type="text" id="modalStuSearch" class="form-control form-control-sm" placeholder="ค้นหา รหัส / ชื่อ / โรงเรียน..." style="max-width:260px;">
+          <button type="button" class="btn btn-sm btn-outline-primary py-0" id="mPickAll">เลือกทั้งหมด</button>
+          <button type="button" class="btn btn-sm btn-outline-success py-0" id="mPickLogged">เฉพาะที่ Login วันนี้</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary py-0" id="mPickNone">ล้าง</button>
+          <span class="badge bg-primary ms-auto" id="mSelectedBadge">เลือก 0 คน</span>
+        </div>
+        <div class="stu-pick-list p-2 row g-1 mx-0" id="modalStuList"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnSaveParticipants">บันทึกรายชื่อผู้เข้าร่วม</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">ยังไม่มีชุดจับกลุ่มสำหรับปีการศึกษา {{ academic_year }} กรุณาสร้างชุดจับกลุ่มใหม่ด้านบน</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_session %}
+{{ initial_state|json_script:"grpStaffInitialState" }}
+{% endif %}
+<script>
+(function () {
+  // ----- ฟอร์มสร้างชุดจับกลุ่ม -----
+  var cCustom = document.getElementById('cCustomParticipants');
+  var cBox = document.getElementById('createParticipantsBox');
+  var cSearch = document.getElementById('cStuSearch');
+  var cBadge = document.getElementById('cSelectedCountBadge');
+  function updateCreateCount() {
+    if (!cBadge) return;
+    var cnt = document.querySelectorAll('.c-stu-cb:checked').length;
+    cBadge.textContent = 'เลือกแล้ว ' + cnt + ' คน';
+  }
+  if (cCustom && cBox) {
+    cCustom.addEventListener('change', function () {
+      cBox.classList.toggle('d-none', !cCustom.checked);
+    });
+    document.querySelectorAll('.c-stu-cb').forEach(function (cb) {
+      cb.addEventListener('change', updateCreateCount);
+    });
+    document.getElementById('cPickAll').addEventListener('click', function () {
+      document.querySelectorAll('.c-stu-cb').forEach(function (cb) { cb.checked = true; });
+      updateCreateCount();
+    });
+    document.getElementById('cPickLoggedIn').addEventListener('click', function () {
+      document.querySelectorAll('.c-stu-cb').forEach(function (cb) { cb.checked = (cb.getAttribute('data-logged') === '1'); });
+      updateCreateCount();
+    });
+    document.getElementById('cPickNone').addEventListener('click', function () {
+      document.querySelectorAll('.c-stu-cb').forEach(function (cb) { cb.checked = false; });
+      updateCreateCount();
+    });
+    if (cSearch) {
+      cSearch.addEventListener('input', function () {
+        var q = cSearch.value.trim().toLowerCase();
+        document.querySelectorAll('.c-stu-item').forEach(function (el) {
+          var hay = (el.getAttribute('data-search') || '').toLowerCase();
+          el.classList.toggle('d-none', q && hay.indexOf(q) === -1);
+        });
+      });
+    }
+  }
+
+  {% if active_session %}
+  var STATE_URL = "{% url 'activities:api_groups_state' active_session.pk %}";
+  var ACTION_URL = "{% url 'activities:api_groups_teacher_action' active_session.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var state = JSON.parse(document.getElementById('grpStaffInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var draggedStudentId = null;
+
+  var esc = window.DSActivity.escHtml;
+
+  function hexToRgba(hex, alpha) {
+    var m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '#0ea5e9');
+    if (!m) return 'rgba(14,165,233,' + alpha + ')';
+    return 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + alpha + ')';
+  }
+
+  function showAlert(msg, type) {
+    var box = document.getElementById('grpAlert');
+    if (!box) return;
+    if (!msg) { box.classList.add('d-none'); return; }
+    box.className = 'alert alert-' + (type || 'danger') + ' py-2';
+    box.textContent = msg;
+    box.classList.remove('d-none');
+    setTimeout(function () { box.classList.add('d-none'); }, 4000);
+  }
+
+  function postAction(payload) {
+    return fetch(ACTION_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': CSRF,
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) {
+          showAlert((res.data && res.data.error) || 'ดำเนินการไม่สำเร็จ', 'danger');
+          return false;
+        }
+        if (res.data.deleted && res.data.redirect) {
+          window.location.href = res.data.redirect;
+          return true;
+        }
+        state = res.data;
+        currentRev = state.revision;
+        renderState();
+        return true;
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger'); return false; });
+  }
+
+  function renderChip(stu, isLocked) {
+    var gBadge = stu.gender === 'M'
+      ? '<span class="badge bg-info-subtle text-info-emphasis">ช</span>'
+      : (stu.gender === 'F' ? '<span class="badge bg-danger-subtle text-danger">ญ</span>' : '<span class="badge bg-secondary-subtle text-secondary">-</span>');
+    var loginBadge = stu.is_logged_in_today
+      ? '<span class="badge bg-success-subtle text-success" title="Login วันนี้' + (stu.last_login_time ? ' ' + esc(stu.last_login_time) : '') + '">&#9679;</span>'
+      : '';
+    return '<div class="stu-chip ' + (isLocked ? 'locked' : '') + '" ' +
+      (isLocked ? '' : 'draggable="true" data-student-id="' + stu.id + '"') + '>' +
+      '<div class="min-w-0">' +
+        '<div class="fw-semibold text-truncate">' + loginBadge + ' <span class="code text-primary me-1">' + esc(stu.code) + '</span>' + esc(stu.full_name) + '</div>' +
+        '<div class="text-muted text-truncate" style="font-size:0.74rem;">' + esc(stu.school_name) + ' · ' + esc(stu.current_level) + '</div>' +
+      '</div>' +
+      '<div class="flex-shrink-0">' + gBadge + '</div>' +
+    '</div>';
+  }
+
+  function renderState() {
+    if (!state || !state.session) return;
+    var s = state.session;
+    var st = state.stats;
+    var isFinal = (s.status === 'finalized');
+
+    document.getElementById('statTotal').textContent = st.total_students;
+    document.getElementById('statTotalSub').textContent =
+      (s.has_custom_participants ? 'เลือกเอง' : (s.only_logged_in_students ? 'เฉพาะ Login วันนี้' : 'นักเรียนปัจจุบันทั้งหมด')) +
+      ' (จาก ' + st.all_current_students_count + ' คน)';
+    document.getElementById('statAssigned').textContent = st.assigned_count;
+    document.getElementById('statUnassigned').textContent = st.unassigned_count;
+    document.getElementById('unassignedHeaderCount').textContent = st.unassigned_count;
+    document.getElementById('statStatus').textContent = s.status_label + ' (' + st.group_count + ' กลุ่ม)';
+    document.getElementById('loggedInCountBadge').textContent = st.logged_in_today_count + '/' + st.all_current_students_count;
+
+    var pct = st.total_students > 0 ? Math.round((st.assigned_count / st.total_students) * 100) : 0;
+    document.getElementById('grpProgressBar').style.width = pct + '%';
+    document.getElementById('grpProgressPct').textContent = pct + '% (' + st.assigned_count + '/' + st.total_students + ')';
+
+    document.getElementById('fltSchool').checked = !!s.distribute_school;
+    document.getElementById('fltLevel').checked = !!s.distribute_level;
+    document.getElementById('fltGender').checked = !!s.distribute_gender;
+    document.getElementById('toggleShowAllMembers').checked = !!s.show_all_members_to_students;
+    document.getElementById('toggleOnlyLoggedIn').checked = !!s.only_logged_in_students;
+    document.getElementById('toggleOnlyLoggedIn').disabled = isFinal;
+    document.getElementById('resizeCountInput').value = s.group_count;
+
+    document.getElementById('btnFinalize').classList.toggle('d-none', isFinal);
+    document.getElementById('btnReopen').classList.toggle('d-none', !isFinal);
+    var qlBar = document.getElementById('grpQuickLaunchBar');
+    if (qlBar) qlBar.classList.toggle('d-none', !isFinal);
+    document.getElementById('btnOpenEditSession').disabled = isFinal;
+    document.getElementById('btnOpenParticipants').disabled = isFinal;
+    document.getElementById('btnRandomizeAll').disabled = isFinal;
+    document.getElementById('btnFillUnassigned').disabled = isFinal || st.unassigned_count === 0;
+    document.getElementById('btnResizeGroups').disabled = isFinal;
+    document.getElementById('btnOpenSelf').disabled = isFinal || s.status === 'open';
+
+    var unBox = document.getElementById('unassignedContainer');
+    if (state.unassigned.length === 0) {
+      unBox.innerHTML = '<div class="text-success fw-semibold small p-2"><i class="bi bi-check-circle-fill me-1"></i>นักเรียนที่เข้าร่วมทุกคนมีกลุ่มครบแล้ว</div>';
+    } else {
+      unBox.innerHTML = state.unassigned.map(function (u) {
+        return '<div style="width:235px;">' + renderChip(u, isFinal) + '</div>';
+      }).join('');
+    }
+
+    var grid = document.getElementById('groupsGrid');
+    grid.innerHTML = state.groups.map(function (g) {
+      var sum = g.summary || {male: 0, female: 0, school_count: 0, levels: {}};
+      var lvText = Object.keys(sum.levels || {}).map(function (k) {
+        return esc(k) + ':' + sum.levels[k];
+      }).join(' ');
+      var membersHtml = g.members.length
+        ? g.members.map(function (m) { return '<div class="mb-1">' + renderChip(m, isFinal) + '</div>'; }).join('')
+        : '<div class="text-muted small text-center py-3">ลากนักเรียนมาวางที่นี่</div>';
+
+      return '<div class="col-md-6 col-xl-4">' +
+        '<div class="grp-card h-100 d-flex flex-column" data-group-id="' + g.id + '" style="border-color:' + hexToRgba(g.color, 0.45) + ';border-top:6px solid ' + esc(g.color) + ';">' +
+          '<div class="p-2 px-3 border-bottom d-flex justify-content-between align-items-center" style="background:' + hexToRgba(g.color, 0.12) + ';">' +
+            '<div class="fw-bold d-flex align-items-center gap-2">' +
+              '<span class="grp-num-badge" style="background:' + esc(g.color) + ';">' + g.number + '</span>' +
+              '<span>' + esc(g.name) + '</span>' +
+              (isFinal ? '' : '<button type="button" class="btn btn-link btn-sm p-0 text-secondary btn-rename-grp" data-group-id="' + g.id + '" data-group-name="' + esc(g.name) + '" title="เปลี่ยนชื่อกลุ่ม"><i class="bi bi-pencil"></i></button>') +
+            '</div>' +
+            '<div class="d-flex align-items-center gap-2">' +
+              '<input type="color" class="grp-color-picker" data-group-id="' + g.id + '" value="' + esc(g.color) + '" title="เปลี่ยนสีกลุ่มนี้">' +
+              '<span class="badge rounded-pill" style="background:' + esc(g.color) + ';color:#fff;">' +
+                g.member_count + ' / ' + g.max_members + ' คน' +
+              '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="px-3 py-1 bg-white border-bottom small text-muted d-flex flex-wrap gap-2" style="font-size:0.75rem;">' +
+            '<span>ช:' + sum.male + ' ญ:' + sum.female + '</span>' +
+            '<span>· รร.:' + sum.school_count + '</span>' +
+            (lvText ? '<span class="text-truncate">· ' + lvText + '</span>' : '') +
+          '</div>' +
+          '<div class="p-2 flex-grow-1">' + membersHtml + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    grid.querySelectorAll('.grp-color-picker').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        postAction({
+          action: 'recolor_group',
+          group_id: parseInt(inp.getAttribute('data-group-id'), 10),
+          color: inp.value
+        });
+      });
+    });
+
+    grid.querySelectorAll('.btn-rename-grp').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var gid = parseInt(btn.getAttribute('data-group-id'), 10);
+        var curName = btn.getAttribute('data-group-name') || '';
+        var nextName = prompt('ตั้งชื่อกลุ่มใหม่:', curName);
+        if (nextName !== null && nextName.trim()) {
+          postAction({action: 'rename_group', group_id: gid, name: nextName.trim()});
+        }
+      });
+    });
+
+    if (!isFinal) bindDragDrop();
+  }
+
+  function bindDragDrop() {
+    document.querySelectorAll('.stu-chip[draggable="true"]').forEach(function (el) {
+      el.addEventListener('dragstart', function (e) {
+        draggedStudentId = parseInt(el.getAttribute('data-student-id'), 10);
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(draggedStudentId));
+      });
+    });
+    document.querySelectorAll('.grp-card[data-group-id]').forEach(function (card) {
+      card.addEventListener('dragover', function (e) { e.preventDefault(); card.classList.add('drag-over'); });
+      card.addEventListener('dragleave', function () { card.classList.remove('drag-over'); });
+      card.addEventListener('drop', function (e) {
+        e.preventDefault();
+        card.classList.remove('drag-over');
+        var sid = draggedStudentId || parseInt(e.dataTransfer.getData('text/plain'), 10);
+        var gid = parseInt(card.getAttribute('data-group-id'), 10);
+        if (sid && gid) postAction({action: 'move_member', student_id: sid, group_id: gid});
+      });
+    });
+    var unBox = document.getElementById('unassignedContainer');
+    if (unBox) {
+      unBox.addEventListener('dragover', function (e) { e.preventDefault(); unBox.classList.add('drag-over'); });
+      unBox.addEventListener('dragleave', function () { unBox.classList.remove('drag-over'); });
+      unBox.addEventListener('drop', function (e) {
+        e.preventDefault();
+        unBox.classList.remove('drag-over');
+        var sid = draggedStudentId || parseInt(e.dataTransfer.getData('text/plain'), 10);
+        if (sid) postAction({action: 'move_member', student_id: sid, group_id: null});
+      });
+    }
+  }
+
+  function currentFilterPayload() {
+    return {
+      distribute_school: document.getElementById('fltSchool').checked,
+      distribute_level: document.getElementById('fltLevel').checked,
+      distribute_gender: document.getElementById('fltGender').checked
+    };
+  }
+
+  document.getElementById('toggleShowAllMembers').addEventListener('change', function () {
+    postAction({action: 'toggle_visibility', show_all_members_to_students: this.checked});
+  });
+  document.getElementById('toggleOnlyLoggedIn').addEventListener('change', function () {
+    postAction({
+      action: 'update_participants',
+      only_logged_in_students: this.checked,
+      has_custom_participants: false
+    });
+  });
+
+  // Modal แก้ไขชุดจับกลุ่ม
+  document.getElementById('btnOpenEditSession').addEventListener('click', function () {
+    if (!state || !state.session) return;
+    var s = state.session;
+    document.getElementById('editSessTitle').value = s.title;
+    document.getElementById('editSessMode').value = s.mode;
+    document.getElementById('editSessGroupCount').value = s.group_count;
+    document.getElementById('editSessSchool').checked = !!s.distribute_school;
+    document.getElementById('editSessLevel').checked = !!s.distribute_level;
+    document.getElementById('editSessGender').checked = !!s.distribute_gender;
+    document.getElementById('editSessLoggedIn').checked = !!s.only_logged_in_students;
+    document.getElementById('editSessShowAll').checked = !!s.show_all_members_to_students;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('editSessionModal')).show();
+  });
+  document.getElementById('btnSaveEditSession').addEventListener('click', function () {
+    postAction({
+      action: 'edit_session',
+      title: document.getElementById('editSessTitle').value,
+      mode: document.getElementById('editSessMode').value,
+      group_count: document.getElementById('editSessGroupCount').value,
+      distribute_school: document.getElementById('editSessSchool').checked,
+      distribute_level: document.getElementById('editSessLevel').checked,
+      distribute_gender: document.getElementById('editSessGender').checked,
+      only_logged_in_students: document.getElementById('editSessLoggedIn').checked,
+      show_all_members_to_students: document.getElementById('editSessShowAll').checked
+    }).then(function (ok) {
+      if (ok) bootstrap.Modal.getOrCreateInstance(document.getElementById('editSessionModal')).hide();
+    });
+  });
+
+  // Modal เลือกนักเรียนเข้าร่วม
+  function updateModalSelectedCount() {
+    var cnt = document.querySelectorAll('.m-stu-cb:checked').length;
+    document.getElementById('mSelectedBadge').textContent = 'เลือก ' + cnt + ' คน';
+  }
+  document.getElementById('btnOpenParticipants').addEventListener('click', function () {
+    if (!state || !state.session) return;
+    var s = state.session;
+    document.getElementById('modalUseCustom').checked = !!s.has_custom_participants;
+    document.getElementById('modalOnlyLoggedIn').checked = !!s.only_logged_in_students;
+    var list = document.getElementById('modalStuList');
+    list.innerHTML = (state.all_students || []).map(function (stu) {
+      var badge = stu.is_logged_in_today
+        ? '<span class="badge bg-success-subtle text-success" style="font-size:0.68rem;">Login' + (stu.last_login_time ? ' ' + esc(stu.last_login_time) : '') + '</span>'
+        : '<span class="badge bg-light text-muted border" style="font-size:0.68rem;">ยังไม่ Login</span>';
+      return '<div class="col-md-6 m-stu-item" data-search="' + esc(stu.code + ' ' + stu.full_name + ' ' + stu.school_name) + '">' +
+        '<label class="d-flex align-items-center gap-2 p-1 rounded border bg-white small mb-0" style="cursor:pointer;">' +
+          '<input type="checkbox" class="form-check-input m-stu-cb mt-0" value="' + stu.id + '" data-logged="' + (stu.is_logged_in_today ? '1' : '0') + '" ' + (stu.is_eligible ? 'checked' : '') + '>' +
+          '<span class="text-truncate flex-grow-1"><span class="code text-primary">' + esc(stu.code) + '</span> ' + esc(stu.full_name) + '</span>' +
+          badge +
+        '</label>' +
+      '</div>';
+    }).join('');
+    list.querySelectorAll('.m-stu-cb').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        document.getElementById('modalUseCustom').checked = true;
+        updateModalSelectedCount();
+      });
+    });
+    updateModalSelectedCount();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('participantsModal')).show();
+  });
+  document.getElementById('modalStuSearch').addEventListener('input', function () {
+    var q = this.value.trim().toLowerCase();
+    document.querySelectorAll('.m-stu-item').forEach(function (el) {
+      var hay = (el.getAttribute('data-search') || '').toLowerCase();
+      el.classList.toggle('d-none', q && hay.indexOf(q) === -1);
+    });
+  });
+  document.getElementById('mPickAll').addEventListener('click', function () {
+    document.getElementById('modalUseCustom').checked = true;
+    document.querySelectorAll('.m-stu-cb').forEach(function (cb) { cb.checked = true; });
+    updateModalSelectedCount();
+  });
+  document.getElementById('mPickLogged').addEventListener('click', function () {
+    document.getElementById('modalUseCustom').checked = true;
+    document.querySelectorAll('.m-stu-cb').forEach(function (cb) { cb.checked = (cb.getAttribute('data-logged') === '1'); });
+    updateModalSelectedCount();
+  });
+  document.getElementById('mPickNone').addEventListener('click', function () {
+    document.getElementById('modalUseCustom').checked = true;
+    document.querySelectorAll('.m-stu-cb').forEach(function (cb) { cb.checked = false; });
+    updateModalSelectedCount();
+  });
+  document.getElementById('btnSaveParticipants').addEventListener('click', function () {
+    var ids = [];
+    document.querySelectorAll('.m-stu-cb:checked').forEach(function (cb) {
+      ids.push(parseInt(cb.value, 10));
+    });
+    postAction({
+      action: 'update_participants',
+      has_custom_participants: document.getElementById('modalUseCustom').checked,
+      only_logged_in_students: document.getElementById('modalOnlyLoggedIn').checked,
+      selected_student_ids: ids
+    }).then(function (ok) {
+      if (ok) bootstrap.Modal.getOrCreateInstance(document.getElementById('participantsModal')).hide();
+    });
+  });
+
+  document.getElementById('btnRandomizeAll').addEventListener('click', function () {
+    var p = currentFilterPayload();
+    p.action = 'randomize';
+    postAction(p);
+  });
+  document.getElementById('btnFillUnassigned').addEventListener('click', function () {
+    var p = currentFilterPayload();
+    p.action = 'fill_unassigned';
+    postAction(p);
+  });
+  document.getElementById('btnResizeGroups').addEventListener('click', function () {
+    postAction({action: 'resize_groups', group_count: document.getElementById('resizeCountInput').value});
+  });
+  document.getElementById('btnOpenSelf').addEventListener('click', function () {
+    postAction({action: 'open'});
+  });
+  document.getElementById('btnFinalize').addEventListener('click', function () {
+    postAction({action: 'finalize'});
+  });
+  document.getElementById('btnReopen').addEventListener('click', function () {
+    postAction({action: 'reopen'});
+  });
+  document.getElementById('btnDeleteSession').addEventListener('click', function () {
+    if (confirm('ลบชุดจับกลุ่มนี้ถาวร?')) postAction({action: 'delete'});
+  });
+
+  renderState();
+
+  setInterval(function () {
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) {
+          state = d;
+          currentRev = d.revision;
+          renderState();
+        }
+      }).catch(function () {});
+  }, 2000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

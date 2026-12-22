@@ -8,6 +8,7 @@
 import io
 import os
 import re
+import threading
 
 import cv2
 import numpy as np
@@ -18,7 +19,7 @@ MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024   # 15 MB สูงสุดก่อน
 MAX_OUTPUT_BYTES = 100_000                # ไม่เกิน ~100 KB หลังปรับขนาด/บีบอัด (เพียงพอต่อรูปติดบัตรและ Lightbox)
 TARGET_SIZE = 420                         # ขนาดด้านกว้าง/สูงมาตรฐาน (420x420 px)
 
-_CASCADES = {}
+_CASCADE_LOCAL = threading.local()
 
 
 class FacePhotoError(Exception):
@@ -26,11 +27,15 @@ class FacePhotoError(Exception):
 
 
 def _get_cascade(filename):
-    if filename not in _CASCADES:
+    cache = getattr(_CASCADE_LOCAL, 'cascades', None)
+    if cache is None:
+        cache = {}
+        _CASCADE_LOCAL.cascades = cache
+    if filename not in cache:
         path = os.path.join(cv2.data.haarcascades, filename)
         clf = cv2.CascadeClassifier(path)
-        _CASCADES[filename] = clf if not clf.empty() else None
-    return _CASCADES[filename]
+        cache[filename] = clf if not clf.empty() else None
+    return cache[filename]
 
 
 def _ycrcb_skin_mask(ycrcb_img):
@@ -323,7 +328,7 @@ def _check_hat(bgr, fx, fy, fw, fh, ycrcb_face, hsv_face, gray_face):
                 )
 
 
-def process_and_validate_profile_photo(uploaded_file, user_code='user'):
+def process_and_validate_profile_photo(uploaded_file, user_code='user', allow_head_covering=False):
     """
     ตรวจสอบรูปภาพใบหน้า (ห้ามสวมหน้ากาก / แว่นดำ / หมวก), ครอปเฉพาะใบหน้า 1:1,
     ย่อขนาดและบีบอัด JPEG ให้ไม่เกิน 1 MB
@@ -376,10 +381,11 @@ def process_and_validate_profile_photo(uploaded_file, user_code='user'):
     lab_face = cv2.cvtColor(bgr_face, cv2.COLOR_BGR2LAB).astype(np.float32)
     gray_face = cv2.cvtColor(bgr_face, cv2.COLOR_BGR2GRAY)
 
-    # 2. ตรวจสอบแว่นดำ / หน้ากากอนามัย / หมวก
+    # 2. ตรวจสอบแว่นดำ / หน้ากากอนามัย / หมวก (ยกเว้นฮิญาบสำหรับนักเรียนมุสลิม)
     _check_sunglasses(bgr_face, hsv_face, ycrcb_face, gray_face)
     _check_mask(bgr_face, ycrcb_face, lab_face)
-    _check_hat(bgr, fx, fy, fw, fh, ycrcb_face, hsv_face, gray_face)
+    if not allow_head_covering:
+        _check_hat(bgr, fx, fy, fw, fh, ycrcb_face, hsv_face, gray_face)
 
     # 3. คำนวณกรอบครอปเฉพาะใบหน้า 1:1 บนภาพต้นฉบับความละเอียดเต็ม
     inv = 1.0 / scale

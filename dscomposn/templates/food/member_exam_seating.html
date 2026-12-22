@@ -66,8 +66,22 @@
 </div>
 
 {% if seating_items %}
+  {% if theory_announcement %}
+  <div id="theoryRuleBanner" class="alert alert-warning d-flex justify-content-between align-items-center mb-3">
+    <span><i class="bi bi-exclamation-triangle-fill me-2"></i>กรุณาอ่าน <strong>{{ theory_announcement.title }}</strong> และกดรับทราบก่อนดูที่นั่งสอบทฤษฎี</span>
+    <button type="button" class="btn btn-sm btn-warning fw-semibold" onclick="showExamRuleModal('theory')">อ่านข้อกำหนดการสอบทฤษฎี</button>
+  </div>
+  {% endif %}
+  {% if practice_announcement %}
+  <div id="practiceRuleBanner" class="alert alert-info d-flex justify-content-between align-items-center mb-3">
+    <span><i class="bi bi-info-circle-fill me-2"></i>กรุณาอ่าน <strong>{{ practice_announcement.title }}</strong> และกดรับทราบก่อนดูที่นั่งสอบปฏิบัติ</span>
+    <button type="button" class="btn btn-sm btn-info fw-semibold" onclick="showExamRuleModal('practice')">อ่านข้อกำหนดการสอบปฏิบัติ</button>
+  </div>
+  {% endif %}
+
   {% for item in seating_items %}
-  <div class="card mb-4 border-success border-opacity-50 shadow-sm">
+  <div class="card mb-4 border-success border-opacity-50 shadow-sm seating-card {% if item.exam_kind == 'theory' and theory_announcement %}d-none{% elif item.exam_kind == 'practice' and practice_announcement %}d-none{% endif %}"
+       data-exam-kind="{{ item.exam_kind }}">
     <div class="card-header bg-success bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
         <span class="badge bg-success me-1">{{ item.plan.effective_exam_type_display }}</span>
@@ -88,7 +102,7 @@
           ห้องสอบ: <strong>{{ item.plan_room.room.name }}</strong> ·
           {% if item.plan_room.room.has_computer %}เลขเครื่องคอมพิวเตอร์{% else %}เลขที่นั่งโต๊ะสอบ{% endif %}:
           <strong class="fs-6">{{ item.seat.seat_label }}</strong>
-          (ที่นั่งของท่านถูกเน้นด้วยสีเขียวในแผนผังด้านล่าง)
+          (ที่นั่งของท่านถูกเน้นด้วยสีเหลืองในแผนผังด้านล่าง)
         </div>
         {% if item.proctors %}
         <div>
@@ -110,4 +124,79 @@
     </div>
   </div>
 {% endif %}
+
+{% if theory_announcement %}
+<div class="modal fade" id="theoryExamRuleModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-primary">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title"><i class="bi bi-megaphone-fill me-2"></i>{{ theory_announcement.title }}</h5>
+      </div>
+      <div class="modal-body" style="line-height:1.75;">
+        {{ theory_announcement.content_html|safe }}
+      </div>
+      <div class="modal-footer bg-light">
+        <button type="button" class="btn btn-primary fw-semibold" onclick="ackExamRule('theory')">
+          <i class="bi bi-check2-circle me-1"></i>รับทราบ / ดูที่นั่งสอบทฤษฎี
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if practice_announcement %}
+<div class="modal fade" id="practiceExamRuleModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-info">
+      <div class="modal-header bg-info text-dark">
+        <h5 class="modal-title"><i class="bi bi-megaphone-fill me-2"></i>{{ practice_announcement.title }}</h5>
+      </div>
+      <div class="modal-body" style="line-height:1.75;">
+        {{ practice_announcement.content_html|safe }}
+      </div>
+      <div class="modal-footer bg-light">
+        <button type="button" class="btn btn-info fw-semibold" onclick="ackExamRule('practice')">
+          <i class="bi bi-check2-circle me-1"></i>รับทราบ / ดูที่นั่งสอบปฏิบัติ
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+const hasTheoryRule = {% if theory_announcement %}true{% else %}false{% endif %};
+const hasPracticeRule = {% if practice_announcement %}true{% else %}false{% endif %};
+const ruleAcked = { theory: false, practice: false };
+
+function showExamRuleModal(kind) {
+  const modalId = kind === 'theory' ? 'theoryExamRuleModal' : 'practiceExamRuleModal';
+  const el = document.getElementById(modalId);
+  if (el) bootstrap.Modal.getOrCreateInstance(el).show();
+}
+
+function ackExamRule(kind) {
+  ruleAcked[kind] = true;
+  const modalId = kind === 'theory' ? 'theoryExamRuleModal' : 'practiceExamRuleModal';
+  const bannerId = kind === 'theory' ? 'theoryRuleBanner' : 'practiceRuleBanner';
+  const el = document.getElementById(modalId);
+  if (el) bootstrap.Modal.getOrCreateInstance(el).hide();
+  const banner = document.getElementById(bannerId);
+  if (banner) banner.classList.add('d-none');
+  document.querySelectorAll(`.seating-card[data-exam-kind="${kind}"]`).forEach(c => c.classList.remove('d-none'));
+  if (kind === 'theory' && hasPracticeRule && !ruleAcked.practice) {
+    setTimeout(() => showExamRuleModal('practice'), 220);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  if (hasTheoryRule) {
+    showExamRuleModal('theory');
+  } else if (hasPracticeRule) {
+    showExamRuleModal('practice');
+  }
+});
+</script>
 {% endblock %}

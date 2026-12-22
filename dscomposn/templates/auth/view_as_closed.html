@@ -1,0 +1,27 @@
+{% load static %}<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ปิดโหมดดูมุมมองผู้ใช้</title>
+  <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
+  <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
+</head>
+<body class="bg-light d-flex align-items-center justify-content-center min-vh-100">
+  <div class="card shadow-sm border-0 text-center p-4" style="max-width:420px;width:92%;">
+    <div class="mb-3 text-success">
+      <i class="bi bi-check-circle-fill" style="font-size:3rem;"></i>
+    </div>
+    <h5 class="fw-bold mb-2">ปิดโหมดดูมุมมองผู้ใช้แล้ว</h5>
+    <p class="text-muted small mb-3">
+      การดูมุมมองผู้ใช้สิ้นสุดลงแล้ว โดยบัญชีผู้ดูแลระบบในหน้าต่างหลักยังคงเข้าสู่ระบบตามปกติ
+    </p>
+    <button type="button" class="btn btn-primary fw-semibold" onclick="window.close()">
+      <i class="bi bi-x-lg me-1"></i>ปิดหน้าต่างนี้
+    </button>
+  </div>
+  <script>
+    try { window.close(); } catch (e) {}
+  </script>
+</body>
+</html>

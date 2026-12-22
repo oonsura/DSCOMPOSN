@@ -23,22 +23,35 @@ from . import levels
 from .models import CAMP_CODE_REGEX, ArchiveRecord, UseRecord, User, normalize_school_name
 
 STUDENT_COLUMNS = [
-    'camp1_code', 'full_name', 'nickname', 'school_name', 'birth_date',
-    'academic_year', 'current_level', 'student_phone', 'parent_phone',
-    'email', 'chronic_disease', 'food_allergy', 'is_muslim', 'note',
+    'exam_code', 'full_name', 'current_level', 'school_name', 'birth_date',
+    'student_phone', 'parent_phone',
 ]
 STUDENT_COLUMNS_TH = [
-    'รหัสค่าย 1', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'โรงเรียน', 'วันเกิด',
-    'ปีการศึกษา', 'ระดับชั้นปัจจุบัน', 'เบอร์โทรนักเรียน', 'เบอร์โทรผู้ปกครอง',
-    'อีเมล', 'โรคประจำตัว', 'แพ้อาหาร', 'ศาสนาอิสลาม', 'หมายเหตุ',
+    'รหัสสอบ', 'ชื่อ-นามสกุล', 'ระดับชั้น', 'โรงเรียน', 'วันเดือนปีเกิด',
+    'เบอร์โทรนักเรียน', 'เบอร์โทรผู้ปกครอง',
 ]
-STUDENT_REQUIRED_COLUMNS = ['camp1_code', 'full_name']
+STUDENT_REQUIRED_COLUMNS = ['full_name']
 STUDENT_IMPORT_ALLOWED_COLUMNS = set(STUDENT_COLUMNS) | {
+    'camp1_code', 'nickname', 'academic_year', 'email', 'chronic_disease', 'food_allergy', 'is_muslim', 'note',
     'prefix', 'first_name', 'last_name', 'camp_center',
     'year_plus_1', 'year_plus_2', 'year_plus_3', 'year_plus_4', 'year_plus_5', 'password',
 }
 STUDENT_FIELD_LABELS_TH = {
-    **dict(zip(STUDENT_COLUMNS, STUDENT_COLUMNS_TH)),
+    'exam_code': 'รหัสสอบ',
+    'camp1_code': 'รหัสค่าย 1',
+    'full_name': 'ชื่อ-นามสกุล',
+    'current_level': 'ระดับชั้น',
+    'school_name': 'โรงเรียน',
+    'birth_date': 'วันเดือนปีเกิด',
+    'student_phone': 'เบอร์โทรนักเรียน',
+    'parent_phone': 'เบอร์โทรผู้ปกครอง',
+    'nickname': 'ชื่อเล่น',
+    'academic_year': 'ปีการศึกษา',
+    'email': 'อีเมล',
+    'chronic_disease': 'โรคประจำตัว',
+    'food_allergy': 'แพ้อาหาร',
+    'is_muslim': 'ศาสนาอิสลาม',
+    'note': 'หมายเหตุ',
     'camp2_code': 'รหัสค่าย 2',
     'prefix': 'คำนำหน้า',
     'first_name': 'ชื่อ',
@@ -51,11 +64,20 @@ STUDENT_FIELD_LABELS_TH = {
     'year_plus_5': 'ระดับชั้น +5 ปี',
     'password': 'รหัสผ่าน',
 }
-CAMP2_COLUMNS = ['camp1_code', 'camp2_code']
-CAMP2_COLUMNS_TH = ['รหัสค่าย 1', 'รหัสค่าย 2']
 
 # รองรับชื่อหัวตารางทั้งภาษาไทยและภาษาอังกฤษ (จับคู่ตามชื่อหัวคอลัมน์ ไม่ขึ้นกับลำดับคอลัมน์)
 HEADER_ALIASES = {
+    'exam_code': 'exam_code',
+    'examcode': 'exam_code',
+    'exam_id': 'exam_code',
+    'exam_no': 'exam_code',
+    'รหัสสอบ': 'exam_code',
+    'รหัสผู้เข้าสอบ': 'exam_code',
+    'รหัสผู้สอบ': 'exam_code',
+    'เลขประจำตัวสอบ': 'exam_code',
+    'เลขที่นั่งสอบ': 'exam_code',
+    'เลขที่สอบ': 'exam_code',
+    'เลขสอบ': 'exam_code',
     'camp1_code': 'camp1_code',
     'รหัส': 'camp1_code',
     'รหัสค่าย': 'camp1_code',
@@ -110,6 +132,7 @@ HEADER_ALIASES = {
     'school': 'school_name',
     'วันเกิด': 'birth_date',
     'วัน/เดือน/ปีเกิด': 'birth_date',
+    'วัน/เดือน/ปี เกิด': 'birth_date',
     'วันเดือนปีเกิด': 'birth_date',
     'birth_date': 'birth_date',
     'birthdate': 'birth_date',
@@ -163,6 +186,7 @@ HEADER_ALIASES = {
     'ปี +5': 'year_plus_5',
     'เบอร์โทรนักเรียน': 'student_phone',
     'เบอร์โทรศัพท์นักเรียน': 'student_phone',
+    'เบอร์ติดต่อนักเรียน': 'student_phone',
     'เบอร์นักเรียน': 'student_phone',
     'เบอร์โทร': 'student_phone',
     'เบอร์โทรศัพท์': 'student_phone',
@@ -175,6 +199,7 @@ HEADER_ALIASES = {
     'mobile': 'student_phone',
     'เบอร์โทรผู้ปกครอง': 'parent_phone',
     'เบอร์โทรศัพท์ผู้ปกครอง': 'parent_phone',
+    'เบอร์ติดต่อผู้ปกครอง': 'parent_phone',
     'เบอร์ผู้ปกครอง': 'parent_phone',
     'โทรศัพท์ผู้ปกครอง': 'parent_phone',
     'โทรผู้ปกครอง': 'parent_phone',
@@ -213,6 +238,43 @@ _COMPACT_HEADER_ALIASES = {
     re.sub(r'[\s_\-]+', '', k.lower()): v for k, v in HEADER_ALIASES.items()
 }
 
+RIGHTS_HEADER_ALIASES = {
+    'รหัสค่าย 1': 'camp1_code',
+    'รหัสค่าย1': 'camp1_code',
+    'รหัสค่าย': 'camp1_code',
+    'รหัสประจำตัว': 'camp1_code',
+    'รหัสประจำตัวค่าย 1': 'camp1_code',
+    'รหัสประจำตัวค่าย1': 'camp1_code',
+    'รหัสนักเรียน': 'camp1_code',
+    'เลขประจำตัว': 'camp1_code',
+    'เลขประจำตัวค่าย 1': 'camp1_code',
+    'เลขประจำตัวค่าย1': 'camp1_code',
+    'เลขประจำตัวค่าย': 'camp1_code',
+    'รหัสใช้สิทธิ์': 'camp1_code',
+    'รหัสสิทธิ์': 'camp1_code',
+    'รหัส': 'camp1_code',
+    'camp1_code': 'camp1_code',
+    'camp1code': 'camp1_code',
+    'camp_code': 'camp1_code',
+    'campcode': 'camp1_code',
+    'rights_code': 'camp1_code',
+    'rightscode': 'camp1_code',
+    'code': 'camp1_code',
+    'username': 'camp1_code',
+    'student_code': 'camp1_code',
+    'รหัสค่าย 2': 'camp2_code',
+    'รหัสค่าย2': 'camp2_code',
+    'รหัสประจำตัวค่าย 2': 'camp2_code',
+    'รหัสประจำตัวค่าย2': 'camp2_code',
+    'เลขประจำตัวค่าย 2': 'camp2_code',
+    'เลขประจำตัวค่าย2': 'camp2_code',
+    'camp2_code': 'camp2_code',
+    'camp2code': 'camp2_code',
+}
+_COMPACT_RIGHTS_HEADER_ALIASES = {
+    re.sub(r'[\s_\-]+', '', k.lower()): v for k, v in RIGHTS_HEADER_ALIASES.items()
+}
+
 HEADER_FILL = PatternFill('solid', fgColor='1F4E79')
 HEADER_FONT = Font(bold=True, color='FFFFFF')
 
@@ -243,12 +305,26 @@ def build_workbook(sheets):
     return wb
 
 
+def _escape_excel_formula(val):
+    if not isinstance(val, str) or not val:
+        return val
+    first = val[0]
+    if first in ('=', '+', '@', '\t', '\r'):
+        return "'" + val
+    if first == '-':
+        try:
+            float(val)
+        except ValueError:
+            return "'" + val
+    return val
+
+
 def _cell_value(v):
     if isinstance(v, dt.datetime):
         if timezone.is_aware(v):
             v = timezone.localtime(v)
         return v.replace(tzinfo=None)
-    return v
+    return _escape_excel_formula(v)
 
 
 def workbook_response(wb, filename):
@@ -267,37 +343,29 @@ def template_workbook(columns, sample):
 
 
 def students_template_workbook(lang='th'):
-    """สร้างไฟล์ Template Excel สำหรับนำเข้านักเรียน (ครบทุกข้อมูลที่ต้องการเก็บ ยกเว้นรหัสค่าย 2 พร้อมแผ่นคำอธิบาย)"""
+    """สร้างไฟล์ Template Excel สำหรับนำเข้านักเรียน 7 คอลัมน์หลัก (ใช้รหัสสอบ)"""
     headers = STUDENT_COLUMNS_TH if lang == 'th' else STUDENT_COLUMNS
     sample_rows = [
         [
-            '69DS01', 'ด.ช.สมชาย ใจดี', 'ต้น', 'โรงเรียนเทพศิรินทร์', '15/03/2555',
-            2569, 'ม.1', '081-234-5678', '089-876-5432', 'somchai@example.com',
-            '', 'กุ้ง', 'ไม่ใช่', '',
+            'EX69001', 'ด.ช.สมชาย ใจดี', 'ม.1', 'โรงเรียนเทพศิรินทร์', '15/03/2555',
+            '081-234-5678', '089-876-5432',
         ],
         [
-            '69DS02', 'น.ส.สมหญิง รักเรียน', 'หญิง', 'โรงเรียนสาธิต สจล.', '20/08/2553',
-            2569, 'ม.4', '082-345-6789', '086-543-2109', 'somying@example.com',
-            'หอบหืด', '', 'ใช่', 'ทานอาหารฮาลาล',
+            'EX69002', 'น.ส.สมหญิง รักเรียน', 'ม.4', 'โรงเรียนสาธิต สจล.', '20/08/2553',
+            '082-345-6789', '086-543-2109',
         ],
     ]
     guide_headers = ['ลำดับคอลัมน์', 'ชื่อหัวตาราง (ภาษาไทย)', 'ชื่อหัวตาราง (ภาษาอังกฤษ)', 'คำอธิบายและรูปแบบข้อมูล', 'ตัวอย่าง']
     guide_rows = [
-        ['A', 'รหัสค่าย 1', 'camp1_code', 'รหัสประจำตัวค่าย 1 (เลขปี 2 หลัก + DS หรือ KM + เลข 2 หลัก) ใช้เป็น Username และรหัสผ่านเริ่มต้น (บังคับ)', '69DS01'],
+        ['A', 'รหัสสอบ', 'exam_code', 'รหัสสอบของนักเรียน ใช้ยืนยันตัวตนเข้าสู่ระบบครั้งแรกคู่กับวันเกิดและเบอร์ผู้ปกครอง (บังคับ)', 'EX69001'],
         ['B', 'ชื่อ-นามสกุล', 'full_name', 'ชื่อและนามสกุลในช่องเดียวกัน หรือแยกเป็นคอลัมน์ "ชื่อ" และ "นามสกุล" ก็ได้ (บังคับ)', 'ด.ช.สมชาย ใจดี'],
-        ['C', 'ชื่อเล่น', 'nickname', 'ชื่อเล่นของนักเรียน (เว้นว่างได้)', 'ต้น'],
-        ['D', 'โรงเรียน', 'school_name', 'ชื่อโรงเรียนปัจจุบัน (เว้นว่างได้ — หากไม่มีคำว่า "โรงเรียน" นำหน้า ระบบจะเติมให้อัตโนมัติ)', 'โรงเรียนเทพศิรินทร์'],
-        ['E', 'วันเกิด', 'birth_date', 'วัน/เดือน/ปีเกิด (พ.ศ. หรือ ค.ศ.) เช่น 15/03/2555 (เว้นว่างได้)', '15/03/2555'],
-        ['F', 'ปีการศึกษา', 'academic_year', 'ปีการศึกษา พ.ศ. 4 หลัก (หากเว้นว่าง ระบบจะคำนวณจาก 2 หลักแรกของรหัสค่าย 1)', '2569'],
-        ['G', 'ระดับชั้นปัจจุบัน', 'current_level', 'รองรับ ป.1-ป.6, ม.1-ม.6, ปวช.1-ปวช.3 (ระบบคำนวณชั้นปี +1 ถึง +5 ให้อัตโนมัติ)', 'ม.1'],
-        ['H', 'เบอร์โทรนักเรียน', 'student_phone', 'เบอร์โทรศัพท์ติดต่อนักเรียน (เว้นว่างได้)', '081-234-5678'],
-        ['I', 'เบอร์โทรผู้ปกครอง', 'parent_phone', 'เบอร์โทรศัพท์ติดต่อผู้ปกครอง (เว้นว่างได้)', '089-876-5432'],
-        ['J', 'อีเมล', 'email', 'อีเมลติดต่อ (เว้นว่างได้)', 'somchai@example.com'],
-        ['K', 'โรคประจำตัว', 'chronic_disease', 'ระบุโรคประจำตัว หรือเว้นว่างหากไม่มี', 'หอบหืด'],
-        ['L', 'แพ้อาหาร', 'food_allergy', 'ระบุอาหารที่แพ้ หรือเว้นว่างหากไม่มี', 'กุ้ง'],
-        ['M', 'ศาสนาอิสลาม', 'is_muslim', 'ระบุ ใช่/ไม่ใช่ (หรือ 1/0, อิสลาม/ฮาลาล) เพื่อใช้จัดเตรียมอาหารฮาลาล', 'ใช่ / ไม่ใช่'],
-        ['N', 'หมายเหตุ', 'note', 'ข้อมูลเพิ่มเติมหรือหมายเหตุอื่น ๆ (เว้นว่างได้)', 'ทานอาหารฮาลาล'],
-        ['-', '-', '-', 'หมายเหตุ: คอลัมน์ในไฟล์ที่นำเข้าสามารถเรียงลำดับสลับกันได้ ระบบจะจับคู่ลงฐานข้อมูลตามชื่อหัวคอลัมน์ (ไม่รวมรหัสค่าย 2)', '-'],
+        ['C', 'ระดับชั้น', 'current_level', 'รองรับ ป.1-ป.6, ม.1-ม.6, ปวช.1-ปวช.3 (ระบบคำนวณชั้นปี +1 ถึง +5 ให้อัตโนมัติ)', 'ม.1'],
+        ['D', 'โรงเรียน', 'school_name', 'ชื่อโรงเรียนปัจจุบัน (หากไม่มีคำว่า "โรงเรียน" นำหน้า ระบบจะเติมให้อัตโนมัติ)', 'โรงเรียนเทพศิรินทร์'],
+        ['E', 'วันเดือนปีเกิด', 'birth_date', 'วัน/เดือน/ปีเกิด (พ.ศ. หรือ ค.ศ.) เช่น 15/03/2555 (ใช้ยืนยันตัวตนเข้าสู่ระบบครั้งแรก)', '15/03/2555'],
+        ['F', 'เบอร์โทรนักเรียน', 'student_phone', 'เบอร์โทรศัพท์ติดต่อนักเรียน', '081-234-5678'],
+        ['G', 'เบอร์โทรผู้ปกครอง', 'parent_phone', 'เบอร์โทรศัพท์ติดต่อผู้ปกครอง (ใช้ยืนยันตัวตนเข้าสู่ระบบครั้งแรก)', '089-876-5432'],
+        ['-', 'คอลัมน์เพิ่มเติมที่รองรับ', 'camp1_code, nickname, academic_year, email, chronic_disease, food_allergy, is_muslim, note, prefix, first_name, last_name', 'สามารถใส่เพิ่มได้ตามชื่อหัวคอลัมน์ (ภาษาไทย: รหัสค่าย 1, ชื่อเล่น, ปีการศึกษา, อีเมล, โรคประจำตัว, แพ้อาหาร, ศาสนาอิสลาม, หมายเหตุ, คำนำหน้า, ชื่อ, นามสกุล)', '-'],
+        ['-', '-', '-', 'หมายเหตุ: คอลัมน์ในไฟล์ที่นำเข้าไม่จำเป็นต้องเรียงตาม Template ระบบตรวจสอบตามชื่อหัวคอลัมน์ให้อัตโนมัติ (หลังนำเข้าแล้วค่อยกดปุ่ม "กำหนดรหัสค่าย 1")', '-'],
     ]
     return build_workbook([
         ('รายชื่อนักเรียน', headers, sample_rows),
@@ -305,26 +373,8 @@ def students_template_workbook(lang='th'):
     ])
 
 
-def camp2_template_workbook(lang='th'):
-    """สร้างไฟล์ Template Excel สำหรับนำเข้ารหัสค่าย 2"""
-    headers = CAMP2_COLUMNS_TH if lang == 'th' else CAMP2_COLUMNS
-    sample_rows = [
-        ['69DS01', '69KM01'],
-        ['69DS02', '69KM02'],
-    ]
-    guide_headers = ['ลำดับคอลัมน์', 'ชื่อหัวตาราง (ภาษาไทย)', 'ชื่อหัวตาราง (ภาษาอังกฤษ)', 'คำอธิบาย', 'ตัวอย่าง']
-    guide_rows = [
-        ['A', 'รหัสค่าย 1', 'camp1_code', 'รหัสค่าย 1 ของนักเรียนที่มีอยู่ในระบบแล้ว', '69DS01'],
-        ['B', 'รหัสค่าย 2', 'camp2_code', 'รหัสค่าย 2 ที่ต้องการผูกให้ (เมื่อมีรหัสค่าย 2 แล้วจะใช้สิทธิ์ค่าย 2 เท่านั้น)', '69KM01'],
-    ]
-    return build_workbook([
-        ('รหัสค่าย 2', headers, sample_rows),
-        ('คำอธิบาย', guide_headers, guide_rows),
-    ])
-
-
 def rights_template_workbook(lang='th'):
-    """สร้างไฟล์ Template Excel สำหรับนำเข้าผู้ใช้สิทธิ์ค่าย 1 ในปีการศึกษานั้น"""
+    """สร้างไฟล์ Template Excel สำหรับนำเข้าผู้ใช้สิทธิ์ในปีการศึกษานั้น"""
     headers = ['รหัสค่าย 1'] if lang == 'th' else ['camp1_code']
     sample_rows = [
         ['67DS01'],
@@ -332,31 +382,214 @@ def rights_template_workbook(lang='th'):
     ]
     guide_headers = ['ลำดับคอลัมน์', 'ชื่อหัวตาราง (ภาษาไทย)', 'ชื่อหัวตาราง (ภาษาอังกฤษ)', 'คำอธิบาย', 'ตัวอย่าง']
     guide_rows = [
-        ['A', 'รหัสค่าย 1', 'camp1_code', 'รหัสค่าย 1 ของนักเรียนที่ต้องการนำเข้าเป็นผู้ใช้สิทธิ์ค่ายที่ 1 ในปีการศึกษาปัจจุบัน', '67DS01'],
+        ['A', 'รหัสค่าย 1', 'camp1_code', 'รหัสค่าย 1 ของนักเรียนที่ต้องการนำเข้าเป็นผู้ใช้สิทธิ์ในปีการศึกษาปัจจุบัน (รองรับหัวคอลัมน์: รหัสค่าย 1, รหัสค่าย 2, รหัสใช้สิทธิ์, camp1_code, camp2_code, rights_code)', '67DS01'],
+        ['-', '-', '-', 'คอลัมน์ในไฟล์ไม่จำเป็นต้องเรียงตาม Template และสามารถมีคอลัมน์อื่นปนมาด้วยได้ (เช่น ลำดับ, ชื่อ-นามสกุล, โรงเรียน) ระบบจะจับคู่ตามชื่อหัวคอลัมน์ให้อัตโนมัติ', '-'],
     ]
     return build_workbook([
         ('ผู้ใช้สิทธิ์ค่าย 1', headers, sample_rows),
-        ('คำอธิบาย', guide_headers, guide_rows),
+        ('คำอธิบายการกรอกข้อมูล', guide_headers, guide_rows),
     ])
+
+
+def _resolve_rights_header(raw_header):
+    """จับคู่ชื่อหัวคอลัมน์สำหรับไฟล์นำเข้าผู้ใช้สิทธิ์"""
+    s = _clean(raw_header)
+    if not s or re.match(CAMP_CODE_REGEX, s.upper().replace(' ', '')):
+        return None
+    norm = ' '.join(s.lower().split()).strip('*:：• ')
+    if not norm:
+        return None
+    if norm in RIGHTS_HEADER_ALIASES:
+        return RIGHTS_HEADER_ALIASES[norm]
+    stripped = re.sub(r'\s*[\(\[].*?[\)\]]', '', norm).strip('*:：• ')
+    if stripped in RIGHTS_HEADER_ALIASES:
+        return RIGHTS_HEADER_ALIASES[stripped]
+    compact = re.sub(r'[\s_\-]+', '', stripped)
+    return _COMPACT_RIGHTS_HEADER_ALIASES.get(compact)
+
+
+def read_rights_codes_with_meta(uploaded_file, preferred_camp=1):
+    """อ่านรหัสค่าย 1/2 จากไฟล์ Excel หรือ CSV (รองรับทั้งมีหัวตารางแบบสลับคอลัมน์ได้ และไม่มีหัวตาราง)"""
+    rows = _load_sheet_rows(uploaded_file)
+    non_empty = [
+        (idx, row)
+        for idx, row in enumerate(rows, start=1)
+        if row is not None and any(v not in (None, '') for v in row)
+    ]
+    if not non_empty:
+        raise ValueError('ไม่พบรหัสค่าย 1 ในไฟล์')
+
+    header_pos = None
+    header_resolved = []
+    for pos, (_, row) in enumerate(non_empty[:10]):
+        resolved = [_resolve_rights_header(c) for c in row]
+        if any(r is not None for r in resolved):
+            header_pos = pos
+            header_resolved = resolved
+            break
+
+    result = []
+    if header_pos is not None:
+        header_row = non_empty[header_pos][1]
+        camp1_idx = next((i for i, r in enumerate(header_resolved) if r == 'camp1_code'), None)
+        camp2_idx = next((i for i, r in enumerate(header_resolved) if r == 'camp2_code'), None)
+        if preferred_camp == 2 and camp2_idx is not None:
+            primary_idx, fallback_idx = camp2_idx, camp1_idx
+        elif camp1_idx is not None:
+            primary_idx, fallback_idx = camp1_idx, camp2_idx
+        else:
+            primary_idx, fallback_idx = camp2_idx, None
+
+        matched_columns = []
+        ignored_columns = []
+        used_indices = set()
+        for idx_col, field in ((primary_idx, header_resolved[primary_idx]),
+                               (fallback_idx, header_resolved[fallback_idx] if fallback_idx is not None else None)):
+            if idx_col is not None and idx_col not in used_indices:
+                used_indices.add(idx_col)
+                orig_h = _clean(header_row[idx_col]) if idx_col < len(header_row) else ''
+                matched_columns.append({
+                    'col_letter': get_column_letter(idx_col + 1),
+                    'header': orig_h or f'คอลัมน์ {idx_col + 1}',
+                    'field': field,
+                    'label': STUDENT_FIELD_LABELS_TH.get(field, field),
+                })
+        for i, raw_h in enumerate(header_row):
+            if i in used_indices:
+                continue
+            orig_h = _clean(raw_h)
+            if orig_h:
+                ignored_columns.append(f'{orig_h} (ข้าม)')
+
+        for excel_rownum, row in non_empty[header_pos + 1:]:
+            val = row[primary_idx] if primary_idx < len(row) else None
+            cell_code = _clean(val).upper().replace(' ', '')
+            if not cell_code and fallback_idx is not None and fallback_idx < len(row):
+                cell_code = _clean(row[fallback_idx]).upper().replace(' ', '')
+            if cell_code:
+                result.append((excel_rownum, cell_code))
+        meta = {
+            'has_header': True,
+            'matched_columns': matched_columns,
+            'ignored_columns': ignored_columns,
+        }
+    else:
+        max_cols = max((len(r) for _, r in non_empty), default=1)
+        best_idx = 0
+        best_hits = -1
+        for col_i in range(max_cols):
+            hits = sum(
+                1 for _, r in non_empty[:50]
+                if col_i < len(r) and re.match(CAMP_CODE_REGEX, _clean(r[col_i]).upper().replace(' ', ''))
+            )
+            if hits > best_hits:
+                best_hits = hits
+                best_idx = col_i
+        target_idx = best_idx if best_hits > 0 else 0
+        for excel_rownum, row in non_empty:
+            if target_idx >= len(row):
+                continue
+            cell_code = _clean(row[target_idx]).upper().replace(' ', '')
+            if cell_code:
+                result.append((excel_rownum, cell_code))
+        meta = {
+            'has_header': False,
+            'matched_columns': [{
+                'col_letter': get_column_letter(target_idx + 1),
+                'header': f'คอลัมน์ {target_idx + 1}',
+                'field': 'camp1_code',
+                'label': 'รหัสค่าย 1',
+            }],
+            'ignored_columns': [],
+        }
+
+    if not result:
+        raise ValueError('ไม่พบรหัสค่าย 1 ในไฟล์')
+    return result, meta
 
 
 def read_rights_codes(uploaded_file):
     """อ่านรหัสค่าย 1 จากไฟล์ Excel หรือ CSV (รองรับทั้งมีหัวตารางและไม่มีหัวตาราง)"""
-    rows = _load_sheet_rows(uploaded_file)
-    result = []
-    for idx, row in enumerate(rows, start=1):
-        if row is None or all(v in (None, '') for v in row):
-            continue
-        cell0 = _clean(row[0])
-        if not cell0:
-            continue
-        # ข้ามแถวหัวตารางถ้าพบคำว่า รหัส / camp1_code
-        if idx == 1 and (cell0.lower() in HEADER_ALIASES or 'รหัส' in cell0 or 'camp' in cell0.lower()):
-            continue
-        result.append((idx, cell0.upper().replace(' ', '')))
-    if not result:
-        raise ValueError('ไม่พบรหัสค่าย 1 ในไฟล์')
-    return result
+    code_items, _ = read_rights_codes_with_meta(uploaded_file)
+    return code_items
+
+
+def parse_rights_pasted_text(raw_text, preferred_camp=1):
+    """แยกรหัสค่ายจากข้อความที่วาง (รองรับตารางที่มีหัวคอลัมน์และสลับคอลัมน์ หรือรายการรหัสล้วน)"""
+    lines = [ln for ln in (raw_text or '').splitlines() if ln.strip()]
+    if not lines:
+        return [], None
+    has_sep = any(('\t' in ln or ',' in ln or ';' in ln) for ln in lines[:10])
+    if has_sep:
+        parsed_rows = []
+        for ln in lines:
+            if '\t' in ln:
+                cells = [c.strip() for c in ln.split('\t')]
+            elif ',' in ln:
+                cells = [c.strip() for c in ln.split(',')]
+            else:
+                cells = [c.strip() for c in ln.split(';')]
+            parsed_rows.append(cells)
+
+        header_pos = None
+        header_resolved = []
+        for pos, row in enumerate(parsed_rows[:5]):
+            resolved = [_resolve_rights_header(c) for c in row]
+            if any(r is not None for r in resolved):
+                header_pos = pos
+                header_resolved = resolved
+                break
+
+        if header_pos is not None:
+            header_row = parsed_rows[header_pos]
+            camp1_idx = next((i for i, r in enumerate(header_resolved) if r == 'camp1_code'), None)
+            camp2_idx = next((i for i, r in enumerate(header_resolved) if r == 'camp2_code'), None)
+            if preferred_camp == 2 and camp2_idx is not None:
+                primary_idx, fallback_idx = camp2_idx, camp1_idx
+            elif camp1_idx is not None:
+                primary_idx, fallback_idx = camp1_idx, camp2_idx
+            else:
+                primary_idx, fallback_idx = camp2_idx, None
+
+            matched_columns = []
+            ignored_columns = []
+            used_indices = set()
+            for idx_col, field in ((primary_idx, header_resolved[primary_idx]),
+                                   (fallback_idx, header_resolved[fallback_idx] if fallback_idx is not None else None)):
+                if idx_col is not None and idx_col not in used_indices:
+                    used_indices.add(idx_col)
+                    orig_h = _clean(header_row[idx_col]) if idx_col < len(header_row) else ''
+                    matched_columns.append({
+                        'col_letter': get_column_letter(idx_col + 1),
+                        'header': orig_h or f'คอลัมน์ {idx_col + 1}',
+                        'field': field,
+                        'label': STUDENT_FIELD_LABELS_TH.get(field, field),
+                    })
+            for i, raw_h in enumerate(header_row):
+                if i in used_indices:
+                    continue
+                orig_h = _clean(raw_h)
+                if orig_h:
+                    ignored_columns.append(f'{orig_h} (ข้าม)')
+
+            code_items = []
+            for row_idx, row in enumerate(parsed_rows[header_pos + 1:], start=header_pos + 2):
+                val = row[primary_idx] if primary_idx < len(row) else ''
+                cell_code = _clean(val).upper().replace(' ', '')
+                if not cell_code and fallback_idx is not None and fallback_idx < len(row):
+                    cell_code = _clean(row[fallback_idx]).upper().replace(' ', '')
+                if cell_code:
+                    code_items.append((row_idx, cell_code))
+            if not code_items:
+                raise ValueError('ไม่พบรหัสค่าย 1 ในข้อมูลที่วาง')
+            return code_items, {
+                'has_header': True,
+                'matched_columns': matched_columns,
+                'ignored_columns': ignored_columns,
+            }
+
+    tokens = [t.strip() for t in re.split(r'[\r\n,;\t\s]+', raw_text or '') if t.strip()]
+    return [(idx, t) for idx, t in enumerate(tokens, start=1)], None
 
 
 # =============================================================================
@@ -403,13 +636,13 @@ def parse_bool_muslim(v):
 
 
 def _resolve_header(raw_header):
-    """จับคู่ชื่อหัวคอลัมน์จาก Excel/CSV (ภาษาไทย/อังกฤษ/มีวงเล็บ/เว้นวรรคต่างกัน) เป็นชื่อฟิลด์มาตรฐาน"""
-    norm = ' '.join(_clean(raw_header).lower().split())
+    """จับคู่ชื่อหัวคอลัมน์จาก Excel/CSV (ภาษาไทย/อังกฤษ/มีวงเล็บ/เครื่องหมาย/เว้นวรรคต่างกัน) เป็นชื่อฟิลด์มาตรฐาน"""
+    norm = ' '.join(_clean(raw_header).lower().split()).strip('*:：• ')
     if not norm:
         return None
     if norm in HEADER_ALIASES:
         return HEADER_ALIASES[norm]
-    stripped = re.sub(r'\s*[\(\[].*?[\)\]]', '', norm).strip()
+    stripped = re.sub(r'\s*[\(\[].*?[\)\]]', '', norm).strip('*:：• ')
     if stripped in HEADER_ALIASES:
         return HEADER_ALIASES[stripped]
     compact = re.sub(r'[\s_\-]+', '', stripped)
@@ -496,13 +729,19 @@ EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
 
 
 def _effective_required_columns(required_columns):
-    if required_columns == STUDENT_COLUMNS:
+    if required_columns in (STUDENT_COLUMNS, STUDENT_REQUIRED_COLUMNS):
         return STUDENT_REQUIRED_COLUMNS
     return required_columns
 
 
 def _missing_required_columns(canon_set, required_columns):
     missing = []
+    if required_columns in (STUDENT_COLUMNS, STUDENT_REQUIRED_COLUMNS):
+        if 'exam_code' not in canon_set and 'camp1_code' not in canon_set:
+            missing.append('รหัสสอบ')
+        if 'full_name' not in canon_set and not ('first_name' in canon_set and 'last_name' in canon_set):
+            missing.append('ชื่อ-นามสกุล')
+        return missing
     for c in _effective_required_columns(required_columns):
         if c == 'full_name':
             if 'full_name' not in canon_set and not ('first_name' in canon_set and 'last_name' in canon_set):
@@ -516,7 +755,7 @@ def read_rows_with_meta(uploaded_file, required_columns, allowed_columns=None):
     """อ่านไฟล์ Excel/CSV คืนค่า (rows_list, meta)
     - rows_list: [(row_number, dict), ...]
     - จับคู่คอลัมน์ตามชื่อหัวตาราง (ไม่ขึ้นกับลำดับคอลัมน์ในไฟล์)
-    - รองรับไฟล์จากระบบ COMPOSN/Food เดิมที่ไม่มีแถวหัวตาราง"""
+    - รองรับไฟล์ 7 คอลัมน์ (รหัสสอบ) และไฟล์จากระบบ COMPOSN/Food เดิมที่ไม่มีแถวหัวตาราง"""
     rows = _load_sheet_rows(uploaded_file)
     non_empty = [
         (idx, row)
@@ -649,27 +888,41 @@ def read_rows_with_meta(uploaded_file, required_columns, allowed_columns=None):
             'present_fields': present_set,
         }
 
-    if is_headerless_code and required_columns == CAMP2_COLUMNS and len(first_row_vals) >= 2:
-        result = []
-        for idx, row in non_empty:
-            result.append((idx, {'camp1_code': row[0], 'camp2_code': row[1] if len(row) > 1 else None}))
-        return result, {
-            'has_header': False,
-            'matched_columns': [],
-            'ignored_columns': [],
-            'present_fields': ['camp1_code', 'camp2_code'],
-        }
-
-    # ค้นหาแถวหัวตารางในช่วง 5 แถวแรกที่ไม่ว่าง (รองรับไฟล์ที่มีแถวหัวเรื่อง/ชื่อรายงานด้านบน)
+    # ค้นหาแถวหัวตารางในช่วง 10 แถวแรกที่ไม่ว่าง (รองรับไฟล์ที่มีแถวหัวเรื่อง/ชื่อรายงานด้านบน)
     header_pos = None
     header_resolved = []
-    for pos, (_, row) in enumerate(non_empty[:5]):
+    for pos, (_, row) in enumerate(non_empty[:10]):
         resolved = [_resolve_header(c) for c in row]
         canon_set = {k for k in resolved if k and (allowed_columns is None or k in allowed_columns)}
         if not _missing_required_columns(canon_set, required_columns):
             header_pos = pos
             header_resolved = resolved
             break
+
+    # รองรับไฟล์ 7 คอลัมน์แบบไม่มีหัวตาราง (รหัสสอบ, ชื่อ-นามสกุล, ระดับชั้น, โรงเรียน, วันเดือนปีเกิด, เบอร์นักเรียน, เบอร์ผู้ปกครอง)
+    if (
+        header_pos is None
+        and is_student_req
+        and len(first_row_vals) == 7
+        and _resolve_header(first_row_vals[0]) is None
+        and levels.normalize_level(first_row_vals[2]) is not None
+    ):
+        result = []
+        for idx, row in non_empty:
+            vals = list(row) + [None] * 7
+            data = {col: vals[i] for i, col in enumerate(STUDENT_COLUMNS)}
+            if any(v not in (None, '') for v in data.values()):
+                result.append((idx, data))
+        return result, {
+            'has_header': False,
+            'matched_columns': [
+                {'col_letter': get_column_letter(i + 1), 'header': f'คอลัมน์ {i + 1}', 'field': col,
+                 'label': STUDENT_FIELD_LABELS_TH.get(col, col)}
+                for i, col in enumerate(STUDENT_COLUMNS)
+            ],
+            'ignored_columns': [],
+            'present_fields': list(STUDENT_COLUMNS),
+        }
 
     if header_pos is None:
         first_resolved = {_resolve_header(c) for c in non_empty[0][1]}
@@ -698,9 +951,9 @@ def read_rows_with_meta(uploaded_file, required_columns, allowed_columns=None):
             })
         elif orig_h:
             if canon == 'camp2_code' and allowed_columns is not None and 'camp2_code' not in allowed_columns:
-                ignored_columns.append(f'{orig_h} (ข้าม: ใช้เมนู Import รหัสค่าย 2)')
+                ignored_columns.append(f'{orig_h} (ข้าม: กำหนดผ่านระบบประกาศผล/จัดการค่าย 2)')
             else:
-                ignored_columns.append(orig_h)
+                ignored_columns.append(f'{orig_h} (ข้าม: คอลัมน์ไม่ตรงกับฐานข้อมูลระบบ)')
 
     result = []
     for excel_rownum, row in non_empty[header_pos + 1:]:
@@ -740,13 +993,26 @@ def _extract_names(d):
     return first, last
 
 
-def _parse_student_row(rownum, d, seen, existing_camp2):
+def _make_placeholder_camp1_code(exam_code, taken_codes=None):
+    clean_ex = re.sub(r'\s+', '', str(exam_code or '').upper())
+    base = f'EX-{clean_ex}'[:32]
+    if not taken_codes or base not in taken_codes:
+        return base
+    i = 2
+    while True:
+        cand = f'EX-{clean_ex[:24]}-{i}'[:32]
+        if cand not in taken_codes:
+            return cand
+        i += 1
+
+
+def _parse_student_row(rownum, d, seen, existing_camp2, existing_by_exam=None, taken_c1_codes=None, default_year=None):
     """ตรวจสอบและแปลงข้อมูลนักเรียน 1 แถวให้อยู่ในรูปแบบมาตรฐานสำหรับ Preview และ Import"""
-    code = _clean(d.get('camp1_code')).upper()
+    exam_code = _clean(d.get('exam_code')).upper()
+    explicit_c1 = _clean(d.get('camp1_code')).upper()
     fname, lname = _extract_names(d)
     nickname = _clean_optional_text(d.get('nickname'))[:60]
     school = normalize_school_name(_clean(d.get('school_name')))
-    center = _clean(d.get('camp_center')).upper() or (code[2:4] if len(code) >= 4 else '')
     year_raw = _clean(d.get('academic_year'))
     level_raw = _clean(d.get('current_level'))
     student_phone = _clean_phone(d.get('student_phone'))[:30]
@@ -760,12 +1026,36 @@ def _parse_student_row(rownum, d, seen, existing_camp2):
     row_errors = []
     warnings = []
 
-    if not re.match(CAMP_CODE_REGEX, code):
-        row_errors.append(f'รหัส "{code}" ไม่ตรงรูปแบบ (เช่น 69DS01)')
-    if code in seen:
-        warnings.append(f'ซ้ำกับแถว {seen[code]} (จะใช้แถวล่าสุด)')
-    seen[code] = rownum
+    has_real_camp1 = False
+    code = ''
+    if explicit_c1:
+        if not re.match(CAMP_CODE_REGEX, explicit_c1):
+            row_errors.append(f'รหัส "{explicit_c1}" ไม่ตรงรูปแบบ')
+        code = explicit_c1
+        has_real_camp1 = True
+    elif exam_code:
+        if len(exam_code) > 30:
+            row_errors.append(f'รหัสสอบ "{exam_code}" ยาวเกิน 30 ตัวอักษร')
+        elif re.search(r'\s', exam_code):
+            row_errors.append(f'รหัสสอบ "{exam_code}" ต้องไม่มีช่องว่าง')
+        existing_u = (existing_by_exam or {}).get(exam_code)
+        if existing_u:
+            code = existing_u.camp1_code
+            has_real_camp1 = existing_u.has_camp1_code
+        else:
+            code = _make_placeholder_camp1_code(exam_code, taken_c1_codes)
+            if taken_c1_codes is not None:
+                taken_c1_codes.add(code)
+    else:
+        row_errors.append('ต้องระบุ รหัสสอบ (หรือ รหัสค่าย 1)')
 
+    seen_key = exam_code or code
+    if seen_key:
+        if seen_key in seen:
+            warnings.append(f'ซ้ำกับแถว {seen[seen_key]} (จะใช้แถวล่าสุด)')
+        seen[seen_key] = rownum
+
+    center = _clean(d.get('camp_center')).upper() or (explicit_c1[2:4] if len(explicit_c1) >= 4 else '')
     if center and center not in ('DS', 'KM'):
         row_errors.append(f'ศูนย์ต้องเป็น DS หรือ KM (พบ "{center}")')
 
@@ -777,8 +1067,10 @@ def _parse_student_row(rownum, d, seen, existing_camp2):
             year = int(year_raw)
             if year < 2400:
                 year += 543
-    elif re.match(r'^\d{2}', code):
-        year = 2500 + int(code[:2])
+    elif explicit_c1 and re.match(r'^\d{2}', explicit_c1):
+        year = 2500 + int(explicit_c1[:2])
+    elif default_year is not None:
+        year = int(default_year)
 
     level = levels.normalize_level(level_raw) if level_raw else ''
     if level_raw and level is None:
@@ -793,12 +1085,15 @@ def _parse_student_row(rownum, d, seen, existing_camp2):
     if email and not EMAIL_RE.match(email):
         row_errors.append(f'รูปแบบอีเมลไม่ถูกต้อง: "{email}"')
 
-    if code in existing_camp2 and existing_camp2[code] != code:
-        row_errors.append(f'ถูกใช้เป็นรหัสค่าย 2 ของ {existing_camp2[code]} แล้ว')
+    check_code = explicit_c1 or exam_code
+    if check_code and check_code in existing_camp2 and existing_camp2[check_code] != code:
+        row_errors.append(f'ถูกใช้เป็นรหัสค่าย 2 ของ {existing_camp2[check_code]} แล้ว')
 
     return {
         'rownum': rownum,
+        'exam_code': exam_code,
         'camp1_code': code,
+        'has_real_camp1': has_real_camp1,
         'first_name': fname,
         'last_name': lname,
         'nickname': nickname,
@@ -829,6 +1124,7 @@ def _parse_student_row(rownum, d, seen, existing_camp2):
 def _save_student_row(r, present_fields=None, recalc_levels=True):
     """บันทึก/อัปเดต User 1 แถวจากข้อมูลที่ผ่านการ parse แล้ว คืนค่า 'created' หรือ 'updated'"""
     code = r['camp1_code']
+    exam_code = (r.get('exam_code') or '').strip().upper() or None
     birth = dt.date.fromisoformat(r['birth_date']) if r.get('birth_date') else None
     year = int(r['academic_year']) if r.get('academic_year') else None
     all_fields = {
@@ -848,10 +1144,24 @@ def _save_student_row(r, present_fields=None, recalc_levels=True):
         'is_muslim': bool(r.get('is_muslim', False)),
         'note': r.get('note', ''),
     }
-    user = User.objects.filter(camp1_code=code).first()
+    user = None
+    if exam_code:
+        user = User.objects.filter(exam_code__iexact=exam_code).first()
+    if user is None and code:
+        user = User.objects.filter(camp1_code=code).first()
     if user:
         if user.role != User.ROLE_MEMBER:
-            raise ValueError(f'{code} เป็นบัญชี {user.get_role_display()} ไม่สามารถทับได้')
+            raise ValueError(f'{exam_code or code} เป็นบัญชี {user.get_role_display()} ไม่สามารถทับได้')
+        from food.models import ScoreApproval, user_approved_years
+        locked_yrs = user_approved_years(user)
+        if locked_yrs:
+            raise ValueError(f'{user.display_code} มีข้อมูลในปีการศึกษา {locked_yrs[0]} ที่อนุมัติประกาศผลแล้ว ไม่สามารถนำเข้าทับได้')
+        if year is not None and ScoreApproval.is_year_approved(year):
+            raise ValueError(f'ปีการศึกษา {year} อนุมัติประกาศผลแล้ว ไม่สามารถนำเข้าข้อมูลทับได้')
+        if exam_code and not user.exam_code:
+            user.exam_code = exam_code
+        if r.get('has_real_camp1') and code and user.camp1_code != code:
+            user.camp1_code = code
         if present_fields is None:
             for k, v in all_fields.items():
                 setattr(user, k, v)
@@ -871,8 +1181,10 @@ def _save_student_row(r, present_fields=None, recalc_levels=True):
             ):
                 if k in present_fields:
                     setattr(user, k, all_fields[k])
-            if 'camp_center' in present_fields or not user.camp_center:
+            if 'camp_center' in present_fields or (all_fields['camp_center'] and not user.camp_center):
                 user.camp_center = all_fields['camp_center']
+            if not user.academic_year and year is not None:
+                user.academic_year = year
 
         if recalc_levels and user.current_level and (
             present_fields is None or 'current_level' in present_fields or not user.year_plus_1
@@ -882,13 +1194,24 @@ def _save_student_row(r, present_fields=None, recalc_levels=True):
             for yp in ('year_plus_1', 'year_plus_2', 'year_plus_3', 'year_plus_4', 'year_plus_5'):
                 if (present_fields is None or yp in present_fields) and r.get(yp):
                     setattr(user, yp, r[yp])
-        if user.is_first_login and not user.check_password(code):
-            user.set_password(code)
+        if r.get('password'):
+            user.set_password(r['password'])
+        elif r.get('has_real_camp1') and user.is_first_login and user.has_usable_password() and not user.check_password(user.camp1_code):
+            user.set_password(user.camp1_code)
         user.save()
         return 'updated'
 
-    user = User(camp1_code=code, role=User.ROLE_MEMBER, is_first_login=True, **all_fields)
-    user.set_password(code)
+    if year is not None:
+        from food.models import ScoreApproval
+        if ScoreApproval.is_year_approved(year):
+            raise ValueError(f'ปีการศึกษา {year} อนุมัติประกาศผลแล้ว ไม่สามารถเพิ่มนักเรียนใหม่ในปีนี้ได้')
+    user = User(camp1_code=code, exam_code=exam_code, role=User.ROLE_MEMBER, is_first_login=True, **all_fields)
+    if r.get('password'):
+        user.set_password(r['password'])
+    elif r.get('has_real_camp1'):
+        user.set_password(code)
+    else:
+        user.set_unusable_password()
     if recalc_levels and user.current_level:
         levels.apply_levels(user)
     else:
@@ -904,20 +1227,32 @@ def _save_student_row(r, present_fields=None, recalc_levels=True):
 # =============================================================================
 def preview_students(uploaded_file):
     """ตรวจสอบข้อมูลนักเรียนในไฟล์ Excel ก่อนนำเข้าจริง คืนค่ารายการแถวพร้อมสถานะถูกต้อง/ข้อผิดพลาด"""
+    from .models import SystemSetting
     rows, meta = read_rows_with_meta(
         uploaded_file, STUDENT_REQUIRED_COLUMNS, allowed_columns=STUDENT_IMPORT_ALLOWED_COLUMNS
     )
+    default_year = int(SystemSetting.get().current_academic_year)
     preview_list = []
     valid_count = 0
     invalid_count = 0
     seen = {}
-    existing_codes = set(User.objects.values_list('camp1_code', flat=True))
+    all_users = list(User.objects.only('camp1_code', 'exam_code', 'role'))
+    existing_users = {u.camp1_code: u for u in all_users}
+    existing_by_exam = {u.exam_code.upper(): u for u in all_users if u.exam_code}
+    taken_c1 = {u.camp1_code.upper() for u in all_users if u.camp1_code}
     existing_camp2 = dict(User.objects.exclude(camp2_code__isnull=True).exclude(camp2_code='')
                           .values_list('camp2_code', 'camp1_code'))
 
     for rownum, d in rows:
-        parsed = _parse_student_row(rownum, d, seen, existing_camp2)
-        parsed['is_update'] = parsed['camp1_code'] in existing_codes
+        parsed = _parse_student_row(
+            rownum, d, seen, existing_camp2,
+            existing_by_exam=existing_by_exam, taken_c1_codes=taken_c1, default_year=default_year,
+        )
+        existing_u = (existing_by_exam.get(parsed['exam_code']) if parsed['exam_code'] else None) or existing_users.get(parsed['camp1_code'])
+        parsed['is_update'] = existing_u is not None
+        if existing_u is not None and existing_u.role != User.ROLE_MEMBER:
+            parsed['errors'].append(f'{parsed["exam_code"] or parsed["camp1_code"]} เป็นบัญชี {existing_u.get_role_display()} ไม่สามารถทับได้')
+            parsed['valid'] = False
         if parsed['valid']:
             valid_count += 1
         else:
@@ -957,18 +1292,26 @@ def import_students_from_preview(pdata, recalc_levels=True):
 
 
 def import_students(uploaded_file, recalc_levels=True):
-    """Import ข้อมูลนักเรียน: camp1_code ซ้ำ = ทับข้อมูลเดิม, ใหม่ = สร้าง User (รหัสผ่าน = camp1_code)"""
+    """Import ข้อมูลนักเรียน: รองรับ 7 คอลัมน์ (รหัสสอบ) และรูปแบบเดิม"""
+    from .models import SystemSetting
     rows, meta = read_rows_with_meta(
         uploaded_file, STUDENT_REQUIRED_COLUMNS, allowed_columns=STUDENT_IMPORT_ALLOWED_COLUMNS
     )
+    default_year = int(SystemSetting.get().current_academic_year)
     present_fields = set(meta.get('present_fields', [])) or None
+    all_users = list(User.objects.only('camp1_code', 'exam_code', 'role'))
+    existing_by_exam = {u.exam_code.upper(): u for u in all_users if u.exam_code}
+    taken_c1 = {u.camp1_code.upper() for u in all_users if u.camp1_code}
     existing_camp2 = dict(User.objects.exclude(camp2_code__isnull=True).exclude(camp2_code='')
                           .values_list('camp2_code', 'camp1_code'))
     created, updated, errors = 0, 0, []
     seen = {}
     with transaction.atomic():
         for rownum, d in rows:
-            parsed = _parse_student_row(rownum, d, seen, existing_camp2)
+            parsed = _parse_student_row(
+                rownum, d, seen, existing_camp2,
+                existing_by_exam=existing_by_exam, taken_c1_codes=taken_c1, default_year=default_year,
+            )
             for w in parsed['warnings']:
                 errors.append((rownum, w))
             if not parsed['valid']:
@@ -983,45 +1326,6 @@ def import_students(uploaded_file, recalc_levels=True):
             except ValueError as e:
                 errors.append((rownum, str(e)))
     return {'created': created, 'updated': updated, 'errors': errors, 'total': len(rows)}
-
-
-def import_camp2(uploaded_file):
-    """Import รหัสค่าย 2: ค้นหา User จาก camp1_code แล้วอัปเดต camp2_code (รองรับคอลัมน์สลับลำดับ)"""
-    from food.models import ScoreApproval, camp2_code_year
-    rows, _ = read_rows_with_meta(
-        uploaded_file, CAMP2_COLUMNS, allowed_columns={'camp1_code', 'camp2_code'}
-    )
-    updated, errors = 0, []
-    with transaction.atomic():
-        for rownum, d in rows:
-            c1 = _clean(d.get('camp1_code')).upper()
-            c2 = _clean(d.get('camp2_code')).upper()
-            try:
-                if not re.match(CAMP_CODE_REGEX, c1):
-                    raise ValueError(f'camp1_code "{c1}" ไม่ตรงรูปแบบ')
-                if not re.match(CAMP_CODE_REGEX, c2):
-                    raise ValueError(f'camp2_code "{c2}" ไม่ตรงรูปแบบ (เช่น 69KM01)')
-                new_yr = camp2_code_year(c2)
-                if new_yr and ScoreApproval.is_year_approved(new_yr):
-                    raise ValueError(f'ปีการศึกษา {new_yr} อนุมัติประกาศผลแล้ว ไม่สามารถแก้ไขรหัสค่าย 2 ({c2}) ได้ กรุณายกเลิกประกาศผลก่อน')
-                user = User.objects.filter(camp1_code=c1, role=User.ROLE_MEMBER).first()
-                if not user:
-                    raise ValueError(f'ไม่พบผู้ใช้ camp1_code {c1}')
-                old_yr = camp2_code_year(user.camp2_code)
-                if old_yr and ScoreApproval.is_year_approved(old_yr) and user.camp2_code != c2:
-                    raise ValueError(f'{c1} มีรหัสค่าย 2 ({user.camp2_code}) ของปีการศึกษา {old_yr} ที่อนุมัติประกาศผลแล้ว ไม่สามารถเปลี่ยนแปลงได้')
-                if c2 == c1:
-                    raise ValueError('camp2_code ต้องไม่ซ้ำกับ camp1_code')
-                dup = User.objects.filter(camp2_code=c2).exclude(pk=user.pk).first() or \
-                    User.objects.filter(camp1_code=c2).exclude(pk=user.pk).first()
-                if dup:
-                    raise ValueError(f'camp2_code {c2} ถูกใช้แล้วโดย {dup.camp1_code}')
-                user.camp2_code = c2
-                user.save(update_fields=['camp2_code', 'updated_at'])
-                updated += 1
-            except ValueError as e:
-                errors.append((rownum, str(e)))
-    return {'updated': updated, 'errors': errors, 'total': len(rows)}
 
 
 # =============================================================================

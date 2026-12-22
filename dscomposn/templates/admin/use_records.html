@@ -30,7 +30,7 @@
         {% endfor %}
       </div>
       <div>
-        <a href="?year={{ year }}&status={{ status }}&q={{ q }}&export=xlsx" class="btn btn-warning fw-bold">
+        <a href="?year={{ year }}&camp={{ camp }}&center={{ center }}&status={{ status }}&q={{ q|urlencode }}&export=xlsx" class="btn btn-warning fw-bold">
           <i class="bi bi-download me-1"></i>ดาวน์โหลด Excel
         </a>
       </div>
@@ -121,5 +121,15 @@
       </tbody>
     </table>
   </div>
+  {% if page.paginator.num_pages > 1 %}
+  <div class="card-footer d-flex justify-content-between align-items-center py-2">
+    <span class="text-muted small">ทั้งหมด {{ page.paginator.count }} รายการ</span>
+    <div>
+      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?year={{ year }}&camp={{ camp }}&center={{ center }}&status={{ status }}&q={{ q|urlencode }}&page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>{% endif %}
+      <span class="mx-2 small">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?year={{ year }}&camp={{ camp }}&center={{ center }}&status={{ status }}&q={{ q|urlencode }}&page={{ page.next_page_number }}">ถัดไป ›</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

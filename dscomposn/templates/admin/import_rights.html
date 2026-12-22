@@ -12,14 +12,27 @@
       {% if active_rr and active_rr.is_open %}<span class="text-success fw-bold">กำลังเปิดใช้สิทธิ์ค่ายที่ {{ active_camp }}</span>{% else %}อ้างอิงค่ายที่ {{ active_camp }}{% endif %}
     </small>
   </div>
-  <div class="d-flex gap-2 flex-wrap">
+  <div class="d-flex gap-2 flex-wrap align-items-center">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
     <a class="btn btn-success btn-sm" href="{% url 'composn:admin_template_rights' %}">
-      <i class="bi bi-file-earmark-arrow-down me-1"></i>ดาวน์โหลดไฟล์ตัวอย่าง (Excel)
+      <i class="bi bi-file-earmark-arrow-down me-1"></i>ดาวน์โหลดไฟล์ตัวอย่าง (Template ภาษาไทย)
+    </a>
+    <a class="btn btn-outline-secondary btn-sm" href="{% url 'composn:admin_template_rights' %}?lang=en">
+      <i class="bi bi-file-earmark-code me-1"></i>Template (หัวตารางอังกฤษ)
     </a>
     <a class="btn btn-outline-primary btn-sm" href="{% url 'composn:admin_rounds' %}">
       <i class="bi bi-toggle-on me-1"></i>ตั้งค่าการใช้สิทธิ์
     </a>
-    <a class="btn btn-outline-secondary btn-sm" href="{% url 'composn:admin_use_records' %}">
+    <a class="btn btn-outline-secondary btn-sm" href="{% url 'composn:admin_use_records' %}?year={{ year }}">
       <i class="bi bi-list-check me-1"></i>แสดงรายชื่อผู้ใช้สิทธิ์
     </a>
   </div>
@@ -48,10 +61,11 @@
           <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
             <input type="hidden" name="action" value="preview">
+            <input type="hidden" name="year" value="{{ year }}">
             <div class="mb-3">
               <label class="form-label fw-semibold">
                 วิธีที่ 1: อัปโหลดไฟล์ Excel (.xlsx) หรือ CSV (.csv)
-                {% info_tip "ใช้คอลัมน์แรกเป็น รหัสค่าย 1 (มีหรือไม่มีแถวหัวตารางก็ได้)" %}
+                {% info_tip "คอลัมน์ในไฟล์ไม่จำเป็นต้องเรียงตาม Template และมีคอลัมน์อื่นปนมาด้วยได้ ระบบจะตรวจจับจากหัวคอลัมน์ (รหัสค่าย 1 / camp1_code / รหัสค่าย 2 / รหัสใช้สิทธิ์) อัตโนมัติ" %}
               </label>
               <input type="file" name="file" class="form-control" accept=".xlsx,.csv">
             </div>
@@ -61,9 +75,9 @@
             <div class="mb-3">
               <label class="form-label fw-semibold">
                 วิธีที่ 2: วางรหัสค่าย 1
-                {% info_tip "คัดลอกจาก Excel หรือพิมพ์ทีละบรรทัด" %}
+                {% info_tip "คัดลอกจาก Excel (วางเฉพาะรหัสหรือวางทั้งตารางที่มีหัวคอลัมน์ก็ได้) หรือพิมพ์ทีละบรรทัด" %}
               </label>
-              <textarea name="raw_codes" rows="6" class="form-control code" placeholder="เช่น&#10;68DS10&#10;68DS05&#10;68DS07">{{ raw_codes }}</textarea>
+              <textarea name="raw_codes" rows="6" class="form-control code" placeholder="วางรหัสค่าย 1 ทีละบรรทัด">{{ raw_codes }}</textarea>
             </div>
 
             <button type="submit" class="btn btn-primary w-100">
@@ -71,6 +85,33 @@
             </button>
           </form>
         </fieldset>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header fw-bold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-table me-2 text-info"></i>หัวตารางที่รองรับ</span>
+      </div>
+      <div class="card-body small py-2">
+        <div class="mb-2">
+          <strong class="text-success d-block mb-1">ภาษาไทย:</strong>
+          <div class="d-flex flex-wrap gap-1">
+            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">รหัสค่าย 1</span>
+            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">รหัสค่าย 2</span>
+            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">รหัสใช้สิทธิ์</span>
+          </div>
+        </div>
+        <div>
+          <strong class="text-primary d-block mb-1">ภาษาอังกฤษ:</strong>
+          <div class="d-flex flex-wrap gap-1">
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle code">camp1_code</span>
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle code">camp2_code</span>
+            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle code">rights_code</span>
+          </div>
+        </div>
+        <div class="text-muted mt-2" style="font-size:0.78rem;">
+          <i class="bi bi-info-circle me-1"></i>เรียงลำดับคอลัมน์แบบใดก็ได้ ระบบจับคู่ตามชื่อหัวคอลัมน์ให้อัตโนมัติ
+        </div>
       </div>
     </div>
   </div>
@@ -88,6 +129,26 @@
           <span class="badge bg-danger">ใช้สิทธิ์ไม่ได้: {{ preview.invalid_count }} คน</span>
         </div>
       </div>
+      {% if preview.matched_columns or preview.ignored_columns %}
+      <div class="px-3 py-2 bg-light border-bottom small">
+        {% if preview.matched_columns %}
+        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+          <span class="fw-semibold text-primary me-1"><i class="bi bi-diagram-3 me-1"></i>จับคู่คอลัมน์:</span>
+          {% for mc in preview.matched_columns %}
+            <span class="badge bg-white text-dark border">{{ mc.col_letter }}: {{ mc.header }} &rarr; <strong class="text-primary">{{ mc.label }}</strong></span>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if preview.ignored_columns %}
+        <div class="d-flex flex-wrap align-items-center gap-1 text-muted">
+          <span class="me-1">คอลัมน์ที่ข้าม:</span>
+          {% for ic in preview.ignored_columns %}
+            <span class="badge bg-secondary bg-opacity-10 text-secondary border">{{ ic }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
       <div class="card-body p-0">
         <div class="table-responsive" style="max-height:480px; overflow-y:auto;">
           <table class="table table-sm table-hover mb-0" style="font-size:0.86rem;">
@@ -135,6 +196,7 @@
         <form method="post">
           {% csrf_token %}
           <input type="hidden" name="action" value="confirm_import">
+          <input type="hidden" name="year" value="{{ year }}">
           {% for r in preview.rows %}
             {% if r.valid %}
               <input type="hidden" name="valid_codes" value="{{ r.camp1_code }}">
@@ -163,7 +225,7 @@
           <span class="badge bg-danger fs-6">ไม่ผ่านการตรวจสอบ {{ result.errors|length }} รายการ</span>
           {% endif %}
         </div>
-        <a href="{% url 'composn:admin_use_records' %}" class="btn btn-primary btn-sm">
+        <a href="{% url 'composn:admin_use_records' %}?year={{ result.academic_year }}" class="btn btn-primary btn-sm">
           <i class="bi bi-list-check me-1"></i>ไปที่หน้าแสดงรายชื่อผู้ใช้สิทธิ์
         </a>
       </div>

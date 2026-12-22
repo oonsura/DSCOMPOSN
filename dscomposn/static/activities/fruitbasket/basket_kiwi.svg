@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Sliced Kiwis -->
+  <circle cx="40" cy="52" r="23" fill="#a16207" stroke="#713f12" stroke-width="2.8"/>
+  <circle cx="40" cy="52" r="18" fill="#84cc16"/>
+  <ellipse cx="40" cy="52" rx="7" ry="6" fill="#ecfccb"/>
+  <circle cx="100" cy="52" r="23" fill="#a16207" stroke="#713f12" stroke-width="2.8"/>
+  <circle cx="100" cy="52" r="18" fill="#84cc16"/>
+  <ellipse cx="100" cy="52" rx="7" ry="6" fill="#ecfccb"/>
+  <circle cx="70" cy="40" r="25" fill="#a16207" stroke="#713f12" stroke-width="3"/>
+  <circle cx="70" cy="40" r="20" fill="#84cc16"/>
+  <ellipse cx="70" cy="40" rx="8.5" ry="7" fill="#ecfccb"/>
+  <circle cx="59" cy="31" r="1.9" fill="#1f2937"/><circle cx="81" cy="31" r="1.9" fill="#1f2937"/>
+  <circle cx="70" cy="26" r="1.9" fill="#1f2937"/><circle cx="55" cy="42" r="1.9" fill="#1f2937"/>
+  <circle cx="85" cy="42" r="1.9" fill="#1f2937"/><circle cx="62" cy="51" r="1.9" fill="#1f2937"/>
+  <circle cx="78" cy="51" r="1.9" fill="#1f2937"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

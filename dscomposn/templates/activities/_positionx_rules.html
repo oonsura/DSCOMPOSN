@@ -1,0 +1,36 @@
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#pxRulesCollapse" aria-expanded="{% if rules_open %}true{% else %}false{% endif %}">
+    <span class="fw-bold text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาและคู่มือการใช้งาน — เกม Position X (ดัดแปลงจาก 6 nimmt!)</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"><i class="bi bi-chevron-down me-1"></i>เปิดอ่านกติกา / ซ่อน</span>
+  </div>
+  <div id="pxRulesCollapse" class="collapse {% if rules_open %}show{% endif %}">
+    <div class="card-body small lh-lg">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'staff' %}border-primary bg-primary bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-person-workspace me-1"></i>สำหรับครูผู้สอน</h6>
+            <ul class="mb-0 ps-3">
+              <li>เลือกเล่นแบบ<strong>เดี่ยวพร้อมกันทั้งห้อง</strong> หรือ<strong>แบ่งกลุ่ม</strong> (แต่ละกลุ่มเล่นบนโต๊ะของตนเองเพื่อหาผู้ชนะของแต่ละกลุ่ม)</li>
+              <li>กำหนดจำนวนการ์ด, ตำแหน่งที่ <code>X</code>, จำนวนแถว และการ์ดต่อคนได้ (ปรับค่าใดระบบจะคำนวณค่าที่สัมพันธ์กันให้อัตโนมัติ พร้อมจดจำค่าที่เล่นล่าสุด)</li>
+              <li>เปิดเกมแล้วสามารถกดสุ่มให้ผู้ที่ยังไม่ลงการ์ด, ตั้งโหมดเลือกแถวอัตโนมัติ และสลับเปิด/ซ่อน Scoreboard ได้</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'student' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-success mb-2"><i class="bi bi-mortarboard-fill me-1"></i>กติกาและวิธีเล่นสำหรับนักเรียน</h6>
+            <ul class="mb-2 ps-3">
+              <li>การ์ดทุกใบ<strong>พื้นเรียบเหมือนกัน</strong> มีเฉพาะหมายเลข <code>1</code> ถึงจำนวนการ์ดทั้งหมด — ในแต่ละตาทุกคนเลือกการ์ดในมือ <strong>1 ใบ</strong>พร้อมกัน</li>
+              <li>ระบบเปิดการ์ดเรียงจาก<strong>ค่าน้อยไปมาก</strong> แล้ววางต่อท้ายแถวที่มีใบสุดท้าย<strong>น้อยกว่าและใกล้ที่สุด</strong></li>
+              <li>หากการ์ดไปลงใน<strong>ตำแหน่งที่ X</strong> (แถวมีครบ <code>X - 1</code> ใบแล้ว) หรือมีค่าน้อยกว่าใบสุดท้ายของทุกแถว ต้อง<strong>เก็บการ์ดทั้งแถวนั้นเข้ากองโทษ</strong>และวางการ์ดของตนเป็นใบแรกแทน</li>
+            </ul>
+            <div class="p-2 rounded bg-white border small">
+              <strong><i class="bi bi-exclamation-diamond-fill text-danger me-1"></i>การนับคะแนน:</strong> คิด <strong>1 คะแนน ต่อการ์ด 1 ใบ</strong> ที่เก็บได้ — จบเกม<strong>ผู้มีคะแนนมากที่สุดแพ้</strong> และ<strong>ผู้มีคะแนนน้อยที่สุดชนะ!</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

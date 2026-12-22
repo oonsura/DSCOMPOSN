@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Strawberries -->
+  <path d="M40 31 C22 31, 17 47, 26 70 L54 70 C63 47, 58 31, 40 31 Z" fill="#f43f5e" stroke="#9f1239" stroke-width="2.8"/>
+  <path d="M28 32 L34 23 L40 30 L46 23 L52 32 L45 36 L40 33 L35 36 Z" fill="#4ade80" stroke="#15803d" stroke-width="2"/>
+  <path d="M100 31 C82 31, 77 47, 86 70 L114 70 C123 47, 118 31, 100 31 Z" fill="#f43f5e" stroke="#9f1239" stroke-width="2.8"/>
+  <path d="M88 32 L94 23 L100 30 L106 23 L112 32 L105 36 L100 33 L95 36 Z" fill="#4ade80" stroke="#15803d" stroke-width="2"/>
+  <path d="M70 19 C49 19, 42 38, 52 70 L88 70 C98 38, 91 19, 70 19 Z" fill="#fb7185" stroke="#9f1239" stroke-width="3"/>
+  <path d="M53 21 L62 11 L70 20 L78 11 L87 21 L78 27 L70 23 L62 27 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="62" cy="38" r="2" fill="#fef08a"/><circle cx="78" cy="38" r="2" fill="#fef08a"/><circle cx="70" cy="49" r="2" fill="#fef08a"/><circle cx="59" cy="58" r="2" fill="#fef08a"/><circle cx="81" cy="58" r="2" fill="#fef08a"/>
+  <circle cx="34" cy="49" r="1.8" fill="#fef08a"/><circle cx="44" cy="58" r="1.8" fill="#fef08a"/>
+  <circle cx="96" cy="58" r="1.8" fill="#fef08a"/><circle cx="106" cy="49" r="1.8" fill="#fef08a"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

@@ -9,7 +9,6 @@ from django.utils import timezone
 from openpyxl import Workbook
 
 from composn import levels, rights
-from composn.excel import import_camp2
 from composn.models import ArchiveRecord, AuditLog, RightsRound, SystemSetting, UseRecord, User
 from food.models import (
     Attendance, QualificationResult, Score, ScoreApproval, ScoreCategory,
@@ -134,7 +133,7 @@ class ApprovalFlowAndPasswordTests(FoodBaseTestCase):
         self.assertIn('btn-danger', _tag_with_id(html, 'btn-approve-scores'))
         self.assertNotIn('id="btn-unapprove-scores"', html)
 
-        # 2. Approve scores -> turns green & locked, QualificationResult created, camp2_code assigned
+        # 2. Approve scores -> turns green & locked, QualificationResult created (camp2_code is assigned later in step 1.3)
         resp = self.client.post(reverse('food:score_announcement'), {
             'action': 'approve_scores',
             'tab': 'qualification',
@@ -147,7 +146,7 @@ class ApprovalFlowAndPasswordTests(FoodBaseTestCase):
 
         self.m1.refresh_from_db()
         self.m2.refresh_from_db()
-        self.assertIsNotNone(self.m1.camp2_code)
+        self.assertIsNone(self.m1.camp2_code)
         self.assertTrue(QualificationResult.objects.filter(academic_year=2569, user=self.m1, passed=True).exists())
         self.assertTrue(QualificationResult.objects.filter(academic_year=2569, user=self.m2, passed=False).exists())
 
@@ -287,14 +286,6 @@ class ResultLockingTests(FoodBaseTestCase):
         self.round_2569.refresh_from_db()
         self.assertFalse(self.round_2569.is_open)
 
-        # import_camp2 locked for approved year
-        f = make_xlsx(['camp1_code', 'camp2_code'], [['69DS02', '69KM99']])
-        res = import_camp2(f)
-        self.assertEqual(res['updated'], 0)
-        self.assertGreater(len(res['errors']), 0)
-        self.m2.refresh_from_db()
-        self.assertIsNone(self.m2.camp2_code)
-
     def test_attendance_and_score_view_locks(self):
         # 1. staff_attendance GET skips auto-bulk_create & shows lock banner
         m3 = make_member('69DS03', level='ม.4', year=2569)
@@ -426,7 +417,8 @@ class ResultLockingTests(FoodBaseTestCase):
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode('utf-8')
         self.assertIn('อนุมัติประกาศผลแล้ว', html)
-        self.assertIn(self.m1.camp2_code, html)
+        self.assertNotIn('เลขประจำตัวค่าย 2', html)
+        self.assertIn(self.m1.camp1_code, html)
 
     def test_admin_settings_users_trash_and_delete_camp2_locks(self):
         # 1. system_settings blocks max_absences change when approved, allows site_title update
@@ -444,6 +436,8 @@ class ResultLockingTests(FoodBaseTestCase):
         self.assertEqual(self.setting.site_title, 'ชื่อระบบใหม่')
 
         # 2. user_edit blocks structural changes on approved member, allows student_phone/email edit
+        self.m1.camp2_code = '69KM01'
+        self.m1.save(update_fields=['camp2_code'])
         edit_url = reverse('composn:admin_user_edit', args=[self.m1.pk])
         self.client.post(edit_url, {
             'camp1_code': '69DS01',
@@ -475,7 +469,11 @@ class ResultLockingTests(FoodBaseTestCase):
         self.assertEqual(self.m1.student_phone, '0899999999')
         self.assertEqual(self.m1.email, 'updated@example.com')
 
-        # user_toggle and user_delete blocked
+        # user_toggle สามารถระงับและเปิดการใช้งานใหม่ได้ (ทำให้เข้าสู่ระบบไม่ได้โดยไม่ลบข้อมูล) ส่วน user_delete ยังคงห้ามลบ
+        self.client.post(reverse('composn:admin_user_toggle', args=[self.m1.pk]))
+        self.m1.refresh_from_db()
+        self.assertFalse(self.m1.is_active)
+
         self.client.post(reverse('composn:admin_user_toggle', args=[self.m1.pk]))
         self.m1.refresh_from_db()
         self.assertTrue(self.m1.is_active)
@@ -483,14 +481,15 @@ class ResultLockingTests(FoodBaseTestCase):
         self.client.post(reverse('composn:admin_user_delete', args=[self.m1.pk]))
         self.assertTrue(User.objects.filter(pk=self.m1.pk).exists())
 
-        # 3. delete_camp2_view blocked for approved cohort
-        self.client.post(reverse('composn:admin_delete_camp2'), {
-            'action': 'confirm_delete',
+        # 3. assign_camp1 cancel blocked for approved cohort
+        self.client.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'cancel_assign',
             'admin_password': '1234',
-            'confirmed_codes': '69KM01',
+            'year': '2569',
+            'center': 'DS',
         })
         self.m1.refresh_from_db()
-        self.assertEqual(self.m1.camp2_code, '69KM01')
+        self.assertEqual(self.m1.camp1_code, '69DS01')
 
         # 4. use_record_delete and archive_record_delete blocked
         self.client.post(reverse('composn:admin_use_record_delete', args=[self.use_rec.pk]))
@@ -551,7 +550,7 @@ class MobileTemplatesRenderingTests(FoodBaseTestCase):
             reverse('composn:admin_user_edit', args=[self.m1.pk]),
             reverse('composn:admin_users_settings'),
             reverse('composn:admin_import_students'),
-            reverse('composn:admin_import_camp2'),
+            reverse('composn:admin_assign_camp1'),
             reverse('composn:admin_audit_logs'),
             reverse('composn:admin_exports'),
             reverse('composn:admin_rights_settings'),
@@ -563,7 +562,7 @@ class MobileTemplatesRenderingTests(FoodBaseTestCase):
             reverse('composn:admin_rounds'),
             reverse('composn:admin_import_rights'),
             reverse('composn:admin_settings'),
-            reverse('composn:admin_delete_camp2'),
+            reverse('composn:admin_announcements'),
             reverse('composn:admin_user_detail', args=[self.m1.pk]),
             reverse('composn:display'),
             reverse('composn:change_password'),
@@ -1895,5 +1894,578 @@ class ConcurrencySecurityAndCleanupTests(FoodBaseTestCase):
             self.assertNotIn('fonts.googleapis.com', pub_html)
 
 
+class TrainingScheduleTests(FoodBaseTestCase):
+    def test_tab_order_schedule_crud_copy_lock_and_member_view(self):
+        from food.models import CertificateRecipient, TrainingScheduleSlot
+
+        td1 = TrainingDate.objects.create(
+            academic_year=2569, date=dt.date(2026, 10, 1),
+            event_type=TrainingDate.TYPE_TRAINING, title='วันแรก',
+        )
+        td2 = TrainingDate.objects.create(
+            academic_year=2569, date=dt.date(2026, 10, 2),
+            event_type=TrainingDate.TYPE_TRAINING, title='วันที่สอง',
+        )
+        td3 = TrainingDate.objects.create(
+            academic_year=2569, date=dt.date(2026, 10, 3),
+            event_type=TrainingDate.TYPE_TRAINING, title='วันที่สาม',
+        )
+        td_hol = TrainingDate.objects.create(
+            academic_year=2569, date=dt.date(2026, 10, 4),
+            event_type=TrainingDate.TYPE_HOLIDAY, title='วันหยุด',
+        )
+
+        lec1 = CertificateRecipient.objects.create(
+            academic_year=2569, recipient_type=CertificateRecipient.TYPE_LECTURER,
+            full_name='อ.สมชาย ทดสอบ', sort_order=1,
+        )
+        lec2 = CertificateRecipient.objects.create(
+            academic_year=2569, recipient_type=CertificateRecipient.TYPE_LECTURER,
+            full_name='อ.สมหญิง ทดสอบ', sort_order=2,
+        )
+
+        cat_url = reverse('food:score_categories')
+        cat_html = self.client.get(cat_url + '?year=2569').content.decode('utf-8')
+        # แท็บตั้งค่าวันอบรมอยู่เป็นหัวข้อแรกและ active เป็นค่าเริ่มต้น + CSS สีแท็บชัดเจน
+        self.assertLess(cat_html.index('id="tab-dates-btn"'), cat_html.index('id="tab-scores-btn"'))
+        self.assertIn('id="pane-dates"', cat_html)
+        self.assertIn('id="tab-dates-btn"', cat_html)
+        self.assertIn('linear-gradient(135deg, var(--primary), var(--primary-dark))', cat_html)
+        m_dates_pane = re.search(r'<div class="tab-pane fade([^"]*)" id="pane-dates"', cat_html)
+        self.assertIsNotNone(m_dates_pane)
+        self.assertIn('show active', m_dates_pane.group(1))
+
+        # 1. เวลาสิ้นสุด <= เวลาเริ่ม ต้องไม่สร้างช่วงเวลา
+        r_bad = self.client.post(cat_url, {
+            'action': 'save_schedule_slot',
+            'year': '2569',
+            'td_id': str(td1.pk),
+            'start_time': '12:00',
+            'end_time': '09:00',
+            'detail': 'ช่วงเวลาผิด',
+        })
+        self.assertEqual(r_bad.status_code, 302)
+        self.assertEqual(TrainingScheduleSlot.objects.filter(training_date=td1).count(), 0)
+
+        # 2. สร้างช่วงเวลาพร้อมเลือกวิทยากรจาก DB มากกว่า 1 คน + วิทยากรระบุเอง
+        r_create = self.client.post(cat_url, {
+            'action': 'save_schedule_slot',
+            'year': '2569',
+            'td_id': str(td1.pk),
+            'start_time': '08:30',
+            'end_time': '11:30',
+            'detail': 'พื้นฐาน C++ และอัลกอริทึม',
+            'room_or_note': 'ห้อง 135',
+            'lecturer_ids': [str(lec1.pk), str(lec2.pk)],
+            'custom_lecturers': 'พี่เลี้ยงค่าย 1',
+        })
+        self.assertEqual(r_create.status_code, 302)
+        slot1 = TrainingScheduleSlot.objects.get(training_date=td1)
+        self.assertEqual(slot1.time_range_display, '08:30 - 11:30 น.')
+        self.assertEqual(slot1.lecturer_names_list, ['อ.สมชาย ทดสอบ', 'อ.สมหญิง ทดสอบ', 'พี่เลี้ยงค่าย 1'])
+
+        # แก้ไขช่วงเวลาเดิม
+        r_edit = self.client.post(cat_url, {
+            'action': 'save_schedule_slot',
+            'year': '2569',
+            'td_id': str(td1.pk),
+            'slot_id': str(slot1.pk),
+            'start_time': '09:00',
+            'end_time': '12:00',
+            'detail': 'Basic C++ (ปรับปรุง)',
+            'room_or_note': 'ห้อง 136',
+            'lecturer_ids': [str(lec1.pk), str(lec2.pk)],
+            'custom_lecturers': '',
+        })
+        self.assertEqual(r_edit.status_code, 302)
+        slot1.refresh_from_db()
+        self.assertEqual(slot1.detail, 'Basic C++ (ปรับปรุง)')
+        self.assertEqual(slot1.time_range_display, '09:00 - 12:00 น.')
+
+        # เพิ่มอีก 1 ช่วงในวันแรก
+        self.client.post(cat_url, {
+            'action': 'save_schedule_slot',
+            'year': '2569',
+            'td_id': str(td1.pk),
+            'start_time': '13:00',
+            'end_time': '16:00',
+            'detail': 'ฝึกปฏิบัติโจทย์',
+            'lecturer_ids': [str(lec2.pk)],
+        })
+        self.assertEqual(td1.schedule_slots.count(), 2)
+
+        # 3. คัดลอกช่วงเวลาจาก td1 ไปยัง td2, td3 และส่ง td_hol ด้วย (ต้องข้ามวันหยุด)
+        r_copy = self.client.post(cat_url, {
+            'action': 'copy_schedule_slots',
+            'year': '2569',
+            'source_td_id': str(td1.pk),
+            'target_td_ids': [str(td2.pk), str(td3.pk), str(td_hol.pk)],
+            'copy_mode': 'replace',
+            'include_detail': '1',
+            'include_lecturers': '1',
+        })
+        self.assertEqual(r_copy.status_code, 302)
+        self.assertEqual(td2.schedule_slots.count(), 2)
+        self.assertEqual(td3.schedule_slots.count(), 2)
+        self.assertEqual(td_hol.schedule_slots.count(), 0)
+        copied_first = td2.schedule_slots.order_by('start_time').first()
+        self.assertEqual(copied_first.detail, 'Basic C++ (ปรับปรุง)')
+        self.assertEqual(list(copied_first.lecturers.values_list('pk', flat=True)), [lec1.pk, lec2.pk])
+
+        # ทดสอบ append และไม่คัดลอกวิทยากร (include_lecturers=0)
+        self.client.post(cat_url, {
+            'action': 'copy_schedule_slots',
+            'year': '2569',
+            'source_td_id': str(td1.pk),
+            'target_td_ids': [str(td2.pk)],
+            'copy_mode': 'append',
+            'include_detail': '1',
+            'include_lecturers': '0',
+        })
+        self.assertEqual(td2.schedule_slots.count(), 4)
+        self.assertEqual(td2.schedule_slots.filter(lecturers__isnull=True).count(), 2)
+
+        # ลบช่วงเวลา
+        del_slot = td2.schedule_slots.last()
+        self.client.post(cat_url, {
+            'action': 'delete_schedule_slot',
+            'year': '2569',
+            'slot_id': str(del_slot.pk),
+        })
+        self.assertEqual(td2.schedule_slots.count(), 3)
+
+        # 4. ล็อกหลังอนุมัติประกาศผล ต้องห้ามเพิ่ม/ลบ/คัดลอกช่วงเวลา
+        approve_year_scores(2569, self.admin)
+        self.client.post(cat_url, {
+            'action': 'save_schedule_slot',
+            'year': '2569',
+            'td_id': str(td1.pk),
+            'start_time': '16:00',
+            'end_time': '17:00',
+            'detail': 'ห้ามเพิ่มหลังอนุมัติ',
+        })
+        self.assertEqual(td1.schedule_slots.count(), 2)
+        self.client.post(cat_url, {
+            'action': 'delete_schedule_slot',
+            'year': '2569',
+            'slot_id': str(slot1.pk),
+        })
+        self.assertEqual(td1.schedule_slots.count(), 2)
+        self.client.post(cat_url, {
+            'action': 'copy_schedule_slots',
+            'year': '2569',
+            'source_td_id': str(td1.pk),
+            'target_td_ids': [str(td3.pk)],
+            'copy_mode': 'append',
+        })
+        self.assertEqual(td3.schedule_slots.count(), 2)
+        unapprove_year_scores(2569)
+
+        # 5. นักเรียนเห็นเมนู "ตารางการอบรม" และเปิดหน้าดูวัน เวลา รายละเอียด วิทยากร ได้ครบ
+        mc = Client()
+        mc.force_login(self.m1)
+        prof_html = mc.get(reverse('composn:profile')).content.decode('utf-8')
+        self.assertIn(reverse('food:member_training_schedule'), prof_html)
+        self.assertIn('ตารางการอบรม', prof_html)
+
+        sch_resp = mc.get(reverse('food:member_training_schedule') + '?year=2569')
+        self.assertEqual(sch_resp.status_code, 200)
+        sch_html = sch_resp.content.decode('utf-8')
+        self.assertIn('09:00 - 12:00 น.', sch_html)
+        self.assertIn('Basic C++ (ปรับปรุง)', sch_html)
+        self.assertIn('อ.สมชาย ทดสอบ', sch_html)
+        self.assertIn('อ.สมหญิง ทดสอบ', sch_html)
+
+        # ผู้ใช้ที่ยังไม่ล็อกอินต้องถูก redirect ไปหน้า login
+        mc.logout()
+        anon_resp = mc.get(reverse('food:member_training_schedule'))
+        self.assertEqual(anon_resp.status_code, 302)
 
 
+class Camp2WorkflowTests(FoodBaseTestCase):
+    """ทดสอบระบบประกาศผลใหม่ (ตัดเลขค่าย 2), จัดการค่าย 2 (1.1->1.2->1.3 / ยกเลิก 1.3->1.2->1.1) และยืนยันสิทธิ์นักเรียน"""
+
+    def setUp(self):
+        super().setUp()
+        self.setting = SystemSetting.get()
+        self.setting.current_academic_year = 2569
+        self.setting.passing_score = Decimal('50.00')
+        self.setting.max_qualified_count = 3
+        self.setting.save()
+
+        self.cat = ScoreCategory.objects.create(
+            name='คะแนนสอบรวม', academic_year=2569, weight=Decimal('100'), default_max_score=Decimal('100'),
+        )
+        # m1 (69DS01, จาก FoodBaseTestCase), เพิ่ม m3 (69DS03), m_rights (68DS05 ใช้สิทธิ์ค่าย 1), m_extra (69DS04 ไม่ผ่านรอบแรก)
+        self.m3 = make_member('69DS03', level='ม.4', year=2569, first_name='คนที่สาม', last_name='ทดสอบ')
+        self.m_extra = make_member('69DS04', level='ม.4', year=2569, first_name='คนที่สี่', last_name='เพิ่มเติม')
+        self.m_low = make_member('69DS05', level='ม.4', year=2569, first_name='คนที่ห้า', last_name='คะแนนรอง')
+        self.round1 = RightsRound.objects.create(
+            academic_year=2569, camp_level=1, title='รอบทดสอบค่าย 1', is_open=True, opened_by=self.admin,
+        )
+        self.m_rights = make_member('68DS05', level='ม.4', year=2568, first_name='เด็กใช้สิทธิ์', last_name='หกแปด')
+        UseRecord.objects.create(
+            user=self.m_rights, rights_round=self.round1, academic_year=2569, camp_level=1,
+            rights_code='68DS05', grade_level='ม.5', confirmed_at=timezone.now(), is_used=True,
+        )
+        # Scores: m3=90, m_rights=85, m1=80 (3 อันดับแรกผ่าน) | m_extra=45, m_low=30 (ไม่ผ่าน)
+        save_score(self.m1, self.cat, 1, Decimal('80'), Decimal('100'), recorded_by=self.admin)
+        save_score(self.m3, self.cat, 1, Decimal('90'), Decimal('100'), recorded_by=self.admin)
+        save_score(self.m_rights, self.cat, 1, Decimal('85'), Decimal('100'), recorded_by=self.admin)
+        save_score(self.m_extra, self.cat, 1, Decimal('45'), Decimal('100'), recorded_by=self.admin)
+        save_score(self.m_low, self.cat, 1, Decimal('30'), Decimal('100'), recorded_by=self.admin)
+
+    def test_full_camp2_workflow_announcement_student_confirm_extra_and_reverse_cancel(self):
+        import io
+        import openpyxl
+        from food.models import Camp2Candidate, Camp2Workflow
+
+        # 1. หน้าการประกาศผล (HTML / XLSX / PDF / DOCX) ต้องไม่มีคอลัมน์ เลขประจำตัวค่าย 2
+        ann_html = self.client.get(reverse('food:score_announcement') + '?year=2569').content.decode('utf-8')
+        self.assertNotIn('เลขประจำตัวค่าย 2', ann_html)
+        self.assertIn('เลขประจำตัวค่าย 1', ann_html)
+
+        xlsx_resp = self.client.get(reverse('food:score_announcement') + '?year=2569&export=xlsx')
+        self.assertEqual(xlsx_resp.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(xlsx_resp.content))
+        self.assertEqual(
+            list(wb.active.iter_rows(values_only=True))[0],
+            ('ลำดับ', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ'),
+        )
+        pdf_resp = self.client.get(reverse('food:score_announcement') + '?year=2569&export=pdf')
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp['Content-Type'], 'application/pdf')
+        docx_resp = self.client.get(reverse('food:score_announcement') + '?year=2569&export=docx')
+        self.assertEqual(docx_resp.status_code, 200)
+
+        # 2. อนุมัติประกาศผล -> ยังไม่กำหนด camp2_code แต่ QualificationResult บันทึกแล้ว
+        approve_year_scores(2569, self.admin)
+        for u in (self.m1, self.m3, self.m_rights):
+            u.refresh_from_db()
+            self.assertIsNone(u.camp2_code)
+
+        # 3. นักเรียนที่ผ่านรอบแรกเข้าดูหน้าปีการศึกษา -> เห็นแบนเนอร์ "นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2" + "รอผู้ดูแลเปิดระบบการยืนยันสิทธิ์ เร็ว ๆ นี้"
+        #    และเมนู "ยืนยันสิทธิ์" ยังไม่แสดงจนกว่า Admin จะกด 1.1
+        c_m1 = Client()
+        c_m1.force_login(self.m1)
+        ts_html = c_m1.get(reverse('composn:training_scores_year', args=[2569])).content.decode('utf-8')
+        self.assertIn('นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2', ts_html)
+        self.assertIn('รอผู้ดูแลเปิดระบบการยืนยันสิทธิ์ เร็ว ๆ นี้', ts_html)
+        self.assertNotIn(reverse('food:member_camp2_confirm'), ts_html)
+
+        # 4. ยังไม่ทำ 1.1 ห้ามกด 1.2 หรือ 1.3
+        camp2_url = reverse('food:camp2_manage')
+        self.client.post(camp2_url, {'action': 'add_extra', 'year': '2569', 'extra_user_ids': [str(self.m_extra.pk)]})
+        self.assertEqual(Camp2Candidate.objects.filter(academic_year=2569).count(), 0)
+        self.client.post(camp2_url, {'action': 'assign_codes', 'year': '2569'})
+        self.assertFalse(Camp2Workflow.objects.filter(academic_year=2569, codes_assigned=True).exists())
+
+        # 5. Admin กด 1.1 เปิดยืนยันสิทธิ์ -> สร้าง Candidate รอบแรก 3 คน (m1, m3, m_rights)
+        self.client.post(camp2_url, {'action': 'open_confirmation', 'year': '2569'})
+        wf = Camp2Workflow.objects.get(academic_year=2569)
+        self.assertTrue(wf.confirmation_opened)
+        self.assertEqual(Camp2Candidate.objects.filter(academic_year=2569, source='initial').count(), 3)
+
+        # นักเรียนผ่านรอบแรกเห็นเมนู "ยืนยันสิทธิ์" ใต้ "ข้อมูลส่วนตัว" + ข้อความอธิบายครบ
+        conf_url = reverse('food:member_camp2_confirm')
+        prof_html = c_m1.get(reverse('composn:profile')).content.decode('utf-8')
+        self.assertIn(conf_url, prof_html)
+        self.assertGreater(prof_html.index(conf_url), prof_html.index(reverse('composn:profile')))
+        conf_html = c_m1.get(conf_url).content.decode('utf-8')
+        self.assertIn('ยืนยันเข้าอบรม', conf_html)
+        self.assertIn('ขอสละสิทธิ์เข้าอบรม', conf_html)
+        self.assertIn('ทาง สจล.ประกาศให้ทราบ', conf_html)
+        self.assertIn('ได้รับสิทธิ์สอบท้ายค่าย 2 ในปีการศึกษาถัดไป', conf_html)
+        self.assertIn('ธรรมนูญ สอวน.คอมพิวเตอร์', conf_html)
+
+        # m1 กด "ยืนยันเข้าอบรม" -> ล็อกทันที นักเรียนเปลี่ยนใจเองไม่ได้
+        c_m1.post(conf_url, {'year': '2569', 'decision': 'confirmed'})
+        cand_m1 = Camp2Candidate.objects.get(academic_year=2569, user=self.m1)
+        self.assertEqual(cand_m1.status, 'confirmed')
+        c_m1.post(conf_url, {'year': '2569', 'decision': 'waived'})
+        cand_m1.refresh_from_db()
+        self.assertEqual(cand_m1.status, 'confirmed')
+
+        # m3 กด "ขอสละสิทธิ์เข้าอบรม", m_rights Admin แก้สถานะเป็น "ยืนยันเข้าอบรม" ได้
+        c_m3 = Client()
+        c_m3.force_login(self.m3)
+        c_m3.post(conf_url, {'year': '2569', 'decision': 'waived'})
+        cand_m3 = Camp2Candidate.objects.get(academic_year=2569, user=self.m3)
+        self.assertEqual(cand_m3.status, 'waived')
+
+        # Admin ทดลองปรับสถานะ m3 กลับเป็นยืนยัน แล้วปรับกลับเป็นสละสิทธิ์ได้
+        cand_rights = Camp2Candidate.objects.get(academic_year=2569, user=self.m_rights)
+        self.client.post(camp2_url, {
+            'action': 'update_status', 'year': '2569', 'candidate_id': str(cand_rights.pk), 'new_status': 'confirmed',
+        })
+        cand_rights.refresh_from_db()
+        self.assertEqual(cand_rights.status, 'confirmed')
+
+        # ทดสอบ AJAX update_status (ไม่เด้งรีโหลดหน้า) คืนค่าเป็น pending และปรับกลับเป็น confirmed
+        ajax_res_pending = self.client.post(
+            camp2_url,
+            {'action': 'update_status', 'year': '2569', 'candidate_id': str(cand_rights.pk), 'new_status': 'pending'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(ajax_res_pending.status_code, 200)
+        ajax_data_p = ajax_res_pending.json()
+        self.assertTrue(ajax_data_p['ok'])
+        self.assertEqual(ajax_data_p['status'], 'pending')
+        self.assertGreaterEqual(ajax_data_p['counts']['pending'], 1)
+
+        ajax_res_conf = self.client.post(
+            camp2_url,
+            {'action': 'update_status', 'year': '2569', 'candidate_id': str(cand_rights.pk), 'new_status': 'confirmed'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(ajax_res_conf.status_code, 200)
+        ajax_data_c = ajax_res_conf.json()
+        self.assertTrue(ajax_data_c['ok'])
+        self.assertEqual(ajax_data_c['status'], 'confirmed')
+
+        # 6. ขั้นตอน 1.2 พิจารณาเข้าค่าย 2 เพิ่มเติม: ตรวจว่า modal เรียง m_extra (45) ก่อน m_low (30)
+        manage_html = self.client.get(camp2_url + '?year=2569').content.decode('utf-8')
+        self.assertIn('data-role="reset"', manage_html)
+        self.assertIn('camp2-btn-selected', manage_html)
+        self.assertLess(manage_html.index('69DS04'), manage_html.index('69DS05'))
+        # เลือก m_extra และ m_low เพิ่มเติม
+        self.client.post(camp2_url, {
+            'action': 'add_extra', 'year': '2569',
+            'extra_user_ids': [str(self.m_extra.pk), str(self.m_low.pk)],
+        })
+        wf.refresh_from_db()
+        self.assertTrue(wf.extra_opened)
+
+        # นักเรียนเพิ่มเติมเห็นข้อความ "เงื่อนไขเพิ่มเติม" และปุ่ม ยอมรับตามเงื่อนไข / ขอสละสิทธิ์
+        c_ext = Client()
+        c_ext.force_login(self.m_extra)
+        ext_html = c_ext.get(conf_url).content.decode('utf-8')
+        self.assertIn('เงื่อนไขเพิ่มเติม นักเรียนได้รับการพิจารณาเข้าค่าย 2 กรณีพิเศษ จะไม่มีการประกาศรายชื่อนักเรียนเป็นทางการทุกกรณี', ext_html)
+        self.assertIn('ยอมรับตามเงื่อนไข', ext_html)
+        self.assertIn('ขอสละสิทธิ์', ext_html)
+        self.assertIn('โดยจะไม่เรียกร้องใดๆ เกี่ยวกับการประกาศ ภายหลังทุกกรณี', ext_html)
+        self.assertIn('ขอกลับไปใช้สิทธิ์สอบท้ายค่าย 1 ในปีถัดไป', ext_html)
+
+        # m_extra ยอมรับเงื่อนไข, m_low ขอสละสิทธิ์ — ก่อนกด m_low ยังมี pending -> ห้ามกด 1.3
+        c_ext.post(conf_url, {'year': '2569', 'decision': 'confirmed'})
+        self.client.post(camp2_url, {'action': 'assign_codes', 'year': '2569'})
+        wf.refresh_from_db()
+        self.assertFalse(wf.codes_assigned)
+
+        # m_low กดขอสละสิทธิ์ -> ทุกคนยืนยันครบแล้ว
+        c_low = Client()
+        c_low.force_login(self.m_low)
+        c_low.post(conf_url, {'year': '2569', 'decision': 'waived'})
+
+        # 7. กด 1.3 กำหนดเลขประจำตัวค่าย 2:
+        # ลำดับที่คาดหวัง:
+        #   - ยืนยันสิทธิ์ (ปัจจุบันก่อน ตามด้วยใช้สิทธิ์): 69DS01 (69KM01), 69DS04 (69KM02), 68DS05 (69KM03)
+        #   - สละสิทธิ์รอบแรก: 69DS03 (69KM04) + หมายเหตุรอสอบค่าย 2 ปีถัดไป
+        #   - สละสิทธิ์เพิ่มเติม: 69DS05 ไม่ได้เลขค่าย 2 (ใช้สิทธิ์ค่าย 1 ตามเดิม)
+        self.client.post(camp2_url, {'action': 'assign_codes', 'year': '2569'})
+        wf.refresh_from_db()
+        self.assertTrue(wf.codes_assigned)
+
+        for u, expected_km in [
+            (self.m1, '69KM01'),
+            (self.m_extra, '69KM02'),
+            (self.m_rights, '69KM03'),
+            (self.m3, '69KM04'),
+            (self.m_low, None),
+        ]:
+            u.refresh_from_db()
+            self.assertEqual(u.camp2_code, expected_km)
+
+        cand_m3.refresh_from_db()
+        self.assertIn('สละสิทธิ์เข้าอบรม รอใช้สิทธิ์สอบท้ายค่าย 2 ในปีการศึกษาถัดไป', cand_m3.note)
+        cand_low = Camp2Candidate.objects.get(academic_year=2569, user=self.m_low)
+        self.assertEqual(cand_low.assigned_camp2_code, '')
+
+        # หลังกำหนดรหัสค่าย 2 แล้ว เมนูยืนยันสิทธิ์ของนักเรียนต้องถูกซ่อน
+        prof_after = c_m1.get(reverse('composn:profile')).content.decode('utf-8')
+        self.assertNotIn(conf_url, prof_after)
+
+        # นักเรียนที่ได้รหัสค่าย 2 แล้ว ต้องเข้าเมนูแบบสอบถามและไฟล์ /media/announcements/ ไม่ได้ (403)
+        self.assertEqual(c_m1.get(reverse('food:member_surveys')).status_code, 403)
+        self.assertEqual(c_m1.get('/media/announcements/sample.png').status_code, 403)
+
+        # 8. ตรวจสอบการยกเลิกต้องย้อนลำดับ 1.3 -> 1.2 -> 1.1 -> ยกเลิกประกาศผล เท่านั้น
+        with self.assertRaises(FoodError):
+            unapprove_year_scores(2569)
+        self.client.post(camp2_url, {'action': 'cancel_extra', 'year': '2569'})
+        self.assertTrue(Camp2Workflow.objects.get(academic_year=2569).extra_opened)
+        self.client.post(camp2_url, {'action': 'cancel_confirmation', 'year': '2569'})
+        self.assertTrue(Camp2Workflow.objects.get(academic_year=2569).confirmation_opened)
+
+        # ยกเลิก 1.3 -> เคลียร์ 69KM.. ออก แต่ยังห้ามยกเลิก 1.1 จนกว่าจะยกเลิก 1.2
+        self.client.post(camp2_url, {'action': 'cancel_codes', 'year': '2569'})
+        self.m1.refresh_from_db()
+        self.assertIsNone(self.m1.camp2_code)
+        self.client.post(camp2_url, {'action': 'cancel_confirmation', 'year': '2569'})
+        self.assertTrue(Camp2Workflow.objects.get(academic_year=2569).confirmation_opened)
+
+        # ยกเลิก 1.2 -> ยกเลิก 1.1 -> ยกเลิกประกาศผล สำเร็จครบตามลำดับ
+        self.client.post(camp2_url, {'action': 'cancel_extra', 'year': '2569'})
+        self.assertFalse(Camp2Workflow.objects.get(academic_year=2569).extra_opened)
+        self.client.post(camp2_url, {'action': 'cancel_confirmation', 'year': '2569'})
+        self.assertFalse(Camp2Workflow.objects.get(academic_year=2569).confirmation_opened)
+        self.assertEqual(Camp2Candidate.objects.filter(academic_year=2569).count(), 0)
+        unapprove_year_scores(2569)
+        self.assertFalse(ScoreApproval.is_year_approved(2569))
+
+
+
+
+
+
+
+
+
+class Track2FoodRegressionTests(TestCase):
+    def setUp(self):
+        setting = SystemSetting.get()
+        setting.current_academic_year = 2569
+        setting.max_absences = 3
+        setting.max_qualified_count = 0
+        setting.save()
+        self.admin = User.objects.create_superuser('admin_food_t2', 'AdminPass123!', is_first_login=False)
+        self.staff = make_staff('staff_food_t2', staff_can_exam_seating=True)
+        self.m1 = make_member('69DS11', level='ม.4', year=2569)
+
+    def test_academic_year_config_per_year_independence(self):
+        from food.models import AcademicYearConfig
+
+        AcademicYearConfig.sync_for_year(2568, max_absences=2, passing_score=Decimal('55.00'), max_qualified_count=12)
+        AcademicYearConfig.sync_for_year(2569, max_absences=4, passing_score=Decimal('70.00'), max_qualified_count=25)
+
+        cfg_68 = AcademicYearConfig.get_for_year(2568)
+        cfg_69 = AcademicYearConfig.get_for_year(2569)
+        self.assertEqual(cfg_68.max_absences, 2)
+        self.assertEqual(cfg_68.max_qualified_count, 12)
+        self.assertEqual(cfg_69.max_absences, 4)
+        self.assertEqual(cfg_69.max_qualified_count, 25)
+
+        # อัปเดตปี 2569 ต้องไม่กระทบค่าของปี 2568
+        AcademicYearConfig.sync_for_year(2569, max_absences=5)
+        self.assertEqual(AcademicYearConfig.get_for_year(2568).max_absences, 2)
+        self.assertEqual(AcademicYearConfig.get_for_year(2569).max_absences, 5)
+
+    def test_staff_attendance_does_not_resurrect_soft_deleted(self):
+        from django.core.cache import cache
+
+        td = TrainingDate.objects.create(
+            academic_year=2569,
+            date=timezone.localdate() - dt.timedelta(days=1),
+            event_type=TrainingDate.TYPE_TRAINING,
+            title='วันอบรมทดสอบ',
+        )
+        c = Client()
+        c.force_login(self.staff)
+        url = f"{reverse('food:staff_attendance')}?year=2569&date={td.date.isoformat()}&period=morning"
+
+        cache.clear()
+        self.assertEqual(c.get(url).status_code, 200)
+        att = Attendance.objects.get(user=self.m1, date=td.date, session_period=Attendance.PERIOD_MORNING)
+
+        delete_attendance(att, self.staff)
+        self.assertFalse(Attendance.objects.filter(pk=att.pk).exists())
+
+        # โหลดซ้ำหลังล้าง cache ต้องไม่สร้าง/ปลุกแถวที่ถูก Soft Delete ขึ้นมาใหม่
+        cache.clear()
+        self.assertEqual(c.get(url).status_code, 200)
+        self.assertFalse(Attendance.objects.filter(user=self.m1, date=td.date, session_period=Attendance.PERIOD_MORNING).exists())
+
+    def test_certificate_verify_revoking_and_inactive_checks(self):
+        from food.models import CertificateRecipient, CertificateRecord
+
+        td = TrainingDate.objects.create(
+            academic_year=2569,
+            date=timezone.localdate() - dt.timedelta(days=1),
+            event_type=TrainingDate.TYPE_TRAINING,
+            title='อบรม',
+        )
+        save_attendance(self.m1, td.date, Attendance.PERIOD_MORNING, Attendance.STATUS_PRESENT, self.staff)
+
+        rec_stu = CertificateRecord.issue_for_student(self.m1, 2569)
+        recip = CertificateRecipient.objects.create(
+            academic_year=2569,
+            recipient_type=CertificateRecipient.TYPE_LECTURER,
+            full_name='ดร.สมชาย ใจดี',
+        )
+        rec_lec = CertificateRecord.issue_for_recipient(recip)
+
+        anon = Client()
+        r_ok = anon.get(reverse('food:certificate_verify', args=[rec_stu.ref_code]))
+        self.assertEqual(r_ok.context['status'], 'valid')
+
+        # Admin เพิกถอนเกียรติบัตร
+        ac = Client()
+        ac.force_login(self.admin)
+        ac.post(reverse('food:admin_certificates') + '?year=2569', {
+            'action': 'toggle_revoke_cert',
+            'record_id': str(rec_stu.pk),
+        })
+        r_rev = anon.get(reverse('food:certificate_verify', args=[rec_stu.ref_code]))
+        self.assertEqual(r_rev.context['status'], 'revoked')
+
+        # ยกเลิกการเพิกถอน -> กลับมา valid แล้วปิดบัญชีนักเรียน -> invalid
+        ac.post(reverse('food:admin_certificates') + '?year=2569', {
+            'action': 'toggle_revoke_cert',
+            'record_id': str(rec_stu.pk),
+        })
+        self.assertEqual(anon.get(reverse('food:certificate_verify', args=[rec_stu.ref_code])).context['status'], 'valid')
+        self.m1.is_active = False
+        self.m1.save(update_fields=['is_active'])
+        self.assertEqual(anon.get(reverse('food:certificate_verify', args=[rec_stu.ref_code])).context['status'], 'invalid')
+
+        # ลบผู้รับเกียรติบัตร -> invalid
+        self.assertEqual(anon.get(reverse('food:certificate_verify', args=[rec_lec.ref_code])).context['status'], 'valid')
+        recip.delete()
+        self.assertEqual(anon.get(reverse('food:certificate_verify', args=[rec_lec.ref_code])).context['status'], 'invalid')
+
+    def test_exam_seating_excludes_inactive_room_and_seat(self):
+        from food.exam_seating_service import check_plan_ready_to_open, get_or_create_plan_for_date
+        from food.models import ExamRoom, ExamSeat, ExamSeatAssignment, ExamSeatingPlanRoom
+
+        exam_td = TrainingDate.objects.create(
+            academic_year=2569,
+            date=timezone.localdate() + dt.timedelta(days=3),
+            event_type=TrainingDate.TYPE_EXAM,
+            exam_period=TrainingDate.EXAM_MORNING,
+            title='สอบท้ายค่าย',
+        )
+        room = ExamRoom.objects.create(name='ห้องทดสอบ 999', has_computer=False, is_active=True)
+        s1 = ExamSeat.objects.create(room=room, row_index=1, col_index=1, seat_number=1, seat_label='A1', is_active=True)
+        s2 = ExamSeat.objects.create(room=room, row_index=1, col_index=2, seat_number=2, seat_label='A2', is_active=True)
+        plan = get_or_create_plan_for_date(exam_td)
+        pr = ExamSeatingPlanRoom.objects.get(plan=plan, room=room)
+        pr.is_open = True
+        pr.save(update_fields=['is_open'])
+        ExamSeatAssignment.objects.create(
+            plan=plan, plan_room=pr, seat=s1, user=self.m1, status=ExamSeatAssignment.STATUS_ASSIGNED,
+        )
+        plan.is_open = True
+        plan.save(update_fields=['is_open'])
+
+        # ปิดใช้งานที่นั่ง s1 -> ที่นั่งใช้ได้ต้องไม่รวม s1 และแผนไม่พร้อมเปิด
+        s1.is_active = False
+        s1.save(update_fields=['is_active'])
+        readiness = check_plan_ready_to_open(plan)
+        self.assertFalse(readiness['is_ready'])
+
+        # หน้าดูที่นั่งของนักเรียนต้องไม่แสดงผลเมื่อที่นั่งถูกปิดใช้งาน
+        mc = Client()
+        mc.force_login(self.m1)
+        stu_html = mc.get(reverse('food:member_exam_seating')).content.decode('utf-8')
+        self.assertNotIn('ห้องทดสอบ 999', stu_html)
+
+        # เปิด s1 กลับ แล้วปิดใช้งานทั้งห้องผ่าน toggle_room_active -> แผนที่เปิดอยู่ต้องปิดอัตโนมัติ
+        s1.is_active = True
+        s1.save(update_fields=['is_active'])
+        plan.is_open = True
+        plan.save(update_fields=['is_open'])
+        sc = Client()
+        sc.force_login(self.staff)
+        sc.post(reverse('food:exam_rooms_manage'), {'action': 'toggle_room_active', 'room_id': str(room.pk)})
+        plan.refresh_from_db()
+        self.assertFalse(plan.is_open)

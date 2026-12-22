@@ -1,0 +1,35 @@
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#grpRulesCollapse" aria-expanded="{% if rules_open %}true{% else %}false{% endif %}">
+    <span class="fw-bold text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาและคู่มือการใช้งาน — กิจกรรมจับกลุ่ม</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"><i class="bi bi-chevron-down me-1"></i>เปิดอ่านกติกา / ซ่อน</span>
+  </div>
+  <div id="grpRulesCollapse" class="collapse {% if rules_open %}show{% endif %}">
+    <div class="card-body small lh-lg">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'staff' %}border-primary bg-primary bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-person-workspace me-1"></i>สำหรับครูผู้สอน</h6>
+            <ul class="mb-0 ps-3">
+              <li>กำหนดจำนวนกลุ่มและแก้ไขชื่อกิจกรรม/จำนวนกลุ่มได้ตลอดเวลา ระบบแบ่งสมาชิกให้<strong>เท่าๆ กัน</strong>อัตโนมัติ</li>
+              <li>เลือกเฉพาะ<strong>นักเรียนที่มาอบรม</strong> (ตรวจจากการ Login วันนี้) หรือติ๊กเลือกรายชื่อผู้เข้าร่วมเองได้</li>
+              <li><strong>โหมดครูจับกลุ่มเอง:</strong> เลือกเงื่อนไขกระจายสมาชิก (โรงเรียน / ระดับชั้น / เพศจากคำนำหน้า) แล้วสุ่มกระจายทุกกลุ่มอย่างสมดุล หรือคลิกลาก–ย้ายรายบุคคลและตั้งชื่อ/สีแต่ละกลุ่มได้</li>
+              <li><strong>โหมดนักเรียนจับกลุ่มเอง:</strong> เปิดให้นักเรียนเลือกย้ายเข้ากลุ่มเองจนกว่าครูจะกดปุ่ม <strong>สรุปและล็อกกลุ่ม</strong> และตั้งค่าได้ว่าให้นักเรียนเห็นสมาชิกทุกกลุ่มหรือเห็นเฉพาะกลุ่มตนเอง</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'student' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-success mb-2"><i class="bi bi-mortarboard-fill me-1"></i>สำหรับนักเรียน</h6>
+            <ul class="mb-0 ps-3">
+              <li>เฉพาะ<strong>นักเรียนปัจจุบัน</strong>ที่ได้รับสิทธิ์เข้าร่วมชุดจับกลุ่มเท่านั้นจึงจะเห็นและใช้งานได้</li>
+              <li>เมื่อครูเปิดโหมด<strong>ให้นักเรียนจับกลุ่มเอง</strong> สามารถลากป้ายชื่อของตนเองไปวางในกลุ่มที่ว่าง หรือกดปุ่ม <strong>ย้ายมากลุ่มนี้</strong> ได้ทันที</li>
+              <li>สามารถย้ายเปลี่ยนกลุ่มหรือกดออกจากกลุ่มได้ตลอด จนกว่าครูจะกด<strong>สรุปและล็อกกลุ่ม</strong></li>
+              <li>โดยค่าเริ่มต้นจะเห็นรายชื่อสมาชิกเฉพาะ<strong>กลุ่มของตนเอง</strong> (เว้นแต่ครูเปิดสิทธิ์ให้ดูสมาชิกทุกกลุ่ม)</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

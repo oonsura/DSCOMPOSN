@@ -11,7 +11,7 @@ from django.urls import reverse
 from openpyxl import Workbook
 
 from . import levels, rights
-from .excel import import_camp2, import_students
+from .excel import import_students
 from .models import ArchiveRecord, AuditLog, RightsRound, SystemSetting, UseRecord, User
 
 
@@ -403,20 +403,6 @@ class ImportTests(TestCase):
         with self.assertRaises(ValueError):
             import_students(make_xlsx(['camp1_code'], [['69DS01']]))
 
-    def test_camp2_import(self):
-        make_member('69DS01')
-        make_member('69DS02')
-        res = import_camp2(make_xlsx(['camp1_code', 'camp2_code'], [
-            ['69DS01', '69KM01'],      # ok
-            ['69DS99', '69KM02'],      # ไม่มี camp1_code ตรงกัน
-            ['69DS02', '69KM01'],      # camp2 ซ้ำ
-            ['69DS02', 'bad'],         # format ผิด
-        ]))
-        self.assertEqual(res['updated'], 1)
-        self.assertEqual(len(res['errors']), 3)
-        self.assertEqual(User.objects.get(camp1_code='69DS01').camp2_code, '69KM01')
-        self.assertEqual(User.objects.get(camp1_code='69DS01').camp_level, 2)
-
     def test_headerless_composn_excel_and_preview(self):
         """รองรับไฟล์รูปแบบ COMPOSN เดิม (ไม่มีหัวตาราง 14 คอลัมน์) และการ Preview ก่อนยืนยัน"""
         from .excel import preview_students
@@ -438,8 +424,8 @@ class ImportTests(TestCase):
         self.assertEqual(u1.year_plus_5, 'ม.6')
 
     def test_thai_template_workbook_roundtrip(self):
-        """ไฟล์ตัวอย่าง Template แบบภาษาไทย ดาวน์โหลดแล้วนำกลับมา Import ได้ทันที"""
-        from .excel import camp2_template_workbook, students_template_workbook
+        """ไฟล์ตัวอย่าง Template 7 คอลัมน์แบบภาษาไทย ดาวน์โหลดแล้วนำกลับมา Import ได้ทันที"""
+        from .excel import students_template_workbook
         buf = io.BytesIO()
         students_template_workbook(lang='th').save(buf)
         buf.seek(0)
@@ -447,14 +433,10 @@ class ImportTests(TestCase):
         res = import_students(buf)
         self.assertEqual(res['created'], 2)
         self.assertEqual(len(res['errors']), 0)
-        self.assertTrue(User.objects.filter(camp1_code='69DS01', first_name='ด.ช.สมชาย').exists())
-
-        buf2 = io.BytesIO()
-        camp2_template_workbook(lang='th').save(buf2)
-        buf2.seek(0)
-        buf2.name = 'ตัวอย่างไฟล์นำเข้ารหัสค่าย2.xlsx'
-        res2 = import_camp2(buf2)
-        self.assertEqual(res2['updated'], 2)
+        u1 = User.objects.get(exam_code='EX69001')
+        self.assertEqual(u1.first_name, 'ด.ช.สมชาย')
+        self.assertFalse(u1.has_camp1_code)
+        self.assertFalse(u1.has_usable_password())
 
     def test_headerless_8col_standard_and_14col_mixed(self):
         """รองรับไฟล์ที่ไม่มีหัวตารางทั้งแบบ 8 คอลัมน์ (รหัส,ชื่อ,สกุล,รร,วันเกิด,ศูนย์,ปี,ระดับชั้น) และแบบ 14 คอลัมน์"""
@@ -662,7 +644,7 @@ class SmokeTests(TestCase):
         admin_u.save()
         staff = User.objects.create_user('staff1', password='x', role='staff', is_first_login=False)
         m = make_member('68DS01', year=2568, level='ม.4', camp2='68KM01')
-        make_member('69DS02')
+        m2 = make_member('69DS02')
         rr = rights.open_round(2569, 2, admin_u)
         rights.confirm_rights(m)
         o = FoodOrder.objects.create(food_date=date.today(), restaurant_name='ร้าน', max_selection_count=2,
@@ -671,11 +653,11 @@ class SmokeTests(TestCase):
         admin_pages = [reverse(n) for n in (
             'composn:admin_dashboard', 'composn:admin_users', 'composn:admin_users_settings', 'composn:admin_admins',
             'composn:admin_admin_create', 'composn:admin_user_create', 'composn:admin_import_students',
-            'composn:admin_import_camp2', 'composn:admin_calculate_level', 'composn:admin_rounds',
+            'composn:admin_assign_camp1', 'composn:admin_announcements', 'composn:admin_calculate_level', 'composn:admin_rounds',
             'composn:admin_rights_settings', 'composn:admin_use_records',
             'composn:admin_school_requests', 'composn:admin_settings', 'composn:admin_backups', 'composn:admin_exports',
             'composn:admin_audit_logs', 'composn:admin_trash', 'composn:admin_template_students',
-            'composn:admin_template_camp2', 'composn:display_download', 'composn:admin_year_report',
+            'composn:display_download', 'composn:admin_year_report',
             'food:staff_attendance', 'food:attendance_summary', 'food:signin_sheet',
             'food:staff_scores', 'food:score_summary', 'food:score_announcement',
             'food:score_categories', 'food:food_settings', 'food:orders', 'food:order_create',
@@ -704,13 +686,19 @@ class SmokeTests(TestCase):
         for url in (reverse('food:staff_attendance'), reverse('food:staff_scores'), reverse('food:orders'),
                     reverse('composn:home')):
             self.assertIn(c.get(url).status_code, (200, 302), url)
-        # member
+        # member (ที่มี camp2_code ดูข้อมูลส่วนตัว/ประวัติได้ แต่เมนูอาหารถูกซ่อนและ 403)
         c = Client()
         c.force_login(m)
+        for url in (reverse('composn:profile'), reverse('composn:my_history_export')):
+            self.assertEqual(c.get(url).status_code, 200, url)
+        self.assertEqual(c.get(reverse('food:my_food')).status_code, 403)
+        # member ค่าย 1 (m2 ไม่มี camp2_code เข้าเมนูอาหารได้ปกติ)
+        c_m2 = Client()
+        c_m2.force_login(m2)
         for url in (reverse('composn:profile'), reverse('food:my_food'), reverse('food:my_food_detail', args=[o.pk]),
                     reverse('composn:my_history_export')):
-            self.assertEqual(c.get(url).status_code, 200, url)
-        self.assertRedirects(c.get(reverse('food:my_selections')), reverse('food:my_food'))
+            self.assertEqual(c_m2.get(url).status_code, 200, url)
+        self.assertRedirects(c_m2.get(reverse('food:my_selections')), reverse('food:my_food'))
         # ลงเวลาผ่าน API
         c = Client()
         c.force_login(staff)
@@ -718,10 +706,8 @@ class SmokeTests(TestCase):
                                                       'status': 'absent', 'reason': 'ป่วย'})
         self.assertEqual(r.json()['absence']['count'], 1)
         # member เลือกอาหาร
-        c = Client()
-        c.force_login(m)
         mid = o.menus.first().pk
-        c.post(reverse('food:my_food_detail', args=[o.pk]), {f'qty_{mid}': '1'})
+        c_m2.post(reverse('food:my_food_detail', args=[o.pk]), {f'qty_{mid}': '1'})
         self.assertEqual(o.selections.count(), 1)
 
     def test_score_visibility_and_training_date_range(self):
@@ -1007,17 +993,17 @@ class SmokeTests(TestCase):
         yr_list = member_year_results(m1)
         self.assertFalse(yr_list[0]['show_scores'])
 
-        # Admin อนุมัติประกาศผลปี 2569 -> แสดงคะแนนปี 2569 + ผลการคัดเลือกเข้าค่าย 2
+        # Admin อนุมัติประกาศผลปี 2569 -> แสดงคะแนนปี 2569 + ผลการคัดเลือกเข้าค่าย 2 (ยังไม่กำหนดรหัสค่าย 2 จนกว่าจะทำขั้นตอน 1.3)
         approve_year_scores(2569, admin_u)
         m1.refresh_from_db()
-        self.assertEqual(m1.camp2_code, '69KM01')
+        self.assertIsNone(m1.camp2_code)
         yr_list = member_year_results(m1)
         self.assertTrue(yr_list[0]['show_scores'])
         self.assertTrue(yr_list[0]['show_result'])
         self.assertEqual(yr_list[0]['total'], Decimal('85.00'))
         self.assertTrue(yr_list[0]['result'].passed)
 
-        # ยกเลิกอนุมัติ -> รหัสค่าย 2 ที่สร้างของปีนี้ถูกเคลียร์ออก
+        # ยกเลิกอนุมัติ -> กลับสู่สถานะยังไม่อนุมัติ
         from food.models import unapprove_year_scores
         unapprove_year_scores(2569)
         m1.refresh_from_db()
@@ -1285,7 +1271,7 @@ class SmokeTests(TestCase):
         self.assertIn('69DS81', html_disease)
         self.assertNotIn('69DS82', html_disease)
 
-    def test_delete_camp2_preview_and_confirm_with_password(self):
+    def test_camp2_import_delete_routes_removed_and_assign_camp1_cancel_with_password(self):
         admin_u = User.objects.get(camp1_code='admin')
         admin_u.is_first_login = False
         admin_u.set_password('adminpass123')
@@ -1293,38 +1279,43 @@ class SmokeTests(TestCase):
         ac = Client()
         ac.force_login(admin_u)
 
-        u1 = make_member('69DS88', year=2569, level='ม.4', camp2='69KM88')
-        u2 = make_member('69DS89', year=2569, level='ม.4', camp2='69KM89')
+        # เส้นทาง Import ค่าย 2 และ ลบรหัสค่าย 2 ถูกนำออกถาวร (404)
+        for removed_path in ('/admin/import-camp2/', '/admin/delete-camp2/', '/admin/template/camp2/'):
+            self.assertEqual(ac.get(removed_path).status_code, 404)
 
-        # 1. Preview
-        resp_prev = ac.post(reverse('composn:admin_delete_camp2'), {
-            'action': 'preview',
-            'camp2_codes_text': '69KM88\n69KM999',  # 69KM88 มีในระบบ, 69KM999 ไม่มี
-        })
+        # ทดสอบกำหนดรหัสค่าย 1 จากรหัสสอบและยกเลิกด้วยรหัสผ่าน Admin
+        u1 = User.objects.create_user('EX-200', password=None, exam_code='EX-200', academic_year=2569, first_name='นักเรียน 1')
+        u2 = User.objects.create_user('EX-20', password=None, exam_code='EX-20', academic_year=2569, first_name='นักเรียน 2')
+        resp_prev = ac.get(reverse('composn:admin_assign_camp1') + '?year=2569&center=DS')
         self.assertEqual(resp_prev.status_code, 200)
         html = resp_prev.content.decode('utf-8')
-        self.assertIn('69KM88', html)
-        self.assertIn('69KM999', html)
-        self.assertIn('1 คนที่ตรงกัน', html)
+        # เรียงตามลำดับรหัสสอบน้อย -> มาก: EX-20 ก่อน EX-200
+        self.assertLess(html.index('EX-20<'), html.index('EX-200<'))
 
-        # 2. Confirm แต่ใส่รหัสผ่าน Admin ผิด -> ไม่ลบ
-        resp_fail = ac.post(reverse('composn:admin_delete_camp2'), {
-            'action': 'confirm_delete',
-            'confirmed_codes': '69KM88',
-            'admin_password': 'wrongpassword',
+        resp_assign = ac.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'confirm_assign', 'year': '2569', 'center': 'DS',
+        })
+        self.assertEqual(resp_assign.status_code, 302)
+        u2.refresh_from_db()
+        u1.refresh_from_db()
+        self.assertEqual(u2.camp1_code, '69DS01')
+        self.assertEqual(u1.camp1_code, '69DS02')
+
+        # ยกเลิกด้วยรหัสผ่านผิด -> ไม่ยกเลิก
+        ac.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'cancel_assign', 'year': '2569', 'center': 'DS', 'admin_password': 'wrong',
         })
         u1.refresh_from_db()
-        self.assertEqual(u1.camp2_code, '69KM88')  # ยังอยู่
+        self.assertEqual(u1.camp1_code, '69DS02')
 
-        # 3. Confirm ด้วยรหัสผ่าน Admin ที่ถูกต้อง -> ลบรหัสค่าย 2
-        resp_ok = ac.post(reverse('composn:admin_delete_camp2'), {
-            'action': 'confirm_delete',
-            'confirmed_codes': '69KM88',
-            'admin_password': 'adminpass123',
+        # ยกเลิกด้วยรหัสผ่าน Admin ที่ถูกต้อง -> กลับเป็นรอกำหนดรหัสค่าย 1
+        ac.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'cancel_assign', 'year': '2569', 'center': 'DS', 'admin_password': 'adminpass123',
         })
-        self.assertEqual(resp_ok.status_code, 302)
         u1.refresh_from_db()
-        self.assertIsNone(u1.camp2_code)  # ลบสำเร็จแล้ว
+        u2.refresh_from_db()
+        self.assertFalse(u1.has_camp1_code)
+        self.assertFalse(u2.has_camp1_code)
 
     def test_auto_exam_date_camp1_theory_and_practice(self):
         from food.models import TrainingDate
@@ -1579,11 +1570,11 @@ class SmokeTests(TestCase):
         self.assertIsNone(sc_m2)
 
     def test_login_username_label_and_field_errors(self):
-        """หน้าเข้าสู่ระบบแสดง label 'ชื่อผู้ใช้' (ไม่ใช่ 'รหัสค่าย 1 / ชื่อผู้ใช้') และแสดงข้อความผิดพลาด"""
+        """หน้าเข้าสู่ระบบแสดง label รหัสสอบ / รหัสค่าย / ชื่อผู้ใช้ และมีแท็บนักเรียนใหม่ (รหัสสอบ)"""
         c = Client()
         html = c.get(reverse('composn:login')).content.decode('utf-8')
-        self.assertIn('>ชื่อผู้ใช้<', html)
-        self.assertNotIn('รหัสค่าย 1 / ชื่อผู้ใช้', html)
+        self.assertIn('รหัสสอบ / รหัสค่าย / ชื่อผู้ใช้', html)
+        self.assertIn('นักเรียนใหม่ (รหัสสอบ)', html)
         res = c.post(reverse('composn:login'), {'username': 'toolongusername12345', 'password': '123'})
         self.assertEqual(res.status_code, 200)
         self.assertIn('alert-danger', res.content.decode('utf-8'))
@@ -2253,7 +2244,7 @@ class SmokeTests(TestCase):
 
                 # หน้าจัดการแอดมินต้องแสดงป้ายสิทธิ์ของ Staff
                 admins_html = ac.get(reverse('composn:admin_admins')).content.decode('utf-8')
-                self.assertIn('ผู้ใช้ (นักเรียน/สมาชิก)', admins_html)
+                self.assertIn('นักเรียน', admins_html)
                 self.assertIn('แบบลงชื่อ', admins_html)
 
                 sc = Client()
@@ -2268,7 +2259,7 @@ class SmokeTests(TestCase):
                 self.assertIn('#123456', sheet_html)
                 self.assertIn('#654321', sheet_html)
                 # Sidebar แสดงเฉพาะเมนูที่มีสิทธิ์
-                self.assertIn('ผู้ใช้ (นักเรียน/สมาชิก)', sheet_html)
+                self.assertIn('นักเรียน', sheet_html)
                 self.assertIn('แบบลงชื่อ', sheet_html)
                 self.assertNotIn('บันทึกคะแนน', sheet_html)
                 self.assertNotIn('บันทึกเวลาเรียน', sheet_html)
@@ -3174,16 +3165,17 @@ class SmokeTests(TestCase):
         self.assertNotIn('"|', html)
         self.assertNotIn('p.m.', html)
 
-        # 2. ตรวจว่าไม่แสดงคอลัมน์ คะแนนรวม และ ผลการคัดเลือก ในตารางประกาศผล
+        # 2. ตรวจว่าไม่แสดงคอลัมน์ คะแนนรวม, ผลการคัดเลือก และ เลขประจำตัวค่าย 2 ในตารางประกาศผล
         self.assertNotIn('คะแนนรวม</th>', html)
         self.assertNotIn('ผลการคัดเลือก</th>', html)
+        self.assertNotIn('เลขประจำตัวค่าย 2</th>', html)
 
         # 3. ตรวจลำดับการแสดงผลบนหน้าเว็บ: นักเรียนปัจจุบัน (69DS02 -> 69DS10) แล้วตามด้วยนักเรียนใช้สิทธิ์ (67DS15 -> 68DS05)
         expected_order = ['69DS02', '69DS10', '67DS15', '68DS05']
         positions = [html.index(code) for code in expected_order]
         self.assertEqual(positions, sorted(positions))
 
-        # 4. ตรวจ Export Excel ไม่มีคะแนนรวม/สถานะ และเรียงลำดับถูกต้อง
+        # 4. ตรวจ Export Excel ไม่มีคะแนนรวม/สถานะ/เลขค่าย 2 และเรียงลำดับถูกต้อง (5 คอลัมน์)
         resp_xlsx = ac.get(reverse('food:score_announcement') + '?year=2569&export=xlsx')
         self.assertEqual(resp_xlsx.status_code, 200)
         wb = openpyxl.load_workbook(io.BytesIO(resp_xlsx.content))
@@ -3191,15 +3183,15 @@ class SmokeTests(TestCase):
         rows_xlsx = list(ws.iter_rows(values_only=True))
         self.assertEqual(
             list(rows_xlsx[0]),
-            ['ลำดับ', 'เลขประจำตัวค่าย 2', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ'],
+            ['ลำดับ', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ'],
         )
-        self.assertEqual([r[2] for r in rows_xlsx[1:]], expected_order)
+        self.assertEqual([r[1] for r in rows_xlsx[1:]], expected_order)
 
-        # 5. อนุมัติประกาศผล -> camp2_code ต้องมอบตามลำดับประกาศ (69DS02=69KM01, 69DS10=69KM02, 67DS15=69KM03, 68DS05=69KM04)
+        # 5. อนุมัติประกาศผล -> QualificationResult บันทึก passed=True แต่ยังไม่กำหนด camp2_code (รอขั้นตอน 1.3)
         approve_year_scores(2569, admin)
-        for u, exp_km in zip([cur_low, cur_high, rig_old, rig_new], ['69KM01', '69KM02', '69KM03', '69KM04']):
+        for u in [cur_low, cur_high, rig_old, rig_new]:
             u.refresh_from_db()
-            self.assertEqual(u.camp2_code, exp_km)
+            self.assertIsNone(u.camp2_code)
 
         # 6. Admin แก้ไขวันที่และหัวข้อรายชื่อแนบท้ายประกาศจากหน้าประกาศผลได้, Staff ที่ไม่ใช่ Admin ได้ 403
         r_forbid = sc.post(reverse('food:score_announcement'), {
@@ -3235,16 +3227,15 @@ class SmokeTests(TestCase):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from .excel import STUDENT_COLUMNS, STUDENT_COLUMNS_TH, students_template_workbook
 
-        # 1. ตรวจสอบ Template ภาษาไทยและภาษาอังกฤษ
+        # 1. ตรวจสอบ Template ภาษาไทยและภาษาอังกฤษ (7 คอลัมน์มาตรฐาน)
         wb_th = students_template_workbook('th')
         th_headers = list(wb_th.worksheets[0].iter_rows(values_only=True))[0]
         self.assertEqual(list(th_headers), STUDENT_COLUMNS_TH)
         self.assertNotIn('รหัสค่าย 2', th_headers)
         self.assertNotIn('camp2_code', th_headers)
         for expected_th in (
-            'รหัสค่าย 1', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'โรงเรียน', 'วันเกิด',
-            'ปีการศึกษา', 'ระดับชั้นปัจจุบัน', 'เบอร์โทรนักเรียน', 'เบอร์โทรผู้ปกครอง',
-            'อีเมล', 'โรคประจำตัว', 'แพ้อาหาร', 'ศาสนาอิสลาม', 'หมายเหตุ',
+            'รหัสสอบ', 'ชื่อ-นามสกุล', 'ระดับชั้น', 'โรงเรียน',
+            'วันเดือนปีเกิด', 'เบอร์โทรนักเรียน', 'เบอร์โทรผู้ปกครอง',
         ):
             self.assertIn(expected_th, th_headers)
 
@@ -3261,20 +3252,15 @@ class SmokeTests(TestCase):
         res_tpl = import_students(buf_tpl)
         self.assertEqual(res_tpl['created'], 2)
         self.assertEqual(len(res_tpl['errors']), 0)
-        u1 = User.objects.get(camp1_code='69DS01')
-        self.assertEqual(u1.nickname, 'ต้น')
+        u1 = User.objects.get(exam_code='EX69001')
         self.assertEqual(u1.student_phone, '081-234-5678')
         self.assertEqual(u1.parent_phone, '089-876-5432')
-        self.assertEqual(u1.email, 'somchai@example.com')
-        self.assertEqual(u1.food_allergy, 'กุ้ง')
-        self.assertFalse(u1.is_muslim)
         self.assertIsNone(u1.camp2_code)
+        self.assertFalse(u1.has_camp1_code)
 
-        u2 = User.objects.get(camp1_code='69DS02')
-        self.assertEqual(u2.nickname, 'หญิง')
-        self.assertEqual(u2.chronic_disease, 'หอบหืด')
-        self.assertTrue(u2.is_muslim)
-        self.assertEqual(u2.note, 'ทานอาหารฮาลาล')
+        u2 = User.objects.get(exam_code='EX69002')
+        self.assertEqual(u2.student_phone, '082-345-6789')
+        self.assertFalse(u2.has_camp1_code)
 
         # 2. ไฟล์ที่สลับลำดับคอลัมน์ทั้งหมด + แถวหัวเรื่อง + คอลัมน์ส่วนเกิน + รหัสค่าย 2 ที่ต้องถูกข้าม
         wb_shuf = Workbook()
@@ -3315,7 +3301,7 @@ class SmokeTests(TestCase):
         self.assertIn('khao@example.com', prev_html)
         self.assertIn('0812223333', prev_html)
         self.assertIn('ถั่วลิสง', prev_html)
-        self.assertIn('ข้าม: ใช้เมนู Import รหัสค่าย 2', prev_html)
+        self.assertIn('ข้าม: กำหนดผ่านระบบประกาศผล/จัดการค่าย 2', prev_html)
 
         r_conf = ac.post(reverse('composn:admin_import_students'), {'action': 'confirm_import'})
         self.assertEqual(r_conf.status_code, 200)
@@ -3351,16 +3337,6 @@ class SmokeTests(TestCase):
         self.assertEqual(u51.email, 'khao@example.com')
         self.assertEqual(u51.food_allergy, 'ถั่วลิสง')
         self.assertTrue(u51.is_muslim)
-
-        # 4. import_camp2 แบบสลับคอลัมน์และมีคอลัมน์ส่วนเกิน
-        f_c2 = make_xlsx(
-            ['ชื่อ-นามสกุล', 'รหัสค่าย 2', 'รหัสค่าย 1'],
-            [['นายข้าวหอม ใจดี', '69KM51', '69DS51']],
-        )
-        res_c2 = import_camp2(f_c2)
-        self.assertEqual(res_c2['updated'], 1)
-        u51.refresh_from_db()
-        self.assertEqual(u51.camp2_code, '69KM51')
 
     def test_certificates_rename_grouping_and_info_tooltips(self):
         """
@@ -3406,13 +3382,13 @@ class SmokeTests(TestCase):
             reverse('composn:admin_users'),
             reverse('composn:admin_admins'),
             reverse('composn:admin_import_students'),
-            reverse('composn:admin_import_camp2'),
+            reverse('composn:admin_assign_camp1'),
             reverse('composn:admin_import_rights'),
             reverse('composn:admin_settings'),
             reverse('composn:admin_users_settings'),
             reverse('composn:admin_rounds'),
             reverse('composn:admin_calculate_level'),
-            reverse('composn:admin_delete_camp2'),
+            reverse('composn:admin_announcements'),
             reverse('food:admin_certificates'),
             reverse('food:staff_scores'),
             reverse('food:score_summary'),
@@ -3599,15 +3575,21 @@ class SmokeTests(TestCase):
         mc_idle = Client()
         mc_idle.force_login(m_rights_idle)
         prof_idle = mc_idle.get(reverse('composn:profile')).content.decode('utf-8')
-        sidebar_idle = prof_idle[prof_idle.index('id="grp-member-training"'):prof_idle.index('รายการอาหาร')]
+        # (ปีที่ผ่านมาแล้วเมนูรายการอาหารถูกซ่อน จึงใช้เมนูแบบสอบถามเป็นตัวปิดช่วง)
+        sidebar_idle = prof_idle[prof_idle.index('id="grp-member-training"'):prof_idle.index('แบบสอบถาม')]
         self.assertIn('ปีการศึกษา 2568', sidebar_idle)
         self.assertNotIn('ปีการศึกษา 2569', sidebar_idle)
         self.assertNotIn('ปีการศึกษา 9999', sidebar_idle)
         resp_9999 = mc_idle.get(reverse('composn:training_scores_year', args=[9999]))
         self.assertEqual(resp_9999.status_code, 302)
 
-        # ประกาศผลปี 2569 -> m_pass ได้รับรหัสค่าย 2, m_rights_used ได้รับรหัสค่าย 2, m_fail ไม่ได้รับ
+        # ประกาศผลปี 2569 + เปิดยืนยันสิทธิ์ 1.1 + นักเรียนยืนยันสิทธิ์ + กำหนดเลขค่าย 2 (1.3) -> m_pass และ m_rights_used ได้รับรหัสค่าย 2, m_fail ไม่ได้รับ
+        from food.services_camp2 import assign_camp2_codes, open_camp2_confirmation, student_submit_camp2_decision
         approve_year_scores(2569, admin)
+        open_camp2_confirmation(2569, admin)
+        student_submit_camp2_decision(m_pass, 2569, 'confirmed')
+        student_submit_camp2_decision(m_rights_used, 2569, 'confirmed')
+        assign_camp2_codes(2569, admin)
         m_pass.refresh_from_db()
         m_fail.refresh_from_db()
         m_rights_used.refresh_from_db()
@@ -3641,15 +3623,22 @@ class SmokeTests(TestCase):
         self.assertNotIn('มีสิทธิ์สอบท้ายค่าย 2', tr_68)
         self.assertIn('มีสิทธิ์สอบท้ายค่าย 2', tr_69)
 
-        # เลือกอาหาร + ตอบแบบสอบถาม -> รายการที่ฉันเลือกแสดงบนหน้าเดียวกับรายการอาหาร และ badge หายไป
-        mc_pass.post(reverse('food:my_food_detail', args=[food_ord.pk]), {'action': 'select', 'menu_id': food_menu.pk})
+        # เมื่อได้รหัสค่าย 2 แล้ว: เมนูรายการอาหารของ mc_pass ถูกซ่อนและบล็อก (403) ส่วนแบบสอบถามยังตอบได้
+        self.assertEqual(mc_pass.get(reverse('food:my_food')).status_code, 403)
         q_sv = survey.questions.first()
         mc_pass.post(reverse('food:member_surveys'), {'survey_id': survey.pk, f'q_{q_sv.pk}': 'มาก'})
-        my_food_after = mc_pass.get(reverse('food:my_food')).content.decode('utf-8')
+
+        # เมนูถูกซ่อนเมื่อเปิดแสดงเกียรติบัตรปีนั้น -> ปิดการแสดงก่อนทดสอบการเลือกอาหารของ m_fail
+        from food.models import CertificateYearStatus as _CYS
+        _CYS.objects.filter(academic_year=2569).update(is_published=False)
+
+        # ส่วน m_fail (ยังไม่มีรหัสค่าย 2): เลือกอาหารได้ -> รายการที่ฉันเลือกแสดงบนหน้าเดียวกับรายการอาหาร และ badge หายไป
+        mc_fail.post(reverse('food:my_food_detail', args=[food_ord.pk]), {'action': 'select', 'menu_id': food_menu.pk})
+        my_food_after = mc_fail.get(reverse('food:my_food')).content.decode('utf-8')
         self.assertIn('id="my-selections-section"', my_food_after)
         self.assertIn('ข้าวหมูกระเทียม', my_food_after[my_food_after.index('id="my-selections-section"'):])
         sidebar_after = my_food_after[my_food_after.index('id="sidebar"'):my_food_after.index('class="main-content"')]
-        nav_food_done = sidebar_after[sidebar_after.index('รายการอาหาร'):sidebar_after.index('แสดงรายชื่อผู้ใช้สิทธิ์')]
+        nav_food_done = sidebar_after[sidebar_after.index('รายการอาหาร'):sidebar_after.index('แบบสอบถาม')]
         self.assertNotIn('>1<', nav_food_done)
 
     def test_admin_menus_merged_score_excel_center_logo_and_customizable_dashboard(self):
@@ -4118,19 +4107,19 @@ class SmokeTests(TestCase):
         self.assertNotIn('2. เวลาเรียน / คะแนน', topbar_html)
         self.assertNotIn('(เพิ่ม/ลบ/แก้ไข/ค้นหา)', topbar_html)
         self.assertIn('ผู้ดูแลและเจ้าหน้าที่', topbar_html)
-        self.assertIn('ผู้ใช้ (นักเรียน/สมาชิก)', topbar_html)
+        self.assertIn('นักเรียน', topbar_html)
 
         # 2. Staff Sidebar และป้ายสิทธิ์ staff_permission_labels() ตรงกับเมนู Admin
         self.assertEqual(
             staff_all.staff_permission_labels(),
-            ['ผู้ใช้ (นักเรียน/สมาชิก)', 'บันทึกเวลาเรียน', 'แบบลงชื่อ', 'รายการอาหาร / แบบสอบถาม', 'บันทึกคะแนน'],
+            ['นักเรียน', 'บันทึกเวลาเรียน', 'แบบลงชื่อ', 'รายการอาหาร / แบบสอบถาม', 'บันทึกคะแนน'],
         )
         sc = Client()
         sc.force_login(staff_all)
         staff_html = sc.get(reverse('food:staff_scores')).content.decode('utf-8')
         staff_sidebar = staff_html[staff_html.index('id="sidebar"'):staff_html.index('class="main-content"')]
         for expected in (
-            'ผู้ใช้ (นักเรียน/สมาชิก)', 'เวลาเรียน / คะแนน',
+            'นักเรียน', 'เวลาเรียน / คะแนน',
             'บันทึกคะแนน', 'เกียรติบัตร', 'การประกาศผล', 'บันทึกเวลาเรียน',
             'รายการอาหาร', 'แบบสอบถาม',
         ):
@@ -4143,7 +4132,7 @@ class SmokeTests(TestCase):
         page_checks = [
             ('composn:admin_dashboard', '<title>แดชบอร์ด', 'แดชบอร์ด'),
             ('composn:admin_admins', '<title>ผู้ดูแลและเจ้าหน้าที่', 'ผู้ดูแลและเจ้าหน้าที่'),
-            ('composn:admin_users', '<title>ผู้ใช้ (นักเรียน/สมาชิก)', 'ผู้ใช้ (นักเรียน/สมาชิก)'),
+            ('composn:admin_users', '<title>นักเรียน', 'นักเรียน'),
             ('composn:admin_settings', '<title>ตั้งค่าสี ข้อความ', 'ตั้งค่าสี ข้อความ'),
             ('composn:admin_users_settings', '<title>ผู้ใช้', 'ผู้ใช้'),
             ('food:score_categories', '<title>กำหนดปีการศึกษา', 'กำหนดปีการศึกษา'),
@@ -5151,7 +5140,6 @@ class SmokeTests(TestCase):
             'announcement_indent_mm': '24.0',
             'announcement_garuda_height_mm': '32.0',
             'announcement_col_w_no': '14.0',
-            'announcement_col_w_camp2': '24.0',
             'announcement_col_w_rights': '24.0',
             'announcement_col_w_name': '52.0',
             'announcement_col_w_school': '52.0',
@@ -5764,6 +5752,257 @@ class ImageCompressionOptimizationTests(TestCase):
                 self.assertLessEqual(max(im.size), 420)
 
 
+class ConcurrencyAndQueryOptimizationTests(TestCase):
+    """ตรวจสอบการกำจัด N+1 Queries และการตั้งค่าสำหรับรองรับผู้ใช้งานพร้อมกัน 100 คน"""
+
+    def test_ranking_and_certificate_batch_queries_no_n_plus_1(self):
+        from decimal import Decimal
+        from food.certificate_pdf import get_certificate_data_for_students
+        from food.models import Attendance, Score, ScoreCategory, TrainingDate, compute_year_ranking
+
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+
+        main_cat = ScoreCategory.objects.create(
+            academic_year=2569, name='คะแนนสอบรวม', weight=Decimal('100'), is_visible=True,
+        )
+        sub_cats = [
+            ScoreCategory.objects.create(
+                academic_year=2569, parent=main_cat, name=f'ข้อที่ {i}',
+                weight=Decimal('0'), default_max_score=Decimal('25'), order=i, is_visible=True,
+            )
+            for i in range(1, 5)
+        ]
+        td_train = TrainingDate.objects.create(
+            academic_year=2569, date=date(2026, 10, 1), event_type=TrainingDate.TYPE_TRAINING, title='อบรม 1',
+        )
+        td_exam = TrainingDate.objects.create(
+            academic_year=2569, date=date(2026, 10, 2), event_type=TrainingDate.TYPE_EXAM,
+            exam_period=TrainingDate.EXAM_BOTH, title='สอบท้ายค่าย',
+        )
+
+        students = []
+        for idx in range(1, 26):
+            u = make_member(f'69DS{idx:02d}', year=2569, level='ม.4')
+            students.append(u)
+            for sc in sub_cats:
+                Score.objects.create(user=u, category=sc, exam_no=1, score=Decimal(str(10 + (idx % 15))), max_score=Decimal('25'))
+            Attendance.objects.create(
+                user=u, academic_year=2569, date=td_train.date, session_period=Attendance.PERIOD_MORNING,
+                status=Attendance.STATUS_ABSENT if idx == 25 else Attendance.STATUS_PRESENT,
+            )
+            Attendance.objects.create(
+                user=u, academic_year=2569, date=td_exam.date, session_period=Attendance.PERIOD_MORNING,
+                status=Attendance.STATUS_PRESENT,
+            )
+            Attendance.objects.create(
+                user=u, academic_year=2569, date=td_exam.date, session_period=Attendance.PERIOD_AFTERNOON,
+                status=Attendance.STATUS_PRESENT if idx != 24 else Attendance.STATUS_ABSENT,
+            )
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        # 25 คน × 4 หมวดย่อย หากเป็น N+1 จะเกิด >120 Queries — แบบ Batch ต้องไม่เกิน 8 Queries
+        with CaptureQueriesContext(connection) as q_rank:
+            ranked = compute_year_ranking(2569, only_visible=True)
+        self.assertLessEqual(len(q_rank), 8)
+        self.assertEqual(len(ranked), 25)
+        self.assertTrue(all(r['total'] > 0 for r in ranked))
+
+        # ตรวจสิทธิ์เกียรติบัตรทั้งรุ่น 25 คน แบบ Batch ต้องไม่เกิน 8 Queries (จากเดิม >150 Queries)
+        with CaptureQueriesContext(connection) as q_cert:
+            cert_rows = get_certificate_data_for_students(2569)
+        self.assertLessEqual(len(q_cert), 8)
+        self.assertEqual(len(cert_rows), 25)
+        by_code = {r['user'].camp1_code: r for r in cert_rows}
+        self.assertTrue(by_code['69DS01']['is_eligible'])
+        self.assertFalse(by_code['69DS24']['is_eligible'])  # ขาดสอบภาคบ่าย
+
+    def test_mobile_exam_seating_shortcut_and_media_cache_headers(self):
+        from pathlib import Path
+        import tempfile
+        from django.test import override_settings
+
+        stu = make_member('69DS31', year=2569, level='ม.4')
+        mc = Client()
+        mc.force_login(stu)
+        html = mc.get(reverse('composn:profile')).content.decode('utf-8')
+        mbn_part = html[html.index('id="mobileBottomNav"'):html.index('</nav>', html.index('id="mobileBottomNav"'))]
+        self.assertIn(reverse('food:member_exam_seating'), mbn_part)
+        self.assertIn('ที่นั่งสอบ', mbn_part)
+
+        # Topbar ของ Member ไม่แสดงปุ่มซ้ำ "แสดงรายชื่อผู้ใช้สิทธิ์"
+        topbar_part = html[html.index('class="topbar-user'):html.index('<!-- Content Area -->')]
+        self.assertNotIn('แสดงรายชื่อผู้ใช้สิทธิ์', topbar_part)
+
+        # ตรวจ Cache-Control ของ /media/system/ (สาธารณะ) และบล็อก path นอกรายการสำหรับนักเรียน
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            sys_dir = Path(tmpdir) / 'system'
+            sys_dir.mkdir(parents=True, exist_ok=True)
+            (sys_dir / 'sample.png').write_bytes(b'ok')
+            (Path(tmpdir) / 'sample.txt').write_bytes(b'secret')
+
+            media_resp = mc.get('/media/system/sample.png')
+            self.assertEqual(media_resp.status_code, 200)
+            self.assertIn('max-age=86400', media_resp.get('Cache-Control', ''))
+            media_resp.close()
+
+            blocked_resp = mc.get('/media/sample.txt')
+            self.assertEqual(blocked_resp.status_code, 403)
+
+
+class AdminViewAsTests(TestCase):
+    def setUp(self):
+        self.setting = SystemSetting.get()
+        self.setting.current_academic_year = 2569
+        self.setting.save()
+
+        self.admin = User.objects.create_superuser('adm_viewas', 'Pass1234!')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+        self.other_admin = User.objects.create_superuser('adm_other', 'Pass1234!')
+        self.other_admin.first_name = 'ผู้ดูแล'
+        self.other_admin.last_name = 'คนที่สอง'
+        self.other_admin.is_first_login = False
+        self.other_admin.save()
+
+        self.staff_limited = User.objects.create_user(
+            'staff_lim', 'Pass1234!', role=User.ROLE_STAFF,
+            first_name='จนท', last_name='จำกัดสิทธิ์', is_first_login=False,
+            staff_can_view_users=True,
+            staff_can_attendance=False,
+            staff_can_signin_sheet=False,
+            staff_can_manage_food=True,
+            staff_can_scores=False,
+            staff_can_exam_seating=False,
+        )
+
+        self.member = make_member('69DS01', year=2569, first_name='นักเรียน', last_name='ทดสอบ')
+
+        self.member_first = make_member('69DS02', year=2569, first_name='เข้าครั้งแรก', last_name='ทดสอบ')
+        self.member_first.is_first_login = True
+        self.member_first.save()
+
+    def test_view_button_visibility_and_access_control(self):
+        ac = Client()
+        ac.force_login(self.admin)
+
+        users_html = ac.get(reverse('composn:admin_users') + '?year=2569').content.decode('utf-8')
+        self.assertIn(reverse('composn:admin_user_view_as', args=[self.member.pk]), users_html)
+        self.assertIn('target="_blank"', users_html)
+
+        admins_html = ac.get(reverse('composn:admin_admins')).content.decode('utf-8')
+        self.assertIn(reverse('composn:admin_user_view_as', args=[self.staff_limited.pk]), admins_html)
+        self.assertIn(reverse('composn:admin_user_view_as', args=[self.other_admin.pk]), admins_html)
+
+        detail_html = ac.get(reverse('composn:admin_user_detail', args=[self.member.pk])).content.decode('utf-8')
+        self.assertIn(reverse('composn:admin_user_view_as', args=[self.member.pk]), detail_html)
+
+        # Staff ที่มีสิทธิ์ดูรายชื่อ (can_view_users) ต้องไม่เห็นปุ่ม View และเข้า URL ตรงไม่ได้ (403)
+        sc = Client()
+        sc.force_login(self.staff_limited)
+        staff_users_html = sc.get(reverse('composn:admin_users') + '?year=2569').content.decode('utf-8')
+        self.assertNotIn(reverse('composn:admin_user_view_as', args=[self.member.pk]), staff_users_html)
+        staff_detail_html = sc.get(reverse('composn:admin_user_detail', args=[self.member.pk])).content.decode('utf-8')
+        self.assertNotIn(reverse('composn:admin_user_view_as', args=[self.member.pk]), staff_detail_html)
+        self.assertEqual(sc.get(reverse('composn:admin_user_view_as', args=[self.member.pk])).status_code, 403)
+
+        # Member ต้องได้ 403 และ Anonymous ต้อง redirect ไปหน้า login
+        mc = Client()
+        mc.force_login(self.member)
+        self.assertEqual(mc.get(reverse('composn:admin_user_view_as', args=[self.member.pk])).status_code, 403)
+
+        anon = Client()
+        r_anon = anon.get(reverse('composn:admin_user_view_as', args=[self.member.pk]))
+        self.assertEqual(r_anon.status_code, 302)
+        self.assertIn(reverse('composn:login'), r_anon['Location'])
+
+    def test_admin_view_as_member_staff_and_admin_sessions(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        self.member.current_session_key = 'member-real-session-key'
+        self.member.save()
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. กด View ของ Member (รวมถึงคนที่มี is_first_login=True)
+        r_va = ac.get(reverse('composn:admin_user_view_as', args=[self.member_first.pk]))
+        self.assertEqual(r_va.status_code, 302)
+        loc = r_va['Location']
+        self.assertIn(reverse('composn:profile'), loc)
+        token = parse_qs(urlsplit(loc).query).get('_view_as', [''])[0]
+        self.assertTrue(token)
+
+        # เปิดหน้าต่างปลายทางในโหมด View-As
+        prof_resp = ac.get(loc)
+        self.assertEqual(prof_resp.status_code, 200)
+        prof_html = prof_resp.content.decode('utf-8')
+        self.assertIn('โหมดดูมุมมองผู้ใช้', prof_html)
+        self.assertIn('69DS02', prof_html)
+        self.assertIn('ยังไม่เปลี่ยนรหัสผ่านครั้งแรก', prof_html)
+        self.assertIn('adm_viewas', prof_html)
+
+        # เปิดดูหน้าอื่นของ Member พร้อม _view_as ได้ปกติ และ redirect คง _view_as ไว้
+        r_ts = ac.get(reverse('composn:training_scores') + f'?_view_as={token}')
+        self.assertEqual(r_ts.status_code, 200)
+        r_home = ac.get(reverse('composn:home') + f'?_view_as={token}')
+        self.assertEqual(r_home.status_code, 302)
+        self.assertIn('_view_as=', r_home['Location'])
+
+        # ตรวจสอบ AuditLog และต้องไม่กระทบ session หลักของ Admin หรือ session ของ Member
+        self.assertTrue(
+            AuditLog.objects.filter(user=self.admin, action='admin_view_as', target_id=self.member_first.pk).exists()
+        )
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.current_session_key, 'member-real-session-key')
+
+        # Admin แท็บหลัก (ไม่มี _view_as) ยังเข้าหน้า Admin ได้ปกติ
+        self.assertEqual(ac.get(reverse('composn:admin_dashboard')).status_code, 200)
+
+        # 2. กด View ของ Staff ที่จำกัดสิทธิ์ (ต้องไปที่หน้า food:orders และเข้าหน้าที่ไม่มีสิทธิ์ได้ 403)
+        r_va_staff = ac.get(reverse('composn:admin_user_view_as', args=[self.staff_limited.pk]))
+        self.assertEqual(r_va_staff.status_code, 302)
+        self.assertIn(reverse('food:orders'), r_va_staff['Location'])
+        st_token = parse_qs(urlsplit(r_va_staff['Location']).query).get('_view_as', [''])[0]
+        st_orders = ac.get(r_va_staff['Location'])
+        self.assertEqual(st_orders.status_code, 200)
+        self.assertIn('staff_lim', st_orders.content.decode('utf-8'))
+        # หน้าที่ Staff คนนี้ไม่มีสิทธิ์ ต้องได้ 403 แม้ Admin เป็นคนดูในโหมด View-As
+        self.assertEqual(ac.get(reverse('food:staff_scores') + f'?_view_as={st_token}').status_code, 403)
+
+        # 3. กด View ของ Admin อีกคน (เข้าถึงได้ แต่ซ่อนปุ่ม View ซ้อนในโหมด is_view_as)
+        r_va_adm = ac.get(reverse('composn:admin_user_view_as', args=[self.other_admin.pk]))
+        self.assertEqual(r_va_adm.status_code, 302)
+        adm_token = parse_qs(urlsplit(r_va_adm['Location']).query).get('_view_as', [''])[0]
+        nested_users_html = ac.get(reverse('composn:admin_users') + f'?year=2569&_view_as={adm_token}').content.decode('utf-8')
+        self.assertNotIn(reverse('composn:admin_user_view_as', args=[self.member.pk]), nested_users_html)
+
+        # 4. Token ปลอมหรือของ session อื่นต้องถูกปฏิเสธ (403)
+        self.assertEqual(ac.get(reverse('composn:profile') + '?_view_as=tampered-token').status_code, 403)
+        ac2 = Client()
+        ac2.force_login(self.other_admin)
+        self.assertEqual(ac2.get(reverse('composn:profile') + f'?_view_as={token}').status_code, 403)
+
+        # 5. การกดออกจากระบบหรือเปลี่ยนรหัสผ่านในโหมด View-As ต้องไม่ทำให้ Admin หลุดหรือเปลี่ยนรหัสผ่านจริง
+        old_pw_hash = self.member_first.password
+        r_pw = ac.post(reverse('composn:change_password') + f'?_view_as={token}', {
+            'old_password': '69DS02',
+            'new_password1': 'NewPass99',
+            'new_password2': 'NewPass99',
+        })
+        self.assertEqual(r_pw.status_code, 302)
+        self.member_first.refresh_from_db()
+        self.assertEqual(self.member_first.password, old_pw_hash)
+
+        r_out = ac.post(reverse('composn:logout') + f'?_view_as={token}')
+        self.assertEqual(r_out.status_code, 200)
+        self.assertIn('ปิดโหมดดูมุมมองผู้ใช้แล้ว', r_out.content.decode('utf-8'))
+        # แท็บหลักของ Admin ยังล็อกอินอยู่
+        self.assertEqual(ac.get(reverse('composn:admin_dashboard')).status_code, 200)
 
 
 
@@ -5791,6 +6030,1083 @@ class ImageCompressionOptimizationTests(TestCase):
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+class Track2ComposnRegressionTests(TestCase):
+    def setUp(self):
+        SystemSetting.get()
+        self.admin = User.objects.create_superuser('admin_t2', 'AdminPass123!', is_first_login=False)
+        self.member = make_member('69DS10', level='ม.4', year=2569, camp2='69KM10')
+
+    def test_view_as_blocks_post_and_allows_logout(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        ac = Client()
+        ac.force_login(self.admin)
+        va = ac.get(reverse('composn:admin_user_view_as', args=[self.member.pk]))
+        self.assertEqual(va.status_code, 302)
+        token = parse_qs(urlsplit(va['Location']).query).get('_view_as', [''])[0]
+        self.assertTrue(token)
+
+        orig_nick = self.member.nickname
+        r_post = ac.post(
+            reverse('composn:profile') + f'?_view_as={token}',
+            {'nickname': 'ห้ามแก้ไข'},
+        )
+        self.assertEqual(r_post.status_code, 302)
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.nickname, orig_nick)
+
+        # POST ไปยัง /logout/ ในโหมด View-As ต้องได้รับอนุญาตและไม่ทำให้ Admin หลุด
+        r_out = ac.post(reverse('composn:logout') + f'?_view_as={token}')
+        self.assertEqual(r_out.status_code, 200)
+        self.assertIn('ปิดโหมดดูมุมมองผู้ใช้แล้ว', r_out.content.decode('utf-8'))
+        self.assertEqual(ac.get(reverse('composn:admin_dashboard')).status_code, 200)
+
+    def test_camp2_code_lockout_canonicalizes_with_camp1_code(self):
+        from composn.security import check_login_lockout
+
+        anon = Client()
+        login_url = reverse('composn:login')
+        with override_settings(LOGIN_MAX_FAILURES_PER_USER=5, LOGIN_MAX_FAILURES_PER_IP=50):
+            # ผิดสลับกันระหว่าง camp1_code (3 ครั้ง) และ camp2_code (2 ครั้ง) ต้องนับรวมเป็นบัญชีเดียวกัน
+            for _ in range(3):
+                anon.post(login_url, {'username': '69DS10', 'password': 'wrong'})
+            for _ in range(2):
+                anon.post(login_url, {'username': '69KM10', 'password': 'wrong'})
+
+            res1 = check_login_lockout('69DS10', '127.0.0.3')
+            res2 = check_login_lockout('69KM10', '127.0.0.4')
+            self.assertTrue(res1['locked'])
+            self.assertTrue(res2['locked'])
+            self.assertEqual(res1['target'], '69DS10')
+            self.assertEqual(res2['target'], '69DS10')
+            self.assertEqual(anon.post(login_url, {'username': '69KM10', 'password': '69DS10'}).status_code, 429)
+
+    def test_user_detail_thai_audit_labels_and_be_dates(self):
+        from composn.audit import ACTION_LABELS, log_action
+
+        self.member.birth_date = date(2009, 5, 14)
+        self.member.save(update_fields=['birth_date'])
+        log_action(self.admin, 'update_user', target=self.member, new_value={'note': 'tested'})
+
+        ac = Client()
+        ac.force_login(self.admin)
+        resp = ac.get(reverse('composn:admin_user_detail', args=[self.member.pk]))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn(ACTION_LABELS['update_user'], html)
+        self.assertIn('2552', html)
+
+
+class NewWorkflowAnnouncementsAndSecurityTests(TestCase):
+    def setUp(self):
+        self.setting = SystemSetting.get()
+        self.setting.current_academic_year = 2569
+        self.setting.save()
+        self.admin = User.objects.get(camp1_code='admin')
+        self.admin.set_password('AdminPass123!')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+    def test_exam_code_7col_import_column_mismatch_and_assign_camp1(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .excel import preview_students, import_students_from_preview
+
+        # ไฟล์ 7 คอลัมน์มาตรฐาน + คอลัมน์ไม่รู้จัก (แจ้งเตือน column mismatch)
+        buf = make_xlsx(
+            ['รหัสสอบ', 'ชื่อ-นามสกุล', 'ระดับชั้น', 'โรงเรียน', 'วันเดือนปีเกิด', 'เบอร์โทรนักเรียน', 'เบอร์โทรผู้ปกครอง', 'คอลัมน์เกิน'],
+            [
+                ['EX-10', 'ด.ช.สิบ ทดสอบ', 'ม.4', 'เทพศิรินทร์', '10/05/2553', '0811111110', '0891111110', 'xyz'],
+                ['EX-2', 'ด.ช.สอง ทดสอบ', 'ม.4', 'สวนกุหลาบ', '12/06/2553', '0811111112', '0891111112', 'abc'],
+            ],
+        )
+        uploaded = SimpleUploadedFile('students7.xlsx', buf.getvalue(),
+                                      content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        prev = preview_students(uploaded)
+        self.assertTrue(any('คอลัมน์เกิน' in w for w in prev['ignored_columns']))
+        res = import_students_from_preview({'rows': prev['rows'], 'present_fields': prev['present_fields']})
+        self.assertEqual(res['created'], 2)
+
+        u10 = User.objects.get(exam_code='EX-10')
+        u2 = User.objects.get(exam_code='EX-2')
+        self.assertFalse(u10.has_camp1_code)
+        self.assertFalse(u10.has_usable_password())
+
+        ac = Client()
+        ac.force_login(self.admin)
+        # หน้ากำหนดรหัสค่าย 1 เรียง EX-2 ก่อน EX-10 (natural sort)
+        resp_get = ac.get(reverse('composn:admin_assign_camp1') + '?year=2569&center=DS')
+        self.assertEqual(resp_get.status_code, 200)
+        html = resp_get.content.decode('utf-8')
+        self.assertLess(html.index('EX-2<'), html.index('EX-10<'))
+
+        ac.post(reverse('composn:admin_assign_camp1'), {'action': 'confirm_assign', 'year': '2569', 'center': 'DS'})
+        u2.refresh_from_db()
+        u10.refresh_from_db()
+        self.assertEqual(u2.camp1_code, '69DS01')
+        self.assertEqual(u10.camp1_code, '69DS02')
+
+        # หากมีรหัสค่าย 2 แล้ว ห้ามยกเลิกรหัสค่าย 1
+        u2.camp2_code = '69KM01'
+        u2.save(update_fields=['camp2_code'])
+        ac.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'cancel_assign', 'year': '2569', 'center': 'DS', 'admin_password': 'AdminPass123!',
+        })
+        u2.refresh_from_db()
+        self.assertEqual(u2.camp1_code, '69DS01')
+
+        # เคลียร์ camp2_code -> ยกเลิกได้ด้วยรหัสผ่าน Admin
+        u2.camp2_code = None
+        u2.save(update_fields=['camp2_code'])
+        ac.post(reverse('composn:admin_assign_camp1'), {
+            'action': 'cancel_assign', 'year': '2569', 'center': 'DS', 'admin_password': 'AdminPass123!',
+        })
+        u2.refresh_from_db()
+        u10.refresh_from_db()
+        self.assertFalse(u2.has_camp1_code)
+        self.assertFalse(u10.has_camp1_code)
+
+    def test_exam_login_first_time_password_setup_lockout_and_popup(self):
+        from .models import AuditLog, SiteAnnouncement
+
+        ann = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_CAMP1_RULES)
+        ann.title = 'ข้อกำหนดค่าย 1 ปี 2569'
+        ann.content_html = '<p><strong>ห้ามมาสาย</strong></p>'
+        ann.is_active = True
+        ann.save()
+
+        u = User.objects.create_user(
+            'EX-69001', password=None, exam_code='EX69001',
+            birth_date=date(2010, 5, 15), parent_phone='089-876-5432',
+            academic_year=2569, first_name='นักเรียนใหม่', is_first_login=True,
+        )
+        c = Client()
+        login_url = reverse('composn:login')
+
+        # ทดสอบกรอกข้อมูลผิด -> บันทึก login_failed และล็อกเมื่อผิดเกินกำหนด
+        with override_settings(LOGIN_MAX_FAILURES_PER_USER=3, LOGIN_MAX_FAILURES_PER_IP=50):
+            for _ in range(3):
+                r_bad = c.post(login_url, {
+                    'login_mode': 'exam',
+                    'exam_code': 'EX69001',
+                    'birth_date_text': '01/01/2553',
+                    'parent_phone': '0898765432',
+                })
+                self.assertEqual(r_bad.status_code, 200)
+            self.assertEqual(AuditLog.objects.filter(action='login_failed').count(), 3)
+            r_locked = c.post(login_url, {
+                'login_mode': 'exam',
+                'exam_code': 'EX69001',
+                'birth_date_text': '15/05/2553',
+                'parent_phone': '0898765432',
+            })
+            self.assertEqual(r_locked.status_code, 429)
+
+        # ล้าง AuditLog เพื่อทดสอบ Login ครั้งแรกสำเร็จ (วันเกิด พ.ศ. 15/05/2553 = 2010-05-15)
+        AuditLog.objects.filter(action__in=('login_failed', 'login_blocked')).delete()
+        r_ok = c.post(login_url, {
+            'login_mode': 'exam',
+            'exam_code': 'EX69001',
+            'birth_date_text': '15/05/2553',
+            'parent_phone': '0898765432',
+        })
+        self.assertRedirects(r_ok, reverse('composn:change_password'))
+
+        # หน้า change_password ครั้งแรกไม่ต้องกรอก old_password
+        cp_html = c.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertNotIn('name="old_password"', cp_html)
+        r_set = c.post(reverse('composn:change_password'), {
+            'new_password1': 'MySafePass#2569',
+            'new_password2': 'MySafePass#2569',
+        })
+        self.assertRedirects(r_set, reverse('composn:home'), fetch_redirect_response=False)
+
+        # เข้าหน้าแรกหลังตั้งรหัสผ่าน -> แสดง Floating Popup TAB 1 และกดรับทราบ
+        prof_html = c.get(reverse('composn:profile')).content.decode('utf-8')
+        self.assertIn('id="camp1RulesFirstLoginModal"', prof_html)
+        self.assertIn('ห้ามมาสาย', prof_html)
+        ack_resp = c.post(reverse('composn:member_camp1_rules_ack'))
+        self.assertEqual(ack_resp.status_code, 200)
+        u.refresh_from_db()
+        self.assertFalse(u.is_first_login)
+        self.assertTrue(u.has_seen_camp1_rules)
+
+        # หลังตั้งรหัสผ่านแล้ว ห้ามใช้แท็บนักเรียนใหม่ (exam) ซ้ำ และต้องเข้าทางปกติด้วย exam_code ได้
+        c2 = Client()
+        r_exam_again = c2.post(login_url, {
+            'login_mode': 'exam',
+            'exam_code': 'EX69001',
+            'birth_date_text': '15/05/2553',
+            'parent_phone': '0898765432',
+        })
+        self.assertEqual(r_exam_again.status_code, 200)
+        self.assertIn('ตั้งรหัสผ่านแล้ว', r_exam_again.content.decode('utf-8'))
+
+        r_std = c2.post(login_url, {'login_mode': 'standard', 'username': 'EX69001', 'password': 'MySafePass#2569'})
+        self.assertRedirects(r_std, reverse('composn:home'), fetch_redirect_response=False)
+
+    def test_student_deletion_rules_and_password_confirmation(self):
+        unassigned = User.objects.create_user(
+            'EX-DEL1', password=None, exam_code='EXDEL1', academic_year=2569, first_name='ยังไม่มีรหัสค่าย',
+        )
+        with_c1 = make_member('69DS71', year=2569, first_name='มีรหัสค่าย1')
+        with_c2 = make_member('69DS72', year=2569, camp2='69KM72', first_name='มีรหัสค่าย2')
+
+        self.assertTrue(unassigned.can_be_deleted)
+        self.assertFalse(with_c1.can_be_deleted)
+        self.assertFalse(with_c2.can_be_deleted)
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # ปุ่มลบซ่อนบนหน้า user_detail สำหรับนักเรียนที่มีรหัสค่าย 1 / 2 แต่แสดงสำหรับยังไม่มีรหัสค่าย
+        self.assertNotIn('data-bs-target="#detailDeleteModal"', ac.get(reverse('composn:admin_user_detail', args=[with_c1.pk])).content.decode('utf-8'))
+        self.assertNotIn('data-bs-target="#detailDeleteModal"', ac.get(reverse('composn:admin_user_detail', args=[with_c2.pk])).content.decode('utf-8'))
+        self.assertIn('data-bs-target="#detailDeleteModal"', ac.get(reverse('composn:admin_user_detail', args=[unassigned.pk])).content.decode('utf-8'))
+
+        # ยิง POST ลบนักเรียนที่มีรหัสค่าย 1 / 2 -> ถูกปฏิเสธทั้งเดี่ยวและกลุ่ม
+        ac.post(reverse('composn:admin_user_delete', args=[with_c1.pk]), {'admin_password': 'AdminPass123!'})
+        ac.post(reverse('composn:admin_user_delete', args=[with_c2.pk]), {'admin_password': 'AdminPass123!'})
+        ac.post(reverse('composn:admin_users_bulk_action'), {
+            'bulk_action': 'delete',
+            'user_ids': [with_c1.pk, with_c2.pk],
+            'admin_password': 'AdminPass123!',
+        })
+        self.assertTrue(User.objects.filter(pk=with_c1.pk).exists())
+        self.assertTrue(User.objects.filter(pk=with_c2.pk).exists())
+
+        # นักเรียนที่ยังไม่มีรหัสค่าย: รหัสผ่าน Admin ผิด -> ไม่ลบ, รหัสผ่านถูก -> ลบสำเร็จ
+        ac.post(reverse('composn:admin_user_delete', args=[unassigned.pk]), {'admin_password': 'wrong'})
+        self.assertTrue(User.objects.filter(pk=unassigned.pk).exists())
+        ac.post(reverse('composn:admin_user_delete', args=[unassigned.pk]), {'admin_password': 'AdminPass123!'})
+        self.assertFalse(User.objects.filter(pk=unassigned.pk).exists())
+
+    def test_admin_3_tab_announcements_xss_sanitization_and_image_upload(self):
+        import io as pyio
+        import tempfile
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import SiteAnnouncement
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        for key in (SiteAnnouncement.KEY_CAMP1_RULES, SiteAnnouncement.KEY_THEORY_EXAM, SiteAnnouncement.KEY_PRACTICE_EXAM):
+            r = ac.get(reverse('composn:admin_announcements') + f'?tab={key}')
+            self.assertEqual(r.status_code, 200)
+
+        # ล้าง XSS ก่อนบันทึก
+        ac.post(reverse('composn:admin_announcements'), {
+            'key': SiteAnnouncement.KEY_THEORY_EXAM,
+            'title': 'ข้อกำหนดทฤษฎี',
+            'is_active': '1',
+            'content_html': '<p><strong>ห้ามนำโทรศัพท์เข้า</strong></p><script>alert(1)</script><img src="/media/announcements/a.png" onerror="alert(2)"><a href="javascript:alert(3)">bad</a>',
+        })
+        ann = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_THEORY_EXAM)
+        self.assertIn('<strong>ห้ามนำโทรศัพท์เข้า</strong>', ann.content_html)
+        self.assertIn('/media/announcements/a.png', ann.content_html)
+        self.assertNotIn('<script', ann.content_html)
+        self.assertNotIn('onerror', ann.content_html)
+        self.assertNotIn('javascript:', ann.content_html)
+
+        # ทดสอบอัปโหลดรูปภาพประกาศ
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            bad_file = SimpleUploadedFile('bad.txt', b'not-an-image', content_type='text/plain')
+            r_bad = ac.post(reverse('composn:admin_announcement_upload_image'), {'image': bad_file})
+            self.assertEqual(r_bad.status_code, 400)
+
+            img_buf = pyio.BytesIO()
+            Image.new('RGB', (20, 20), (10, 120, 200)).save(img_buf, format='PNG')
+            good_img = SimpleUploadedFile('ann.png', img_buf.getvalue(), content_type='image/png')
+            r_ok = ac.post(reverse('composn:admin_announcement_upload_image'), {'image': good_img})
+            self.assertEqual(r_ok.status_code, 200)
+            data = r_ok.json()
+            self.assertTrue(data['ok'])
+            self.assertTrue(data['url'].startswith('/media/announcements/'))
+
+    def test_exam_seating_modals_and_camp2_menu_url_hiding(self):
+        from food.models import (ExamRoom, ExamSeat, ExamSeatingPlan, ExamSeatingPlanRoom,
+                                 ExamSeatAssignment, TrainingDate)
+        from .models import SiteAnnouncement
+
+        m_c1 = make_member('69DS41', year=2569)
+        m_c2 = make_member('69DS42', year=2569, camp2='69KM42')
+
+        # ตั้งประกาศทั้ง 3 แท็บ
+        for key, title, body in [
+            (SiteAnnouncement.KEY_CAMP1_RULES, 'กฎค่าย 1', '<p>กฎค่าย 1</p>'),
+            (SiteAnnouncement.KEY_THEORY_EXAM, 'กฎสอบทฤษฎี', '<p>ข้อกำหนดทฤษฎี</p>'),
+            (SiteAnnouncement.KEY_PRACTICE_EXAM, 'กฎสอบปฏิบัติ', '<p>ข้อกำหนดปฏิบัติ</p>'),
+        ]:
+            a = SiteAnnouncement.get_by_key(key)
+            a.title, a.content_html, a.is_active = title, body, True
+            a.save()
+
+        td1 = TrainingDate.objects.create(academic_year=2569, date=date(2026, 10, 1),
+                                          event_type=TrainingDate.TYPE_EXAM, exam_type=TrainingDate.EXAM_TYPE_THEORY)
+        td2 = TrainingDate.objects.create(academic_year=2569, date=date(2026, 10, 2),
+                                          event_type=TrainingDate.TYPE_EXAM, exam_type=TrainingDate.EXAM_TYPE_PRACTICE)
+        room = ExamRoom.objects.filter(is_active=True).first()
+        seat = room.seats.filter(is_active=True).first()
+        p_th = ExamSeatingPlan.objects.create(academic_year=2569, training_date=td1,
+                                              exam_type=ExamSeatingPlan.TYPE_THEORY, is_open=True)
+        p_pr = ExamSeatingPlan.objects.create(academic_year=2569, training_date=td2,
+                                              exam_type=ExamSeatingPlan.TYPE_PRACTICE, is_open=True)
+        pr_th = ExamSeatingPlanRoom.objects.create(plan=p_th, room=room, is_open=True)
+        pr_pr = ExamSeatingPlanRoom.objects.create(plan=p_pr, room=room, is_open=True)
+        ExamSeatAssignment.objects.create(plan=p_th, plan_room=pr_th, seat=seat, user=m_c1)
+        ExamSeatAssignment.objects.create(plan=p_pr, plan_room=pr_pr, seat=seat, user=m_c1)
+
+        # นักเรียนค่าย 1 (ยังไม่มีรหัสค่าย 2): เห็นเมนูและเห็น Modal ทฤษฎี/ปฏิบัติ + บัตรซ่อน d-none
+        c1 = Client()
+        c1.force_login(m_c1)
+        self.assertEqual(c1.get(reverse('composn:member_camp1_rules')).status_code, 200)
+        seat_html = c1.get(reverse('food:member_exam_seating')).content.decode('utf-8')
+        self.assertIn('id="theoryExamRuleModal"', seat_html)
+        self.assertIn('id="practiceExamRuleModal"', seat_html)
+        self.assertIn('seating-card d-none', seat_html)
+
+        # นักเรียนที่ได้รหัสค่าย 2 แล้ว: ซ่อนเมนูทั้ง 5 และเข้าถึงตรงคืน 403
+        c2 = Client()
+        c2.force_login(m_c2)
+        prof_c2 = c2.get(reverse('composn:profile')).content.decode('utf-8')
+        sidebar_c2 = prof_c2[prof_c2.index('id="sidebar"'):prof_c2.index('class="main-content"')]
+        for hidden_url in (
+            reverse('composn:member_camp1_rules'),
+            reverse('food:member_training_schedule'),
+            reverse('food:member_exam_seating'),
+            reverse('food:my_food'),
+            reverse('activities:student_lobby'),
+        ):
+            self.assertNotIn(f'href="{hidden_url}"', sidebar_c2)
+            self.assertEqual(c2.get(hidden_url).status_code, 403, hidden_url)
+        self.assertEqual(c2.get(reverse('food:my_selections')).status_code, 403)
+
+    def test_security_hardening_media_headers_audit_and_scores(self):
+        from decimal import Decimal
+        from pathlib import Path
+        import tempfile
+        from food.models import ScoreCategory
+        from food.services import save_score
+        from .models import AuditLog
+
+        m1 = make_member('69DS61', year=2569)
+        m2 = make_member('69DS62', year=2569)
+        cat = ScoreCategory.objects.create(name='Midterm', academic_year=2569, weight=50, default_max_score=100)
+        save_score(m1, cat, 1, Decimal('88'), Decimal('100'), recorded_by=self.admin)
+
+        staff_no_score = User.objects.create_user(
+            'st_noscore', 'StaffPass123!', role=User.ROLE_STAFF,
+            staff_can_view_users=True, staff_can_scores=False, is_first_login=False,
+        )
+
+        # 1. Media IDOR & traversal & SecurityHeaders
+        with tempfile.TemporaryDirectory() as tmpdir, override_settings(MEDIA_ROOT=tmpdir):
+            prof_dir = Path(tmpdir) / 'profiles'
+            prof_dir.mkdir(parents=True, exist_ok=True)
+            (prof_dir / 'm1.jpg').write_bytes(b'm1-secret-photo')
+            m1.profile_photo.name = 'profiles/m1.jpg'
+            m1.save(update_fields=['profile_photo'])
+
+            sys_dir = Path(tmpdir) / 'system'
+            sys_dir.mkdir(parents=True, exist_ok=True)
+            (sys_dir / 'logo.png').write_bytes(b'public-logo')
+
+            anon = Client()
+            self.assertEqual(anon.get('/media/profiles/m1.jpg').status_code, 403)
+            self.assertEqual(anon.get('/media/../secret.txt').status_code, 403)
+            self.assertEqual(anon.get('/media/.env').status_code, 403)
+            logo_r = anon.get('/media/system/logo.png')
+            self.assertEqual(logo_r.status_code, 200)
+            logo_r.close()
+
+            c_m2 = Client()
+            c_m2.force_login(m2)
+            self.assertEqual(c_m2.get('/media/profiles/m1.jpg').status_code, 403)
+
+            c_m1 = Client()
+            c_m1.force_login(m1)
+            own_r = c_m1.get('/media/profiles/m1.jpg')
+            self.assertEqual(own_r.status_code, 200)
+            self.assertIn('no-store', own_r.get('Cache-Control', ''))
+            own_r.close()
+
+        # 2. user_detail ซ่อนคะแนนสำหรับ Staff ที่ไม่มีสิทธิ์ can_scores + ตรวจสอบ Cache/Security Headers
+        sc = Client()
+        sc.force_login(staff_no_score)
+        detail_r = sc.get(reverse('composn:admin_user_detail', args=[m1.pk]))
+        self.assertEqual(detail_r.status_code, 200)
+        self.assertNotIn('คะแนนรวม', detail_r.content.decode('utf-8'))
+        self.assertIn('no-store', detail_r.get('Cache-Control', ''))
+        self.assertEqual(detail_r.get('Referrer-Policy'), 'same-origin')
+        self.assertIn('camera=()', detail_r.get('Permissions-Policy', ''))
+
+        # 3. Direct URL คะแนน/Admin -> 302 สำหรับ anon และ 403 + AuditLog('unauthorized_access') สำหรับ member
+        anon2 = Client()
+        cm1 = Client()
+        cm1.force_login(m1)
+        for url in (reverse('food:staff_scores'), reverse('food:score_summary'), reverse('food:score_announcement')):
+            self.assertEqual(anon2.get(url).status_code, 302)
+            self.assertEqual(cm1.get(url).status_code, 403)
+        self.assertTrue(AuditLog.objects.filter(user=m1, action='unauthorized_access').exists())
+
+
+class SecurityHardeningAndDashboardSectionTests(TestCase):
+    def setUp(self):
+        self.setting = SystemSetting.get()
+        self.setting.current_academic_year = 2569
+        self.setting.exam_login_open = True
+        self.setting.save()
+        self.admin = User.objects.get(camp1_code='admin')
+        self.admin.set_password('AdminPass123!')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+    def test_django_admin_login_redirect_and_logout_csrf_protection(self):
+        # 1. /django-admin/login/ ต้องไม่แสดงฟอร์มล็อกอินดิบของ Django แต่ส่งไป composn:login (ผ่าน lockout & audit)
+        anon = Client()
+        r_adm = anon.get('/django-admin/login/')
+        if settings.ENABLE_DJANGO_ADMIN:
+            self.assertEqual(r_adm.status_code, 302)
+            self.assertTrue(r_adm['Location'].startswith(reverse('composn:login')))
+        else:
+            self.assertEqual(r_adm.status_code, 404)
+
+        # 2. นักเรียนที่ Login แล้วเข้า /django-admin/ ต้องได้ 403 หรือ 404
+        m = make_member('69DS11', year=2569)
+        mc = Client()
+        mc.force_login(m)
+        self.assertIn(mc.get('/django-admin/login/').status_code, (403, 404))
+
+        # 3. GET /logout/?timeout=1 ต้องไม่ทำให้ผู้ใช้ออกจากระบบ (กัน Logout CSRF)
+        r_get_logout = mc.get(reverse('composn:logout') + '?timeout=1')
+        self.assertEqual(r_get_logout.status_code, 302)
+        self.assertTrue(mc.get(reverse('composn:profile')).status_code == 200)
+
+        # POST /logout/ พร้อม timeout=1 ต้องออกจากระบบสำเร็จและพากลับ /login/?timeout=1
+        r_post_logout = mc.post(reverse('composn:logout'), {'timeout': '1'})
+        self.assertRedirects(r_post_logout, reverse('composn:login') + '?timeout=1', fetch_redirect_response=False)
+        self.assertEqual(mc.get(reverse('composn:profile')).status_code, 302)
+
+    def test_certificate_ref_code_entropy_and_rate_limit(self):
+        from django.core.cache import cache
+        from food.models import CertificateRecord
+
+        code = CertificateRecord._generate_ref_code(2569, 'S', '69DS01')
+        # รูปแบบใหม่ DSPOSN-2569-S-69DS01-<12 hex chars>
+        self.assertRegex(code, r'^DSPOSN-2569-S-69DS01-[A-F0-9]{12}$')
+
+        c = Client()
+        verify_url = reverse('food:certificate_verify_index')
+        with override_settings(CACHES={
+            'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'cert-rl-test'},
+        }):
+            cache.clear()
+            for _ in range(30):
+                self.assertEqual(c.get(verify_url).status_code, 200)
+            r_limited = c.get(verify_url)
+            self.assertEqual(r_limited.status_code, 429)
+            self.assertIn('ตรวจสอบเกินจำนวนครั้ง', r_limited.content.decode('utf-8'))
+            cache.clear()
+
+    def test_exam_login_tab_toggle_and_dashboard_sections_and_unassigned_banner(self):
+        # 1. ปิดแท็บ "นักเรียนใหม่ (รหัสสอบ)" จาก Dashboard -> หน้า login ซ่อนแท็บและปฏิเสธ POST login_mode=exam
+        u_exam = User.objects.create_user(
+            'EX-888', password=None, exam_code='EX888',
+            birth_date=date(2010, 5, 15), parent_phone='0891112222',
+            academic_year=2569, first_name='รอกำหนด', is_first_login=True,
+        )
+        ac = Client()
+        ac.force_login(self.admin)
+        ac.post(reverse('composn:admin_dashboard'), {'action': 'dash_toggle_exam_login', 'year': '2569'})
+        self.setting.refresh_from_db()
+        self.assertFalse(self.setting.exam_login_open)
+
+        anon = Client()
+        login_html = anon.get(reverse('composn:login')).content.decode('utf-8')
+        self.assertNotIn('id="tab-exam-btn"', login_html)
+        r_blocked = anon.post(reverse('composn:login'), {
+            'login_mode': 'exam', 'exam_code': 'EX888',
+            'birth_date_text': '15/05/2553', 'parent_phone': '0891112222',
+        })
+        self.assertEqual(r_blocked.status_code, 200)
+        self.assertIn('ปิดการเข้าสู่ระบบด้วยรหัสสอบชั่วคราว', r_blocked.content.decode('utf-8'))
+
+        # เปิดกลับ
+        ac.post(reverse('composn:admin_dashboard'), {'action': 'dash_toggle_exam_login', 'year': '2569'})
+        self.setting.refresh_from_db()
+        self.assertTrue(self.setting.exam_login_open)
+
+        # 2. ตรวจแบนเนอร์เตือนนักเรียนที่ยังใช้รหัสสอบ on Dashboard + Score + Attendance + Exam Seating
+        for url in (
+            reverse('composn:admin_dashboard') + '?year=2569',
+            reverse('food:staff_scores') + '?year=2569',
+            reverse('food:staff_attendance') + '?year=2569',
+            reverse('food:exam_seating') + '?year=2569',
+        ):
+            html = ac.get(url).content.decode('utf-8')
+            self.assertIn('รอกำหนดรหัสค่าย 1', html, url)
+            self.assertIn(reverse('composn:admin_assign_camp1'), html, url)
+
+        # 3. ตรวจปุ่มซ่อน/เปิดส่วน และ Preset บน Dashboard
+        r_hide = ac.post(reverse('composn:admin_dashboard'), {
+            'action': 'dash_toggle_widget', 'year': '2569', 'widget_key': 'recent_logs',
+        }, follow=True)
+        html_hide = r_hide.content.decode('utf-8')
+        self.assertNotIn('id="widget-recent_logs"', html_hide)
+        self.assertIn('ส่วนที่ปิดซ่อนอยู่ (1)', html_hide)
+
+        r_show = ac.post(reverse('composn:admin_dashboard'), {
+            'action': 'dash_toggle_widget', 'year': '2569', 'widget_key': 'recent_logs',
+        }, follow=True)
+        self.assertIn('id="widget-recent_logs"', r_show.content.decode('utf-8'))
+
+        r_preset = ac.post(reverse('composn:admin_dashboard'), {
+            'action': 'dash_apply_preset', 'year': '2569', 'preset': 'control',
+        }, follow=True)
+        html_preset = r_preset.content.decode('utf-8')
+        self.assertIn('id="widget-quick_toggles"', html_preset)
+        self.assertIn('id="widget-kpi_overview"', html_preset)
+        self.assertIn('id="widget-school_requests"', html_preset)
+        self.assertNotIn('id="widget-student_summary"', html_preset)
+        self.assertIsNotNone(u_exam.pk)
+
+
+class HeaderBasedImportAndTemplateTests(TestCase):
+    def setUp(self):
+        self.setting = SystemSetting.get()
+        self.setting.current_academic_year = 2569
+        self.setting.save()
+        self.admin = User.objects.get(camp1_code='admin')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.ac = Client()
+        self.ac.force_login(self.admin)
+
+    def test_student_import_templates_and_punctuated_shuffled_headers(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+
+        for lang_qs in ('', '?lang=en'):
+            resp = self.ac.get(reverse('composn:admin_template_students') + lang_qs)
+            self.assertEqual(resp.status_code, 200)
+            wb = load_workbook(io.BytesIO(resp.content))
+            self.assertEqual(len(wb.worksheets), 2)
+            wb.close()
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['รายชื่อผู้ผ่านการคัดเลือก'])
+        ws.append([''])
+        ws.append(['ลำดับ', 'เบอร์โทรผู้ปกครอง :', 'ชื่อ-นามสกุล *', 'โรงเรียน (ปัจจุบัน)', 'รหัสสอบ (บังคับ)*', 'ระดับชั้น', 'วัน/เดือน/ปี เกิด'])
+        ws.append([1, '0891234567', 'ด.ช.ธีรภัทร ใจสู้', 'สวนกุหลาบวิทยาลัย', 'EX9901', 'ม.3', '12/04/2554'])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        r_prev = self.ac.post(reverse('composn:admin_import_students'), {
+            'action': 'preview',
+            'file': SimpleUploadedFile('stu_punct.xlsx', buf.getvalue(),
+                                       content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        })
+        self.assertEqual(r_prev.status_code, 200)
+        prev = r_prev.context['preview']
+        self.assertEqual(prev['valid_count'], 1)
+        self.assertTrue(any('ลำดับ' in ig for ig in prev['ignored_columns']))
+
+        r_conf = self.ac.post(reverse('composn:admin_import_students'), {'action': 'confirm_import'})
+        self.assertEqual(r_conf.status_code, 200)
+        u = User.objects.get(exam_code='EX9901')
+        self.assertEqual(u.first_name, 'ด.ช.ธีรภัทร')
+        self.assertEqual(u.last_name, 'ใจสู้')
+        self.assertEqual(u.school_name, 'โรงเรียนสวนกุหลาบวิทยาลัย')
+        self.assertEqual(u.parent_phone, '0891234567')
+        self.assertEqual(u.birth_date, date(2011, 4, 12))
+
+    def test_rights_import_templates_shuffled_columns_and_pasted_table(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+
+        for lang_qs in ('', '?lang=en'):
+            resp = self.ac.get(reverse('composn:admin_template_rights') + lang_qs)
+            self.assertEqual(resp.status_code, 200)
+            wb = load_workbook(io.BytesIO(resp.content))
+            self.assertEqual(len(wb.worksheets), 2)
+            wb.close()
+
+        m1 = make_member('68DS31', year=2568, level='ม.3')
+        m2 = make_member('68DS32', year=2568, level='ม.4')
+        m3 = make_member('68DS33', year=2568, level='ม.5')
+
+        # Excel ที่มีแถวหัวเรื่อง + คอลัมน์เรียงสลับกัน (รหัสค่าย 1 อยู่คอลัมน์ D)
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['รายชื่อนักเรียนขอใช้สิทธิ์ค่าย 1 ปีการศึกษา 2569'])
+        ws.append(['ลำดับ', 'ชื่อ-นามสกุล', 'โรงเรียน', 'รหัสค่าย 1 (บังคับ)'])
+        ws.append([1, 'สมชาย ใจดี', 'รร.ทดสอบ', '68DS31'])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        r_prev = self.ac.post(reverse('composn:admin_import_rights'), {
+            'action': 'preview',
+            'year': '2569',
+            'file': SimpleUploadedFile('rights_shuffled.xlsx', buf.getvalue(),
+                                       content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        })
+        self.assertEqual(r_prev.status_code, 200)
+        prev = r_prev.context['preview']
+        self.assertEqual(prev['valid_count'], 1)
+        self.assertEqual(prev['rows'][0]['camp1_code'], '68DS31')
+        self.assertEqual(prev['matched_columns'][0]['col_letter'], 'D')
+        self.assertEqual(len(prev['ignored_columns']), 3)
+
+        r_conf = self.ac.post(reverse('composn:admin_import_rights'), {
+            'action': 'confirm_import',
+            'year': '2569',
+        })
+        self.assertEqual(r_conf.status_code, 200)
+        self.assertEqual(m1.rights_used_count(), 1)
+
+        # CSV ที่มีคอลัมน์เรียงสลับกัน (camp1_code อยู่คอลัมน์ที่ 3)
+        csv_bytes = 'no,full_name,camp1_code\n1,สมหญิง รักดี,68DS32\n'.encode('utf-8-sig')
+        r_csv = self.ac.post(reverse('composn:admin_import_rights'), {
+            'action': 'preview',
+            'year': '2569',
+            'file': SimpleUploadedFile('rights.csv', csv_bytes, content_type='text/csv'),
+        })
+        self.assertEqual(r_csv.status_code, 200)
+        self.assertEqual(r_csv.context['preview']['valid_count'], 1)
+        self.assertEqual(r_csv.context['preview']['rows'][0]['camp1_code'], '68DS32')
+        self.ac.post(reverse('composn:admin_import_rights'), {'action': 'confirm_import', 'year': '2569'})
+        self.assertEqual(m2.rights_used_count(), 1)
+
+        # วางตารางแบบมีหัวคอลัมน์ใน textarea
+        r_paste = self.ac.post(reverse('composn:admin_import_rights'), {
+            'action': 'preview',
+            'year': '2569',
+            'raw_codes': 'ชื่อ-นามสกุล\tรหัสใช้สิทธิ์\nทดสอบ\t68DS33',
+        })
+        self.assertEqual(r_paste.status_code, 200)
+        self.assertEqual(r_paste.context['preview']['valid_count'], 1)
+        self.assertEqual(r_paste.context['preview']['rows'][0]['camp1_code'], '68DS33')
+        self.ac.post(reverse('composn:admin_import_rights'), {'action': 'confirm_import', 'year': '2569'})
+        self.assertEqual(m3.rights_used_count(), 1)
+
+    def test_score_import_templates_shuffled_headers_csv_and_header_paste(self):
+        from decimal import Decimal
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+        from food.models import Score, ScoreCategory
+
+        cat_main = ScoreCategory.objects.create(name='ปฏิบัติการทดลอง', academic_year=2569, weight=30, default_max_score=45)
+        sub1 = ScoreCategory.objects.create(name='Lab 1', parent=cat_main, academic_year=2569, weight=10, default_max_score=10, order=1)
+        sub2 = ScoreCategory.objects.create(name='Lab 2', parent=cat_main, academic_year=2569, weight=20, default_max_score=20, order=2)
+        sub3 = ScoreCategory.objects.create(name='Lab 3', parent=cat_main, academic_year=2569, weight=15, default_max_score=15, order=3)
+
+        # 1. ทดสอบ Template กรณียังไม่มีนักเรียน (มีแถวตัวอย่าง 2 แถว + 2 ชีต) และกรณีมีนักเรียนจริง
+        for lang_qs in ('', '?lang=en'):
+            r_tpl_empty = self.ac.get(reverse('food:staff_scores_template') + f'?year=2569&main_id={cat_main.pk}' + ('&lang=en' if lang_qs else ''))
+            self.assertEqual(r_tpl_empty.status_code, 200)
+            wb_e = load_workbook(io.BytesIO(r_tpl_empty.content))
+            self.assertEqual(len(wb_e.worksheets), 2)
+            self.assertGreaterEqual(len(list(wb_e.worksheets[0].iter_rows(values_only=True))), 3)
+            wb_e.close()
+
+        m1 = make_member('69DS71', year=2569, level='ม.4', first_name='กิตติ', last_name='เก่งมาก')
+        m2 = make_member('69DS72', year=2569, level='ม.4', first_name='ณัฐพร', last_name='ดีเลิศ')
+
+        r_tpl_th = self.ac.get(reverse('food:staff_scores_template') + f'?year=2569&main_id={cat_main.pk}')
+        wb_th = load_workbook(io.BytesIO(r_tpl_th.content))
+        ws_th = wb_th.worksheets[0]
+        rows_th = list(ws_th.iter_rows(values_only=True))
+        self.assertEqual(rows_th[0][:2], ('รหัสค่าย 1', 'ชื่อ-นามสกุล'))
+        self.assertTrue(any(r[0] == '69DS71' for r in rows_th[1:]))
+        wb_th.close()
+
+        # Round-trip จาก Template ภาษาอังกฤษ
+        r_tpl_en = self.ac.get(reverse('food:staff_scores_template') + f'?year=2569&main_id={cat_main.pk}&lang=en')
+        wb_en = load_workbook(io.BytesIO(r_tpl_en.content))
+        ws_en = wb_en.worksheets[0]
+        for r_idx in range(2, ws_en.max_row + 1):
+            if ws_en.cell(r_idx, 1).value == '69DS71':
+                ws_en.cell(r_idx, 3).value = 8.5
+                ws_en.cell(r_idx, 4).value = 17
+                ws_en.cell(r_idx, 5).value = 12
+        buf_rt = io.BytesIO()
+        wb_en.save(buf_rt)
+        wb_en.close()
+        res_rt = self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+            'excel_file': SimpleUploadedFile('tpl_en.xlsx', buf_rt.getvalue(),
+                                             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        })
+        self.assertIn('show_preview=1', res_rt.url)
+        self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'confirm_import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+        })
+        self.assertEqual(Score.objects.get(user=m1, category=sub1, exam_no=1).score, Decimal('8.5'))
+        self.assertEqual(Score.objects.get(user=m1, category=sub2, exam_no=1).score, Decimal('17'))
+        self.assertEqual(Score.objects.get(user=m1, category=sub3, exam_no=1).score, Decimal('12'))
+
+        # 2. อัปโหลด Excel ที่สลับลำดับคอลัมน์ทั้งหมด + มีคอลัมน์ 'ชื่อโรงเรียน' และ 'ห้อง' (ตัวเลข) + ขาด Lab 3
+        wb_shuf = Workbook()
+        ws_s = wb_shuf.active
+        ws_s.append(['รายงานผลคะแนนปฏิบัติการ'])
+        ws_s.append(['ชื่อโรงเรียน', 'Lab 2 (เต็ม 20)', 'ห้อง', 'รหัสค่าย 1', 'Lab 1'])
+        ws_s.append(['รร.ทดสอบ', 19, 101, '69DS72', 9])
+        buf_s = io.BytesIO()
+        wb_shuf.save(buf_s)
+
+        res_shuf = self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+            'excel_file': SimpleUploadedFile('shuf_scores.xlsx', buf_s.getvalue(),
+                                             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        })
+        prev_sess = self.ac.session['score_import_preview']['data']
+        self.assertTrue(prev_sess['has_header'])
+        self.assertEqual([mc['sub_col_pk'] for mc in prev_sess['matched_cols']], [sub1.pk, sub2.pk])
+        self.assertTrue(all(mc['method'] == 'name' for mc in prev_sess['matched_cols']))
+        # Lab 3 ต้องถูกแจ้งว่าขาด ไม่ใช่ไปจับคู่กับคอลัมน์ 'ห้อง' (101)
+        self.assertEqual([ms['pk'] for ms in prev_sess['missing_sub_cols']], [sub3.pk])
+        self.assertEqual(prev_sess['identity_info']['name_col'], '')
+        self.assertEqual(prev_sess['valid_count'], 1)
+
+        self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'confirm_import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+        })
+        self.assertEqual(Score.objects.get(user=m2, category=sub1, exam_no=1).score, Decimal('9'))
+        self.assertEqual(Score.objects.get(user=m2, category=sub2, exam_no=1).score, Decimal('19'))
+        self.assertFalse(Score.objects.filter(user=m2, category=sub3, exam_no=1).exists())
+
+        # 3. อัปโหลด CSV ที่สลับลำดับคอลัมน์
+        csv_data = 'Lab 3,ชื่อ-นามสกุล,Lab 1\n14.5,ณัฐพร ดีเลิศ,9.5\n'.encode('utf-8-sig')
+        res_csv = self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+            'excel_file': SimpleUploadedFile('scores.csv', csv_data, content_type='text/csv'),
+        })
+        self.assertIn('show_preview=1', res_csv.url)
+        self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'confirm_import_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+        })
+        self.assertEqual(Score.objects.get(user=m2, category=sub1, exam_no=1).score, Decimal('9.5'))
+        self.assertEqual(Score.objects.get(user=m2, category=sub3, exam_no=1).score, Decimal('14.5'))
+
+        # 4. Paste ตารางที่มีหัวคอลัมน์เรียงสลับกัน
+        self.ac.post(reverse('food:staff_scores') + f'?year=2569&main_id={cat_main.pk}', {
+            'action': 'paste_excel',
+            'main_id': cat_main.pk,
+            'exam_no': 1,
+            'paste_data': 'ชื่อ-นามสกุล\tLab 2\tLab 1\tรหัสค่าย 1\nกิตติ เก่งมาก\t18.5\t10\t69DS71',
+        })
+        self.assertEqual(Score.objects.get(user=m1, category=sub1, exam_no=1).score, Decimal('10'))
+        self.assertEqual(Score.objects.get(user=m1, category=sub2, exam_no=1).score, Decimal('18.5'))
+
+    def test_certificate_recipients_templates_and_shuffled_headers(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+        from food.models import CertificateRecipient
+
+        for lang_qs in ('', '?lang=en'):
+            resp = self.ac.get(reverse('food:certificate_recipients_template') + lang_qs)
+            self.assertEqual(resp.status_code, 200)
+            wb = load_workbook(io.BytesIO(resp.content))
+            self.assertEqual(len(wb.worksheets), 2)
+            wb.close()
+
+        # Excel ที่มีแถวหัวเรื่อง + คอลัมน์เรียงสลับ + หัวคอลัมน์มีวงเล็บ + คอลัมน์ส่วนเกิน
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['รายชื่อวิทยากรและคณะกรรมการ'])
+        ws.append(['ลำดับ', 'รายละเอียด (ข้อ 3)', 'โรงเรียน/จังหวัด', 'ชื่อ-นามสกุล (บังคับ)', 'ประเภท'])
+        ws.append([1, 'วิทยากรรับเชิญพิเศษ', 'ม.มหิดล นครปฐม', 'ผศ.ดร.สมศักดิ์ วิทยากร', 'วิทยากร'])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        r1 = self.ac.post(reverse('food:admin_certificates') + '?year=2569&tab=lecturer', {
+            'action': 'import_recipients',
+            'year': 2569,
+            'default_type': 'lecturer',
+            'import_file': SimpleUploadedFile('rec_shuf.xlsx', buf.getvalue(),
+                                              content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+        })
+        self.assertEqual(r1.status_code, 302)
+        rec1 = CertificateRecipient.objects.get(full_name='ผศ.ดร.สมศักดิ์ วิทยากร')
+        self.assertEqual(rec1.recipient_type, 'lecturer')
+        self.assertEqual(rec1.school_province, 'ม.มหิดล นครปฐม')
+        self.assertEqual(rec1.description, 'วิทยากรรับเชิญพิเศษ')
+
+        # CSV ที่แยกคอลัมน์และเรียงสลับกัน
+        csv_bytes = 'นามสกุล,จังหวัด,คำนำหน้า,ชื่อ,โรงเรียน\nใจงาม,กรุงเทพมหานคร,นาย,สุชาติ,โรงเรียนบดินทรเดชา\n'.encode('utf-8-sig')
+        r2 = self.ac.post(reverse('food:admin_certificates') + '?year=2569&tab=committee', {
+            'action': 'import_recipients',
+            'year': 2569,
+            'default_type': 'committee',
+            'import_file': SimpleUploadedFile('rec_split.csv', csv_bytes, content_type='text/csv'),
+        })
+        self.assertEqual(r2.status_code, 302)
+        rec2 = CertificateRecipient.objects.get(full_name='นายสุชาติ ใจงาม')
+        self.assertEqual(rec2.recipient_type, 'committee')
+        self.assertEqual(rec2.school_province, 'โรงเรียนบดินทรเดชา กรุงเทพมหานคร')
+
+
+class SystemBackupRestoreTests(TestCase):
+    """ทดสอบระบบสำรองและกู้คืนฐานข้อมูลทั้งระบบ (.zip / .sqlite3) และความปลอดภัย"""
+
+    def _make_sample_sqlite(self, path, include_admin=True, include_tables=True, extra_user=None):
+        import sqlite3
+        conn = sqlite3.connect(str(path))
+        try:
+            if include_tables:
+                conn.execute(
+                    'CREATE TABLE composn_user ('
+                    'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                    'camp1_code TEXT UNIQUE, role TEXT, is_active INTEGER)'
+                )
+                conn.execute('CREATE TABLE composn_systemsetting (id INTEGER PRIMARY KEY, name TEXT)')
+                conn.execute('CREATE TABLE django_migrations (id INTEGER PRIMARY KEY, app TEXT, name TEXT)')
+                conn.execute("INSERT INTO composn_systemsetting (id, name) VALUES (1, 'default')")
+                conn.execute("INSERT INTO django_migrations (id, app, name) VALUES (1, 'composn', '0001_initial')")
+                if include_admin:
+                    conn.execute(
+                        "INSERT INTO composn_user (camp1_code, role, is_active) VALUES ('admin', 'admin', 1)"
+                    )
+                if extra_user:
+                    conn.execute(
+                        "INSERT INTO composn_user (camp1_code, role, is_active) VALUES (?, 'member', 1)",
+                        (extra_user,),
+                    )
+            else:
+                conn.execute('CREATE TABLE unrelated (id INTEGER PRIMARY KEY, val TEXT)')
+                conn.execute("INSERT INTO unrelated (val) VALUES ('hello')")
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _read_users(self, path):
+        import sqlite3
+        conn = sqlite3.connect(str(path))
+        try:
+            return {r[0] for r in conn.execute('SELECT camp1_code FROM composn_user').fetchall()}
+        finally:
+            conn.close()
+
+    def test_create_and_restore_full_backup_zip(self):
+        import json
+        import sqlite3
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from .system_backup import create_full_backup, restore_full_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / 'db.sqlite3'
+            media_dir = root / 'media'
+            backup_dir = root / 'backups'
+            media_dir.mkdir(parents=True)
+            (media_dir / 'sub').mkdir()
+            (media_dir / 'test.txt').write_text('original-media', encoding='utf-8')
+            (media_dir / 'sub' / 'nested.txt').write_text('nested-ok', encoding='utf-8')
+
+            self._make_sample_sqlite(db_path, extra_user='69DS01')
+            zip_path = create_full_backup(db_path=db_path, media_root=media_dir, backup_dir=backup_dir)
+            self.assertTrue(zip_path.is_file())
+            self.assertEqual(zip_path.suffix, '.zip')
+
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                names = set(zf.namelist())
+                self.assertIn('db.sqlite3', names)
+                self.assertIn('media/test.txt', names)
+                self.assertIn('media/sub/nested.txt', names)
+                self.assertIn('manifest.json', names)
+                manifest = json.loads(zf.read('manifest.json').decode('utf-8'))
+                self.assertEqual(manifest['users_count'], 2)
+                self.assertEqual(manifest['media_count'], 2)
+                extracted_db = root / 'check.sqlite3'
+                extracted_db.write_bytes(zf.read('db.sqlite3'))
+                c = sqlite3.connect(str(extracted_db))
+                try:
+                    self.assertEqual(c.execute('PRAGMA integrity_check;').fetchone()[0], 'ok')
+                finally:
+                    c.close()
+
+            # แก้ไข DB และ media ปัจจุบัน
+            c = sqlite3.connect(str(db_path))
+            try:
+                c.execute("DELETE FROM composn_user WHERE camp1_code='69DS01'")
+                c.commit()
+            finally:
+                c.close()
+            (media_dir / 'test.txt').write_text('modified', encoding='utf-8')
+            (media_dir / 'extra.txt').write_text('should-be-removed', encoding='utf-8')
+
+            res = restore_full_backup(
+                zip_path, db_path=db_path, media_root=media_dir, backup_dir=backup_dir, run_migrate=False,
+            )
+            self.assertTrue(res['media_restored'])
+            self.assertEqual(res['users_count'], 2)
+            self.assertTrue(res['pre_restore_file'].startswith('pre_restore_'))
+            self.assertTrue((backup_dir / res['pre_restore_file']).is_file())
+            self.assertEqual(self._read_users(db_path), {'admin', '69DS01'})
+            self.assertEqual((media_dir / 'test.txt').read_text(encoding='utf-8'), 'original-media')
+            self.assertEqual((media_dir / 'sub' / 'nested.txt').read_text(encoding='utf-8'), 'nested-ok')
+            self.assertFalse((media_dir / 'extra.txt').exists())
+
+    def test_restore_from_raw_sqlite_preserves_media(self):
+        import tempfile
+        from pathlib import Path
+        from .system_backup import restore_full_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live_db = root / 'live.sqlite3'
+            raw_db = root / 'upload.sqlite3'
+            media_dir = root / 'media'
+            backup_dir = root / 'backups'
+            media_dir.mkdir()
+            (media_dir / 'keep.txt').write_text('keep-me', encoding='utf-8')
+
+            self._make_sample_sqlite(live_db, extra_user='OLD01')
+            self._make_sample_sqlite(raw_db, extra_user='NEW01')
+
+            res = restore_full_backup(
+                raw_db, db_path=live_db, media_root=media_dir, backup_dir=backup_dir, run_migrate=False,
+            )
+            self.assertFalse(res['media_restored'])
+            self.assertEqual(self._read_users(live_db), {'admin', 'NEW01'})
+            self.assertEqual((media_dir / 'keep.txt').read_text(encoding='utf-8'), 'keep-me')
+
+    def test_rejects_corrupt_zip_zip_slip_and_missing_admin(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from .system_backup import SystemBackupError, restore_full_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live_db = root / 'live.sqlite3'
+            media_dir = root / 'media'
+            backup_dir = root / 'backups'
+            media_dir.mkdir()
+            self._make_sample_sqlite(live_db, extra_user='SAFE01')
+
+            # 1) ไฟล์เสีย
+            corrupt = root / 'corrupt.zip'
+            corrupt.write_bytes(b'not a zip or sqlite file')
+            with self.assertRaises(SystemBackupError):
+                restore_full_backup(corrupt, db_path=live_db, media_root=media_dir, backup_dir=backup_dir, run_migrate=False)
+
+            # 2) zip-slip path traversal
+            slip = root / 'slip.zip'
+            valid_db = root / 'valid.sqlite3'
+            self._make_sample_sqlite(valid_db)
+            with zipfile.ZipFile(slip, 'w') as zf:
+                zf.write(valid_db, 'db.sqlite3')
+                zf.writestr('../evil.txt', 'pwn')
+            with self.assertRaises(SystemBackupError):
+                restore_full_backup(slip, db_path=live_db, media_root=media_dir, backup_dir=backup_dir, run_migrate=False)
+
+            # 3) DB ไม่มีตารางที่จำเป็น
+            no_tables = root / 'notables.sqlite3'
+            self._make_sample_sqlite(no_tables, include_tables=False)
+            with self.assertRaises(SystemBackupError):
+                restore_full_backup(no_tables, db_path=live_db, media_root=media_dir, backup_dir=backup_dir, run_migrate=False)
+
+            # 4) DB ไม่มี Admin ที่เปิดใช้งาน
+            no_admin = root / 'noadmin.sqlite3'
+            self._make_sample_sqlite(no_admin, include_admin=False, extra_user='69DS02')
+            with self.assertRaises(SystemBackupError):
+                restore_full_backup(no_admin, db_path=live_db, media_root=media_dir, backup_dir=backup_dir, run_migrate=False)
+
+            # DB จริงต้องไม่ถูกแก้ไข
+            self.assertEqual(self._read_users(live_db), {'admin', 'SAFE01'})
+
+    def test_backups_view_permissions_and_password_check(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        admin = User.objects.create_superuser('adm_bk', password='strongpw', is_first_login=False)
+        staff = User.objects.create_user('stf_bk', password='pass', role=User.ROLE_STAFF, is_first_login=False)
+        member = make_member('69DS88')
+
+        for u in (staff, member):
+            c = Client()
+            c.force_login(u)
+            self.assertEqual(c.get(reverse('composn:admin_backups')).status_code, 403)
+            self.assertEqual(c.post(reverse('composn:admin_backups'), {'action': 'full_backup'}).status_code, 403)
+
+        ac = Client()
+        ac.force_login(admin)
+
+        with tempfile.TemporaryDirectory() as tmp_bdir:
+            from unittest.mock import patch
+            bdir = Path(tmp_bdir)
+            with self.settings(BACKUP_DIR=bdir):
+                # กรณีฐานข้อมูล in-memory (ไม่รองรับ SQLite file backup) ต้องแสดงคำแจ้งเตือนแทน
+                resp_mem = ac.get(reverse('composn:admin_backups'))
+                self.assertEqual(resp_mem.status_code, 200)
+                self.assertIn('ใช้งานได้เฉพาะโหมดฐานข้อมูล SQLite เท่านั้น', resp_mem.content.decode('utf-8'))
+
+                # หน้า backups แสดงส่วน Full Backup/Restore เมื่อเป็น SQLite แบบไฟล์
+                with patch('composn.views_admin.is_sqlite_backup_supported', return_value=True):
+                    resp = ac.get(reverse('composn:admin_backups'))
+                self.assertEqual(resp.status_code, 200)
+                html = resp.content.decode('utf-8')
+                self.assertIn('restore_upload', html)
+                self.assertIn('full_backup', html)
+
+                # ไม่ติ๊กยืนยัน -> แจ้ง error
+                f_dummy = SimpleUploadedFile('dummy.zip', b'fake', content_type='application/zip')
+                r_nocb = ac.post(reverse('composn:admin_backups'), {
+                    'action': 'restore_upload',
+                    'confirm_password': 'strongpw',
+                    'backup_file': f_dummy,
+                }, follow=True)
+                self.assertIn('กรุณาติ๊กยืนยันก่อนกู้คืนฐานข้อมูล', r_nocb.content.decode('utf-8'))
+
+                # รหัสผ่านผิด -> แจ้ง error
+                f_dummy2 = SimpleUploadedFile('dummy2.zip', b'fake', content_type='application/zip')
+                r_badpw = ac.post(reverse('composn:admin_backups'), {
+                    'action': 'restore_upload',
+                    'confirm_restore': '1',
+                    'confirm_password': 'wrong',
+                    'backup_file': f_dummy2,
+                }, follow=True)
+                self.assertIn('รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง', r_badpw.content.decode('utf-8'))
+
+                # ดาวน์โหลดไฟล์ .zip และป้องกัน path traversal
+                sample_zip = bdir / 'dscomposn_backup_test.zip'
+                with zipfile.ZipFile(sample_zip, 'w') as zf:
+                    zf.writestr('manifest.json', '{}')
+                r_dl = ac.get(reverse('composn:admin_backup_download', args=[sample_zip.name]))
+                self.assertEqual(r_dl.status_code, 200)
+                r_dl.close()
+
+                r_trav = ac.get('/admin/backups/download/..%2Fsecret.zip')
+                self.assertIn(r_trav.status_code, (400, 404))
 
 
 

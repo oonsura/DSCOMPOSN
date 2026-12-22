@@ -14,7 +14,7 @@
       <i class="bi bi-person-plus me-1"></i>เพิ่มผู้ดูแล / เจ้าหน้าที่
     </a>
     <a href="{% url 'composn:admin_users' %}" class="btn btn-outline-secondary btn-sm">
-      <i class="bi bi-people me-1"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+      <i class="bi bi-people me-1"></i>นักเรียน
     </a>
   </div>
 </div>
@@ -53,7 +53,7 @@
           <th>สิทธิ์ที่ได้รับ</th>
           <th>สถานะ</th>
           <th>รหัสผ่าน</th>
-          <th style="width:200px;">จัดการ</th>
+          <th style="width:255px;">จัดการ</th>
         </tr>
       </thead>
       <tbody>
@@ -88,6 +88,11 @@
           </td>
           <td class="text-nowrap">
             <div class="d-flex gap-1">
+              {% if user.is_admin_role and not is_view_as %}
+              <a href="{% url 'composn:admin_user_view_as' a.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2" title="เปิดหน้าต่างใหม่ดูมุมมองเสมือน {{ a.camp1_code }} เข้าสู่ระบบ">
+                <i class="bi bi-box-arrow-up-right"></i> View
+              </a>
+              {% endif %}
               <a href="{% url 'composn:admin_user_edit' a.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2" title="แก้ไข">
                 <i class="bi bi-pencil"></i> แก้ไข
               </a>

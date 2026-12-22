@@ -157,6 +157,16 @@
     {% endif %}
   </div>
 </div>
+{% if unassigned_camp1_count %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3">
+  <span><i class="bi bi-exclamation-triangle-fill me-2"></i>มีนักเรียนปีการศึกษา {{ year }} จำนวน <strong>{{ unassigned_camp1_count }}</strong> คน ที่ยังใช้รหัสสอบ (รอกำหนดรหัสค่าย 1)</span>
+  {% if user.is_admin_role %}
+  <a href="{% url 'composn:admin_assign_camp1' %}?year={{ year }}" class="btn btn-sm btn-warning fw-semibold text-dark">
+    <i class="bi bi-hash me-1"></i>ไปหน้ากำหนดรหัสค่าย 1
+  </a>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if not exam_dates %}
   <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -164,9 +174,11 @@
       <i class="bi bi-exclamation-triangle-fill me-2"></i>
       <strong>ยังไม่มีวันสอบในปีการศึกษา {{ year }}</strong> — กรุณากำหนดวันสอบในเมนู ตั้งค่าระบบ &rsaquo; กำหนดปีการศึกษา (แท็บ 2) ก่อนจึงจะจัดที่นั่งสอบได้
     </div>
+    {% if user.is_admin_role %}
     <a href="{% url 'food:score_categories' %}?tab=dates&year={{ year }}" class="btn btn-warning btn-sm fw-semibold text-dark">
       <i class="bi bi-calendar-event me-1"></i>ไปตั้งค่าวันสอบ
     </a>
+    {% endif %}
   </div>
 {% else %}
   <!-- แถบเลือกวันสอบ และตั้งค่าเปิด/ปิดให้ผู้เข้าสอบดูรายวันสอบ -->
@@ -176,9 +188,11 @@
         <i class="bi bi-calendar-check me-1 text-primary"></i>เลือกวันที่สอบ และกำหนดสิทธิ์การเปิดให้ผู้เข้าสอบดู (ต่อวันที่สอบ)
       </span>
       <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if user.is_admin_role %}
         <a href="{% url 'food:score_categories' %}?tab=dates&year={{ year }}" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.78rem;">
           <i class="bi bi-sliders me-1"></i>ตั้งค่าวันสอบ / ประเภทการสอบ
         </a>
+        {% endif %}
         {% if selected_plan %}
         <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle">ผู้เข้าสอบทั้งหมด {{ total_examinees }} คน</span>
         <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">จัดแล้ว {{ seated_count }} คน</span>
@@ -537,7 +551,7 @@
             <button type="button" class="btn btn-outline-secondary ex-filter-btn" data-filter="rights">ใช้สิทธิ์</button>
           </div>
 
-          <input type="text" id="ex-search" class="form-control form-control-sm mb-2" placeholder="ค้นหารหัส (เช่น 69DS01) หรือชื่อ...">
+          <input type="text" id="ex-search" class="form-control form-control-sm mb-2" placeholder="ค้นหารหัสหรือชื่อ...">
 
           <div class="input-group input-group-sm mb-2">
             <span class="input-group-text">ลำดับ</span>
@@ -1059,7 +1073,12 @@ document.addEventListener('DOMContentLoaded', function() {
       var statusBtns = document.getElementById('sm-status-btns');
 
       if (data.status === 'assigned') {
-        infoEl.innerHTML = 'สถานะปัจจุบัน: <strong class="text-primary">' + data.userCode + '</strong> — ' + data.userName;
+        infoEl.textContent = 'สถานะปัจจุบัน: ';
+        var strongCode = document.createElement('strong');
+        strongCode.className = 'text-primary';
+        strongCode.textContent = data.userCode || '';
+        infoEl.appendChild(strongCode);
+        infoEl.appendChild(document.createTextNode(' — ' + (data.userName || '')));
         occBox.classList.remove('d-none');
         asgnBox.classList.add('d-none');
         statusBtns.classList.add('d-none');

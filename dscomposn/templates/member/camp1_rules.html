@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}{{ announcement.title|default:"ข้อกำหนดการเข้าค่าย 1" }}{% endblock %}
+{% block breadcrumb %}ข้อกำหนดการเข้าค่าย 1{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-file-earmark-text me-2 text-primary"></i>{{ announcement.title|default:"ข้อกำหนดการเข้าค่าย 1" }}
+    </h4>
+    <small class="text-muted">เอกสารอ่านอย่างเดียวสำหรับนักเรียนค่าย 1</small>
+  </div>
+  <a href="{% url 'composn:profile' %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i>กลับหน้าข้อมูลส่วนตัว
+  </a>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-body p-4 announcement-content" style="line-height:1.75;">
+    {% if announcement.is_active and announcement.content_html %}
+      {{ announcement.content_html|safe }}
+    {% else %}
+      <div class="text-center text-muted py-5">
+        <i class="bi bi-info-circle fs-1 d-block mb-2"></i>
+        <div>ยังไม่มีประกาศข้อกำหนดการเข้าค่าย 1 ในขณะนี้</div>
+      </div>
+    {% endif %}
+  </div>
+  {% if announcement.updated_at %}
+  <div class="card-footer bg-light text-muted small">
+    อัปเดตล่าสุด: {{ announcement.updated_at|datetime_thai }}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

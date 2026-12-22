@@ -1,0 +1,259 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}จัดการประกาศ{% endblock %}
+{% block breadcrumb %}ตั้งค่าระบบ / ประกาศ{% endblock %}
+{% block extra_head %}
+<style>
+  .ann-toolbar {
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px;
+    background: #f8fafc; border: 1px solid #cbd5e1; border-bottom: 0; border-radius: 8px 8px 0 0;
+  }
+  .ann-toolbar .btn-ed {
+    border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 5px;
+    padding: 3px 8px; font-size: 0.85rem; line-height: 1.3; cursor: pointer;
+  }
+  .ann-toolbar .btn-ed:hover { background: #e2e8f0; }
+  .ann-toolbar .vr-sep { width: 1px; background: #cbd5e1; margin: 2px 4px; }
+  .ann-editor {
+    min-height: 360px; max-height: 580px; overflow-y: auto;
+    padding: 16px 20px; border: 1px solid #cbd5e1; border-radius: 0 0 8px 8px;
+    background: #fff; font-size: 0.98rem; line-height: 1.7; outline: none;
+  }
+  .ann-editor:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
+  .ann-editor img { max-width: 100%; height: auto; border-radius: 6px; margin: 8px 0; }
+  .ann-editor table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  .ann-editor th, .ann-editor td { border: 1px solid #94a3b8; padding: 6px 10px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-megaphone-fill me-2 text-primary"></i>ประกาศและข้อกำหนดสำหรับนักเรียน
+      {% info_tip "แก้ไขข้อความตกแต่งและแทรกรูปภาพแยก 3 แท็บ เพื่อแสดงในเมนูและหน้าต่างแจ้งเตือนอัตโนมัติ" %}
+    </h4>
+    <small class="text-muted">รองรับการจัดรูปแบบตัวอักษร สีข้อความ ตาราง ลิงก์ และการอัปโหลด/วางรูปภาพเหมือนโปรแกรมพิมพ์เอกสาร</small>
+  </div>
+</div>
+
+<!-- 3 Tabs -->
+<ul class="nav nav-tabs mb-3" role="tablist">
+  {% for item in tabs_data %}
+  <li class="nav-item" role="presentation">
+    <a class="nav-link {% if active_tab == item.key %}active fw-bold{% endif %}"
+       href="?tab={{ item.key }}">
+      <i class="bi {{ item.icon }} me-1"></i>{{ item.tab_label }}
+      {% if item.obj.is_active and item.obj.content_html %}
+        <span class="badge bg-success ms-1" style="font-size:0.7rem;">เปิดแสดง</span>
+      {% elif not item.obj.is_active %}
+        <span class="badge bg-secondary ms-1" style="font-size:0.7rem;">ปิดแสดง</span>
+      {% else %}
+        <span class="badge bg-light text-muted border ms-1" style="font-size:0.7rem;">ยังไม่มีเนื้อหา</span>
+      {% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+
+<div class="card shadow-sm">
+  <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <strong>{{ current_tab_meta.tab_label }}</strong>
+      <div class="small text-muted">{{ current_tab_meta.usage_desc }}</div>
+    </div>
+    {% if current_ann.updated_at %}
+    <small class="text-muted">
+      อัปเดตล่าสุด: {{ current_ann.updated_at|datetime_thai }}
+      {% if current_ann.updated_by %}โดย {{ current_ann.updated_by.display_code }}{% endif %}
+    </small>
+    {% endif %}
+  </div>
+  <form method="post" id="annForm" onsubmit="return syncEditorToField()">
+    {% csrf_token %}
+    <input type="hidden" name="key" value="{{ active_tab }}">
+    <textarea name="content_html" id="contentHtmlInput" class="d-none">{{ current_ann.content_html }}</textarea>
+    <div class="card-body">
+      <div class="row g-3 mb-3 align-items-end">
+        <div class="col-md-8">
+          <label class="form-label fw-semibold">หัวข้อประกาศ</label>
+          <input type="text" name="title" class="form-control" value="{{ current_ann.title|default:current_tab_meta.default_title }}" maxlength="200" required>
+        </div>
+        <div class="col-md-4">
+          <div class="form-check form-switch p-2 border rounded bg-light d-flex align-items-center justify-content-between">
+            <label class="form-check-label fw-semibold ms-2" for="annIsActive">เปิดแสดงประกาศนี้</label>
+            <input class="form-check-input me-2" type="checkbox" role="switch" id="annIsActive" name="is_active" value="1" {% if current_ann.is_active %}checked{% endif %}>
+          </div>
+        </div>
+      </div>
+
+      <!-- Word-like Toolbar -->
+      <div class="ann-toolbar" role="toolbar" aria-label="เครื่องมือตกแต่งข้อความ">
+        <select class="form-select form-select-sm" style="width:auto;" onchange="if(this.value){execFmt('formatBlock', this.value); this.value='';}" title="หัวข้อ/ย่อหน้า">
+          <option value="">รูปแบบข้อความ...</option>
+          <option value="P">ย่อหน้าปกติ</option>
+          <option value="H2">หัวข้อใหญ่ (H2)</option>
+          <option value="H3">หัวข้อกลาง (H3)</option>
+          <option value="H4">หัวข้อย่อย (H4)</option>
+          <option value="BLOCKQUOTE">อ้างอิง</option>
+        </select>
+        <div class="vr-sep"></div>
+        <button type="button" class="btn-ed fw-bold" onclick="execFmt('bold')" title="ตัวหนา">B</button>
+        <button type="button" class="btn-ed fst-italic" onclick="execFmt('italic')" title="ตัวเอียง">I</button>
+        <button type="button" class="btn-ed text-decoration-underline" onclick="execFmt('underline')" title="ขีดเส้นใต้">U</button>
+        <button type="button" class="btn-ed text-decoration-line-through" onclick="execFmt('strikeThrough')" title="ขีดฆ่า">S</button>
+        <div class="vr-sep"></div>
+        <label class="btn-ed mb-0 d-inline-flex align-items-center gap-1" title="สีตัวอักษร">
+          <span>A</span>
+          <input type="color" id="foreColorPicker" value="#dc2626" style="width:20px;height:18px;border:0;padding:0;background:transparent;"
+                 onchange="execFmt('foreColor', this.value)">
+        </label>
+        <label class="btn-ed mb-0 d-inline-flex align-items-center gap-1" title="สีไฮไลต์พื้นหลัง">
+          <i class="bi bi-highlighter"></i>
+          <input type="color" id="hiliteColorPicker" value="#fef08a" style="width:20px;height:18px;border:0;padding:0;background:transparent;"
+                 onchange="execFmt('hiliteColor', this.value)">
+        </label>
+        <div class="vr-sep"></div>
+        <button type="button" class="btn-ed" onclick="execFmt('justifyLeft')" title="ชิดซ้าย"><i class="bi bi-text-left"></i></button>
+        <button type="button" class="btn-ed" onclick="execFmt('justifyCenter')" title="กึ่งกลาง"><i class="bi bi-text-center"></i></button>
+        <button type="button" class="btn-ed" onclick="execFmt('justifyRight')" title="ชิดขวา"><i class="bi bi-text-right"></i></button>
+        <div class="vr-sep"></div>
+        <button type="button" class="btn-ed" onclick="execFmt('insertUnorderedList')" title="รายการจุด"><i class="bi bi-list-ul"></i></button>
+        <button type="button" class="btn-ed" onclick="execFmt('insertOrderedList')" title="รายการตัวเลข"><i class="bi bi-list-ol"></i></button>
+        <div class="vr-sep"></div>
+        <button type="button" class="btn-ed" onclick="insertLinkPrompt()" title="แทรกลิงก์"><i class="bi bi-link-45deg"></i> ลิงก์</button>
+        <button type="button" class="btn-ed" onclick="insertSimpleTable()" title="แทรกตาราง 3x3"><i class="bi bi-table"></i> ตาราง</button>
+        <button type="button" class="btn-ed" onclick="execFmt('insertHorizontalRule')" title="เส้นคั่น"><i class="bi bi-hr"></i> เส้นคั่น</button>
+        <div class="vr-sep"></div>
+        <button type="button" class="btn-ed text-primary fw-semibold" onclick="document.getElementById('annImagePicker').click()" title="แทรกรูปภาพ">
+          <i class="bi bi-image me-1"></i>แทรกรูปภาพ
+        </button>
+        <input type="file" id="annImagePicker" accept="image/png,image/jpeg,image/webp,image/gif" class="d-none">
+        <button type="button" class="btn-ed ms-auto" onclick="execFmt('removeFormat')" title="ล้างรูปแบบ"><i class="bi bi-eraser"></i></button>
+      </div>
+
+      <!-- Editable Surface -->
+      <div id="annEditor" class="ann-editor" contenteditable="true" spellcheck="false">{{ current_ann.content_html|safe }}</div>
+      <div id="uploadStatus" class="small text-primary mt-1 d-none">
+        <span class="spinner-border spinner-border-sm me-1"></span>กำลังอัปโหลดรูปภาพ...
+      </div>
+      <div class="form-text mt-2">
+        <i class="bi bi-lightbulb me-1 text-warning"></i>สามารถลากรูปภาพมาวาง หรือกด Ctrl+V วางรูปจากคลิปบอร์ดได้ทันที (รองรับ PNG, JPG, WEBP, GIF ไม่เกิน 5 MB)
+      </div>
+    </div>
+    <div class="card-footer d-flex justify-content-between align-items-center bg-light">
+      <button type="button" class="btn btn-outline-secondary btn-sm" onclick="previewModal()">
+        <i class="bi bi-eye me-1"></i>ดูตัวอย่างหน้าต่างป๊อปอัป
+      </button>
+      <button type="submit" class="btn btn-primary fw-semibold px-4">
+        <i class="bi bi-save me-1"></i>บันทึกประกาศ ({{ current_tab_meta.tab_label }})
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Preview Popup Modal -->
+<div class="modal fade" id="annPreviewModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title" id="annPreviewTitle"></h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="annPreviewBody" style="line-height:1.7;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">รับทราบ</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+const editorEl = document.getElementById('annEditor');
+const hiddenInput = document.getElementById('contentHtmlInput');
+const imagePicker = document.getElementById('annImagePicker');
+const uploadStatus = document.getElementById('uploadStatus');
+const uploadUrl = "{% url 'composn:admin_announcement_upload_image' %}";
+const csrfToken = document.querySelector('#annForm input[name="csrfmiddlewaretoken"]').value;
+
+function execFmt(cmd, val = null) {
+  editorEl.focus();
+  document.execCommand(cmd, false, val);
+}
+
+function insertLinkPrompt() {
+  const url = prompt('กรอก URL ลิงก์ (ขึ้นต้นด้วย https:// หรือ /):', 'https://');
+  if (url && /^(https?:\/\/|mailto:|\/)/i.test(url.trim())) {
+    execFmt('createLink', url.trim());
+  }
+}
+
+function insertSimpleTable() {
+  const html = '<table class="table table-bordered"><thead><tr><th>หัวข้อ 1</th><th>หัวข้อ 2</th><th>หัวข้อ 3</th></tr></thead>' +
+    '<tbody><tr><td>ข้อมูล 1</td><td>ข้อมูล 2</td><td>ข้อมูล 3</td></tr><tr><td>ข้อมูล 4</td><td>ข้อมูล 5</td><td>ข้อมูล 6</td></tr></tbody></table><p><br></p>';
+  execFmt('insertHTML', html);
+}
+
+function syncEditorToField() {
+  hiddenInput.value = editorEl.innerHTML;
+  return true;
+}
+
+function previewModal() {
+  document.getElementById('annPreviewTitle').textContent = document.querySelector('#annForm input[name="title"]').value || 'ประกาศ';
+  document.getElementById('annPreviewBody').innerHTML = editorEl.innerHTML || '<p class="text-muted text-center">ยังไม่มีเนื้อหา</p>';
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('annPreviewModal')).show();
+}
+
+async function uploadAndInsertImage(file) {
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('image', file);
+  uploadStatus.classList.remove('d-none');
+  try {
+    const resp = await fetch(uploadUrl, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': csrfToken },
+      body: fd,
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      alert(data.error || 'อัปโหลดรูปภาพไม่สำเร็จ');
+      return;
+    }
+    editorEl.focus();
+    document.execCommand('insertHTML', false, `<p><img src="${data.url}" alt="รูปประกาศ" style="max-width:100%;height:auto;"></p>`);
+  } catch (err) {
+    alert('เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ');
+  } finally {
+    uploadStatus.classList.add('d-none');
+  }
+}
+
+imagePicker.addEventListener('change', function () {
+  if (this.files && this.files[0]) {
+    uploadAndInsertImage(this.files[0]);
+    this.value = '';
+  }
+});
+
+editorEl.addEventListener('paste', function (e) {
+  const items = (e.clipboardData || {}).items || [];
+  for (const item of items) {
+    if (item.type && item.type.startsWith('image/')) {
+      e.preventDefault();
+      uploadAndInsertImage(item.getAsFile());
+      return;
+    }
+  }
+});
+
+editorEl.addEventListener('drop', function (e) {
+  const files = (e.dataTransfer || {}).files || [];
+  if (files.length && files[0].type.startsWith('image/')) {
+    e.preventDefault();
+    uploadAndInsertImage(files[0]);
+  }
+});
+</script>
+{% endblock %}

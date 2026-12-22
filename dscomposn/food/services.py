@@ -106,29 +106,31 @@ def save_score(student, category, exam_no, score, max_score, recorded_by=None, r
     """บันทึกคะแนน: score=None -> ลบ (soft delete) รายการเดิม"""
     if ScoreApproval.is_year_approved(category.academic_year):
         raise FoodError(year_locked_message(category.academic_year))
-    existing = Score.objects.filter(user=student, category=category, exam_no=exam_no).first()
-    if score is None:
+    if score is not None:
+        if not max_score or max_score <= 0:
+            raise FoodError('คะแนนเต็มต้องมากกว่า 0')
+        if score > max_score:
+            raise FoodError(f'{student.camp1_code}: คะแนน ({score}) มากกว่าคะแนนเต็ม ({max_score})')
+    with transaction.atomic():
+        existing = Score.objects.select_for_update().filter(user=student, category=category, exam_no=exam_no).first()
+        if score is None:
+            if existing:
+                existing.delete(user=recorded_by)
+                log_action(recorded_by, 'delete_score', target=existing, old_value={
+                    'student': student.camp1_code, 'category': category.name, 'exam_no': exam_no,
+                    'score': str(existing.score)}, request=request)
+            return None
         if existing:
-            existing.delete(user=recorded_by)
-            log_action(recorded_by, 'delete_score', target=existing, old_value={
-                'student': student.camp1_code, 'category': category.name, 'exam_no': exam_no,
-                'score': str(existing.score)}, request=request)
-        return None
-    if not max_score or max_score <= 0:
-        raise FoodError('คะแนนเต็มต้องมากกว่า 0')
-    if score > max_score:
-        raise FoodError(f'{student.camp1_code}: คะแนน ({score}) มากกว่าคะแนนเต็ม ({max_score})')
-    if existing:
-        if existing.score == score and existing.max_score == max_score:
-            return existing
-        old = {'score': str(existing.score), 'max_score': str(existing.max_score)}
-        existing.score, existing.max_score, existing.recorded_by = score, max_score, recorded_by
-        existing.save()
-        obj = existing
-    else:
-        old = None
-        obj = Score.objects.create(user=student, category=category, exam_no=exam_no, score=score,
-                                   max_score=max_score, recorded_by=recorded_by)
+            if existing.score == score and existing.max_score == max_score:
+                return existing
+            old = {'score': str(existing.score), 'max_score': str(existing.max_score)}
+            existing.score, existing.max_score, existing.recorded_by = score, max_score, recorded_by
+            existing.save()
+            obj = existing
+        else:
+            old = None
+            obj = Score.objects.create(user=student, category=category, exam_no=exam_no, score=score,
+                                       max_score=max_score, recorded_by=recorded_by)
     log_action(recorded_by, 'save_score', target=obj, old_value=old, new_value={
         'student': student.camp1_code, 'category': category.name, 'exam_no': exam_no, 'score': str(score),
         'max_score': str(max_score)}, request=request)

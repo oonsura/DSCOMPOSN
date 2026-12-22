@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Pineapples -->
+  <path d="M44 33 L32 11 L43 19 L49 7 L55 20 L65 12 L56 33 Z" fill="#22c55e" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="24" y="30" width="40" height="42" rx="18" fill="#f59e0b" stroke="#92400e" stroke-width="2.8"/>
+  <path d="M88 30 L75 8 L87 16 L93 4 L99 17 L110 9 L101 30 Z" fill="#22c55e" stroke="#15803d" stroke-width="2.2" stroke-linejoin="round"/>
+  <rect x="69" y="27" width="46" height="45" rx="20" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+  <path d="M74 40 L108 62 M76 58 L108 38 M84 29 L112 48" stroke="#b45309" stroke-width="2.1" opacity="0.58"/>
+  <path d="M28 44 L59 64 M30 60 L58 41" stroke="#b45309" stroke-width="2.1" opacity="0.58"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

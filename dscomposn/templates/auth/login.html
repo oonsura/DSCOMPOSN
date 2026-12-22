@@ -99,43 +99,114 @@
     </div>
   {% endfor %}
 
-  {% if form.errors %}
-    <div class="alert alert-danger py-2 px-3 small">
-      <i class="bi bi-exclamation-circle me-1"></i>
-      {% if form.non_field_errors %}{{ form.non_field_errors.0 }}
-      {% elif form.username.errors %}{{ form.username.errors.0 }}
-      {% elif form.password.errors %}{{ form.password.errors.0 }}
-      {% else %}ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง{% endif %}
-    </div>
+  {% if exam_login_open %}
+  <ul class="nav nav-pills nav-fill mb-3 p-1 bg-light rounded-3" id="loginTabs" role="tablist" style="font-size:0.88rem;">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link py-2 {% if active_tab != 'exam' %}active fw-semibold{% endif %}" id="tab-standard-btn"
+              data-bs-toggle="pill" data-bs-target="#pane-standard" type="button" role="tab">
+        <i class="bi bi-key me-1"></i>เข้าสู่ระบบปกติ
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link py-2 {% if active_tab == 'exam' %}active fw-semibold{% endif %}" id="tab-exam-btn"
+              data-bs-toggle="pill" data-bs-target="#pane-exam" type="button" role="tab">
+        <i class="bi bi-person-vcard me-1"></i>นักเรียนใหม่ (รหัสสอบ)
+      </button>
+    </li>
+  </ul>
   {% endif %}
 
-  <form method="post" autocomplete="off">
-    {% csrf_token %}
-    <div class="mb-3">
-      <label class="form-label">{{ form.username.label }}</label>
-      <div class="input-group">
-        <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
-        {{ form.username }}
-      </div>
-    </div>
-    <div class="mb-4">
-      <label class="form-label">{{ form.password.label }}</label>
-      <div class="input-group">
-        <span class="input-group-text bg-light"><i class="bi bi-lock"></i></span>
-        <input type="password" name="password" id="passwordInput" class="form-control" placeholder="กรอกรหัสผ่าน" required>
-        <button type="button" class="input-group-text bg-light" onclick="togglePassword()">
-          <i class="bi bi-eye" id="eyeIcon"></i>
+  <div class="tab-content">
+    <div class="tab-pane fade {% if active_tab != 'exam' %}show active{% endif %}" id="pane-standard" role="tabpanel">
+      {% if form.errors %}
+        <div class="alert alert-danger py-2 px-3 small">
+          <i class="bi bi-exclamation-circle me-1"></i>
+          {% if form.non_field_errors %}{{ form.non_field_errors.0 }}
+          {% elif form.username.errors %}{{ form.username.errors.0 }}
+          {% elif form.password.errors %}{{ form.password.errors.0 }}
+          {% else %}ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง{% endif %}
+        </div>
+      {% endif %}
+
+      <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="login_mode" value="standard">
+        <div class="mb-3">
+          <label class="form-label">{{ form.username.label }}</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
+            {{ form.username }}
+          </div>
+        </div>
+        <div class="mb-4">
+          <label class="form-label">{{ form.password.label }}</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light"><i class="bi bi-lock"></i></span>
+            <input type="password" name="password" id="passwordInput" class="form-control" placeholder="กรอกรหัสผ่าน" required>
+            <button type="button" class="input-group-text bg-light" onclick="togglePassword()">
+              <i class="bi bi-eye" id="eyeIcon"></i>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="btn-login">
+          <i class="bi bi-box-arrow-in-right me-2"></i>เข้าสู่ระบบ
         </button>
-      </div>
+      </form>
     </div>
-    <button type="submit" class="btn-login">
-      <i class="bi bi-box-arrow-in-right me-2"></i>เข้าสู่ระบบ
-    </button>
-  </form>
+
+    {% if exam_login_open %}
+    <div class="tab-pane fade {% if active_tab == 'exam' %}show active{% endif %}" id="pane-exam" role="tabpanel">
+      {% if exam_form.errors %}
+        <div class="alert alert-danger py-2 px-3 small">
+          <i class="bi bi-exclamation-circle me-1"></i>
+          {% if exam_form.non_field_errors %}{{ exam_form.non_field_errors.0 }}
+          {% elif exam_form.exam_code.errors %}{{ exam_form.exam_code.errors.0 }}
+          {% elif exam_form.birth_date_text.errors %}{{ exam_form.birth_date_text.errors.0 }}
+          {% elif exam_form.parent_phone.errors %}{{ exam_form.parent_phone.errors.0 }}
+          {% else %}ข้อมูลยืนยันตัวตนไม่ถูกต้อง{% endif %}
+        </div>
+      {% endif %}
+
+      <div class="alert alert-info py-2 px-3 small mb-3">
+        <i class="bi bi-info-circle me-1"></i>สำหรับการเข้าสู่ระบบ<strong>ครั้งแรก</strong>เพื่อตั้งรหัสผ่าน หลังจากตั้งรหัสผ่านแล้วให้เข้าสู่ระบบที่แท็บ "เข้าสู่ระบบปกติ"
+      </div>
+
+      <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <input type="hidden" name="login_mode" value="exam">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">{{ exam_form.exam_code.label }}</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light"><i class="bi bi-hash"></i></span>
+            {{ exam_form.exam_code }}
+          </div>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">{{ exam_form.birth_date_text.label }}</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light"><i class="bi bi-calendar-event"></i></span>
+            {{ exam_form.birth_date_text }}
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">{{ exam_form.parent_phone.label }}</label>
+          <div class="input-group">
+            <span class="input-group-text bg-light"><i class="bi bi-telephone"></i></span>
+            {{ exam_form.parent_phone }}
+          </div>
+        </div>
+        <button type="submit" class="btn-login">
+          <i class="bi bi-shield-check me-2"></i>ยืนยันตัวตนและตั้งรหัสผ่าน
+        </button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
 
   <div class="small text-muted text-center mt-3">หากลืมรหัสผ่าน กรุณาติดต่อผู้ดูแลระบบเพื่อ Reset</div>
 </div>
 
+<script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
 <script>
 function togglePassword() {
   const input = document.getElementById('passwordInput');

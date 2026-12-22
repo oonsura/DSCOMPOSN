@@ -1,0 +1,549 @@
+{% extends 'base.html' %}
+{% block title %}{% if app_obj %}แก้ไขเกม: {{ app_obj.title }}{% else %}เพิ่มเกมกิจกรรมใหม่{% endif %}{% endblock %}
+{% block extra_css %}
+<style>
+  .code-editor-area {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    tab-size: 2;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+  }
+  .code-editor-area:focus {
+    background: #0f172a;
+    color: #f8fafc;
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 0.2rem rgba(56, 189, 248, 0.25);
+  }
+  .sim-frame {
+    width: 100%;
+    min-height: 460px;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-code-slash me-2 text-primary"></i>{% if app_obj %}แก้ไขเกม: {{ app_obj.title }}{% else %}สร้าง / วางโค้ดเกมกิจกรรมใหม่{% endif %}
+    </h4>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'activities:staff_game_settings' %}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-arrow-left me-1"></i>กลับหน้ารายการเกม
+    </a>
+    {% if has_builtin %}
+    <form method="post" class="m-0">
+      {% csrf_token %}
+      <input type="hidden" name="reset_builtin_code" value="1">
+      <button type="submit" class="btn btn-sm btn-outline-warning text-dark fw-semibold">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ตโค้ดตัวอย่างเดิม
+      </button>
+    </form>
+    {% endif %}
+    {% if app_obj %}
+    <a href="{% url 'activities:staff_game_settings_export' app_obj.pk %}" class="btn btn-sm btn-outline-info">
+      <i class="bi bi-download me-1"></i>Export JSON
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+<!-- คำแนะนำ DSGame SDK + Prompt -->
+<div class="card border-info mb-3">
+  <div class="card-header bg-info bg-opacity-10 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#sdkDocCollapse">
+    <span class="fw-bold small text-dark"><i class="bi bi-stars text-primary me-1"></i>คู่มือเขียนโค้ด DSGame SDK &amp; Prompt สำหรับให้ AI เขียนเกมมาวาง</span>
+    <span class="badge bg-primary">คลิกดูวิธีเชื่อมต่อ SDK</span>
+  </div>
+  <div id="sdkDocCollapse" class="collapse {% if not app_obj %}show{% endif %}">
+    <div class="card-body small">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="fw-bold text-primary mb-1">คำสั่งสำคัญของ <code>window.DSGame</code></div>
+          <ul class="mb-2 ps-3">
+            <li><code>DSGame.onUpdate(ctx =&gt; { ... })</code> — ทำงานอัตโนมัติเมื่อเปิดหน้าและทุกครั้งที่ State เปลี่ยน</li>
+            <li><code>ctx.session</code> — <code>{id, title, mode, status, current_round, logged_in_ready_count}</code></li>
+            <li><code>ctx.me</code> — ข้อมูลผู้เล่นปัจจุบัน (<code>id, code, full_name, group_id, group_name, waiting_next_game</code>)</li>
+            <li><code>ctx.players</code> — รายชื่อผู้เล่นที่ Login เข้ามาตั้งแต่ต้นเกมทุกคน</li>
+            <li><code>ctx.state</code> / <code>ctx.secret</code> — State สาธารณะ (เห็นทุกคน) / State ลับ (เห็นเฉพาะหน้าครู)</li>
+            <li><code>DSGame.startSession()</code> · <code>DSGame.setState({publicState, secretState, currentRound, status})</code></li>
+            <li><code>DSGame.getSubmissions(round)</code> · <code>DSGame.submit(payload, round)</code> · <code>DSGame.renderTop20(el, rows)</code></li>
+          </ul>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnLoadStarter">
+            <i class="bi bi-magic me-1"></i>โหลดโค้ดตัวอย่างพื้นฐานลงช่องแก้ไข
+          </button>
+        </div>
+        <div class="col-md-6">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="fw-bold text-primary">AI Prompt ต้นแบบ</span>
+            <button type="button" class="btn btn-sm btn-primary py-0 px-2" id="btnCopyPromptEdit"><i class="bi bi-clipboard me-1"></i>Copy Prompt</button>
+          </div>
+          <textarea id="editPromptArea" class="form-control form-control-sm font-monospace bg-light" rows="7" readonly>{{ ai_prompt_text }}</textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<form method="post" id="gameAppForm">
+  {% csrf_token %}
+  <input type="hidden" name="builtin_key" value="{{ app_obj.builtin_key|default:'' }}">
+  <div class="card shadow-sm mb-3">
+    <div class="card-header bg-white fw-bold">1. ข้อมูลเกมและโหมดการทำงาน</div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">ชื่อเกม / กิจกรรม</label>
+          <input type="text" name="title" id="inpTitle" class="form-control" value="{{ app_obj.title|default:'' }}" placeholder="เช่น ทายใจค่าเฉลี่ย" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">Slug (URL ภาษาอังกฤษ)</label>
+          <input type="text" name="slug" id="inpSlug" class="form-control font-monospace" value="{{ app_obj.slug|default:'' }}" placeholder="เช่น guess-avg">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label fw-semibold">ไอคอน</label>
+          <select name="icon" class="form-select">
+            {% for ic_val, ic_lbl in icon_choices %}
+              <option value="{{ ic_val }}" {% if app_obj.icon == ic_val %}selected{% endif %}>{{ ic_lbl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label fw-semibold">สี</label>
+          <select name="color_class" class="form-select">
+            {% for cv, cl in color_choices %}
+              <option value="{{ cv }}" {% if app_obj.color_class == cv %}selected{% endif %}>{{ cl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-1">
+          <label class="form-label fw-semibold">ลำดับ</label>
+          <input type="number" name="sort_order" class="form-control" min="1" max="999" value="{{ app_obj.sort_order|default:100 }}">
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label fw-semibold">คำอธิบายสั้น</label>
+          <input type="text" name="description" class="form-control" value="{{ app_obj.description|default:'' }}" placeholder="คำอธิบายสั้นๆ แสดงในหน้าตั้งค่า">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label fw-semibold">เอนจินที่ใช้งานจริงเมื่อเปิดเล่น</label>
+          <select name="engine_mode" id="selEngineMode" class="form-select">
+            {% if has_builtin %}
+              <option value="builtin" {% if app_obj.engine_mode == 'builtin' %}selected{% endif %}>ใช้ระบบหลักเดิม (Built-in — แนะนำสำหรับเกมหลัก)</option>
+              <option value="custom" {% if app_obj.engine_mode == 'custom' %}selected{% endif %}>ใช้โค้ด HTML/JS ที่วางด้านล่างนี้ (Custom SDK)</option>
+            {% else %}
+              <option value="custom" selected>ใช้โค้ด HTML/JS ที่วางด้านล่างนี้ (Custom SDK)</option>
+            {% endif %}
+          </select>
+        </div>
+
+        <div class="col-12 d-flex flex-wrap gap-4 pt-1">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="is_enabled" id="chkEnabled" {% if not app_obj or app_obj.is_enabled %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="chkEnabled">เปิดแสดงในเมนูกิจกรรม</label>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="lock_latecomers" id="chkLock" {% if not app_obj or app_obj.lock_latecomers %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="chkLock">ล็อกเฉพาะผู้ที่ Login ต้นเกม (ผู้มาทีหลังต้องรอ)</label>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="supports_groups" id="chkGroups" {% if not app_obj or app_obj.supports_groups %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="chkGroups">รองรับโหมดกลุ่ม (ดึงชุดจับกลุ่มได้)</label>
+          </div>
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" name="enable_chat" id="chkChat" {% if not app_obj or app_obj.enable_chat %}checked{% endif %}>
+            <label class="form-check-label fw-semibold" for="chkChat">เปิดห้องแชทปั่น/พูดคุยในโหมด Custom</label>
+          </div>
+        </div>
+        <div class="col-12 js-builtin-note d-none">
+          <div class="alert alert-light border small py-2 mb-0">
+            <i class="bi bi-info-circle text-primary me-1"></i>ในโหมด <strong>Built-in</strong> ระบบจะใช้เอนจินหลักเดิมเมื่อเปิดเล่นจริง โดยคุณสามารถดูโครงสร้างโค้ด DSGame SDK ต้นแบบและทดลองจำลองเล่นด้านล่างได้ทันที (หากแก้ไขโค้ดแล้วต้องการให้ระบบใช้โค้ดที่ปรับแต่งแทน ให้เปลี่ยนเอนจินด้านบนเป็น <strong>Custom SDK</strong> แล้วกดบันทึก)
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ช่องวางโค้ด -->
+  <div class="card shadow-sm mb-3" id="customCodeCard">
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>2. ช่องวางโค้ดเกม (HTML / CSS / JS สำหรับรันใน Sandbox SDK)</span>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-warning fw-semibold text-dark" id="btnRunSim">
+          <i class="bi bi-play-circle-fill me-1"></i>ทดลองจำลองเล่นด้านล่าง
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <ul class="nav nav-tabs mb-3" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabStaffCode" type="button"><i class="bi bi-person-workspace me-1"></i>โค้ดหน้าครู (Staff)</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabStuCode" type="button"><i class="bi bi-mortarboard me-1"></i>โค้ดหน้านักเรียน (Student)</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabRulesCode" type="button"><i class="bi bi-book me-1"></i>กติกาเกม (HTML)</button></li>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane fade show active" id="tabStaffCode">
+          <textarea name="staff_code" id="txtStaffCode" rows="16" class="form-control code-editor-area" spellcheck="false">{{ app_obj.staff_code|default:'' }}</textarea>
+        </div>
+        <div class="tab-pane fade" id="tabStuCode">
+          <textarea name="student_code" id="txtStudentCode" rows="16" class="form-control code-editor-area" spellcheck="false">{{ app_obj.student_code|default:'' }}</textarea>
+        </div>
+        <div class="tab-pane fade" id="tabRulesCode">
+          <textarea name="rules_html" id="txtRulesHtml" rows="8" class="form-control font-monospace">{{ app_obj.rules_html|default:'' }}</textarea>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button type="submit" class="btn btn-primary fw-bold">
+          <i class="bi bi-save me-1"></i>บันทึกและกลับหน้ารายการ
+        </button>
+        <button type="submit" name="stay_here" value="1" class="btn btn-outline-primary fw-semibold">
+          <i class="bi bi-check2-circle me-1"></i>บันทึกแล้วอยู่หน้านี้ต่อ
+        </button>
+      </div>
+    </div>
+  </div>
+</form>
+
+<!-- เครื่องจำลองทดสอบโค้ด Sandbox Preview -->
+<div class="card border-warning shadow-sm mb-3">
+  <div class="card-header bg-warning bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span class="fw-bold text-dark"><i class="bi bi-bug-fill text-warning me-1"></i>Sandbox Simulator — ทดลองเล่นจริง (จอครู + นักเรียนจำลอง 4 คน)</span>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-sm btn-warning fw-semibold text-dark" id="btnStartSim2"><i class="bi bi-play-fill me-1"></i>โหลด/รีเซ็ต Simulator</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div id="simErrLog" class="alert alert-danger py-2 small d-none mb-3 font-monospace"></div>
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <div class="fw-bold small text-primary mb-1"><i class="bi bi-display me-1"></i>มุมมองครูผู้สอน (Staff)</div>
+        <iframe id="simStaffFrame" class="sim-frame" sandbox="allow-scripts"></iframe>
+      </div>
+      <div class="col-lg-6">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="fw-bold small text-success"><i class="bi bi-phone me-1"></i>มุมมองนักเรียนจำลอง</span>
+          <div class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-success active js-sim-stu" data-uid="1">69DS01</button>
+            <button type="button" class="btn btn-outline-success js-sim-stu" data-uid="2">69DS02</button>
+            <button type="button" class="btn btn-outline-success js-sim-stu" data-uid="3">69DS03</button>
+            <button type="button" class="btn btn-outline-success js-sim-stu" data-uid="4">69DS04</button>
+          </div>
+        </div>
+        <iframe id="simStuFrame" class="sim-frame" sandbox="allow-scripts"></iframe>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{{ starter_template|json_script:"starterTemplateData" }}
+<script src="/static/activities/dsgame_host.js"></script>
+<script>
+(function () {
+  var starter = JSON.parse(document.getElementById('starterTemplateData').textContent || '{}');
+  var engSel = document.getElementById('selEngineMode');
+  function syncEngineModeUi() {
+    var isBuiltin = engSel && engSel.value === 'builtin';
+    document.querySelectorAll('.js-builtin-note').forEach(function (el) { el.classList.toggle('d-none', !isBuiltin); });
+  }
+  if (engSel) {
+    engSel.addEventListener('change', syncEngineModeUi);
+    syncEngineModeUi();
+  }
+  var staffTxt = document.getElementById('txtStaffCode');
+  var stuTxt = document.getElementById('txtStudentCode');
+  var rulesTxt = document.getElementById('txtRulesHtml');
+
+  if (!staffTxt.value.trim() && !stuTxt.value.trim()) {
+    staffTxt.value = starter.staff_code;
+    stuTxt.value = starter.student_code;
+    if (!rulesTxt.value.trim()) rulesTxt.value = starter.rules_html;
+  }
+
+  document.getElementById('btnLoadStarter').addEventListener('click', function () {
+    staffTxt.value = starter.staff_code;
+    stuTxt.value = starter.student_code;
+    rulesTxt.value = starter.rules_html;
+    runSimulator();
+  });
+
+  var btnCopy = document.getElementById('btnCopyPromptEdit');
+  var pArea = document.getElementById('editPromptArea');
+  if (btnCopy && pArea) {
+    btnCopy.addEventListener('click', function () {
+      pArea.select();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pArea.value);
+      } else {
+        document.execCommand('copy');
+      }
+      btnCopy.innerHTML = '<i class="bi bi-check-lg me-1"></i>Copy แล้ว!';
+      setTimeout(function () { btnCopy.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy Prompt'; }, 1800);
+    });
+  }
+
+  // ---- In-Memory Sandbox Simulator ----
+  var simPlayers = [
+    { id: 1, code: '69DS01', full_name: 'นักเรียนจำลอง 1', nickname: 'เอ', group_id: 1, group_name: 'กลุ่ม 1' },
+    { id: 2, code: '69DS02', full_name: 'นักเรียนจำลอง 2', nickname: 'บี', group_id: 1, group_name: 'กลุ่ม 1' },
+    { id: 3, code: '69DS03', full_name: 'นักเรียนจำลอง 3', nickname: 'ซี', group_id: 2, group_name: 'กลุ่ม 2' },
+    { id: 4, code: '69DS04', full_name: 'นักเรียนจำลอง 4', nickname: 'ดี', group_id: 2, group_name: 'กลุ่ม 2' }
+  ];
+  var activeStuId = 1;
+  var simSession, simSubs, simActions, simPlayerStates, simScores, simChat, simCountdownTimer = null;
+  var staffHost = null, stuHost = null;
+
+  function stopSimCountdown() {
+    if (simCountdownTimer) { clearInterval(simCountdownTimer); simCountdownTimer = null; }
+    if (simSession) { simSession.countdown_active = false; simSession.countdown_remaining_ms = null; }
+  }
+
+  function resetSimMemory() {
+    stopSimCountdown();
+    simSession = {
+      id: 999,
+      title: document.getElementById('inpTitle').value || 'Simulator',
+      mode: 'solo',
+      status: 'waiting',
+      current_round: 1,
+      round_locked: false,
+      countdown_active: false,
+      countdown_remaining_ms: null,
+      logged_in_ready_count: simPlayers.length,
+      public_state: {},
+      secret_state: {}
+    };
+    simSubs = {};
+    simActions = {};
+    simPlayerStates = {};
+    simScores = {};
+    simChat = [];
+    var errEl = document.getElementById('simErrLog');
+    errEl.classList.add('d-none');
+    errEl.textContent = '';
+  }
+
+  function makeSimLeaderboard(viewerUid) {
+    return simPlayers
+      .filter(function (p) { return p.id in simScores; })
+      .map(function (p) {
+        return { user_id: p.id, code: p.code, name: p.full_name, group_id: p.group_id, group_name: p.group_name, score: simScores[p.id], meta: {}, is_me: viewerUid === p.id };
+      })
+      .sort(function (a, b) { return b.score - a.score; });
+  }
+
+  function makeCtx(isTeacher, uid) {
+    var rnd = simSession.current_round;
+    var rSubs = simSubs[rnd] || {};
+    var allSubs = Object.keys(rSubs).map(function (k) { return rSubs[k]; });
+    var rActs = simActions[rnd] || [];
+    var myActs = !isTeacher ? rActs.filter(function (a) { return a.user_id === uid; }) : [];
+    var me = isTeacher ? null : Object.assign({}, simPlayers.find(function (p) { return p.id === uid; }), { is_enrolled: simSession.status !== 'waiting', waiting_next_game: false });
+    var mySub = !isTeacher && rSubs[uid] ? { round_number: rnd, payload: rSubs[uid].payload, submitted_at: rSubs[uid].submitted_at } : null;
+    return {
+      sdk_version: 2,
+      role: isTeacher ? 'staff' : 'student',
+      session: {
+        id: simSession.id,
+        title: simSession.title,
+        mode: simSession.mode,
+        status: simSession.status,
+        current_round: simSession.current_round,
+        round_locked: !!simSession.round_locked,
+        countdown_active: simSession.countdown_active,
+        countdown_remaining_ms: simSession.countdown_remaining_ms,
+        logged_in_ready_count: simPlayers.length
+      },
+      me: me,
+      myPrivate: isTeacher ? null : Object.assign({}, simPlayerStates[String(uid)] || {}),
+      playerStates: isTeacher ? Object.assign({}, simPlayerStates) : null,
+      players: simPlayers,
+      state: simSession.public_state,
+      secret: isTeacher ? simSession.secret_state : null,
+      submissions: isTeacher ? allSubs : (mySub ? [mySub] : []),
+      mySubmission: mySub,
+      submittedCount: allSubs.length,
+      actions: isTeacher ? rActs : myActs,
+      myActions: myActs,
+      actionCount: rActs.length,
+      leaderboard: makeSimLeaderboard(isTeacher ? null : uid),
+      chat: { enabled: true, title: 'แชทจำลอง', messages: simChat }
+    };
+  }
+
+  function broadcastSim() {
+    if (staffHost) staffHost.pushState(makeCtx(true, null));
+    if (stuHost) stuHost.pushState(makeCtx(false, activeStuId));
+  }
+
+  function handleSimRpc(isTeacher, uid, action, args) {
+    if (isTeacher) {
+      if (action === 'start_session') {
+        simSession.status = 'playing'; simSession.current_round = 1; simSession.round_locked = false;
+        broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'set_state') {
+        if ('publicState' in args) simSession.public_state = args.publicState || {};
+        if ('secretState' in args) simSession.secret_state = args.secretState || {};
+        if (args.currentRound) {
+          var nextR = Number(args.currentRound);
+          if (nextR !== simSession.current_round) simSession.round_locked = false;
+          simSession.current_round = nextR;
+        }
+        if ('roundLocked' in args) simSession.round_locked = !!args.roundLocked;
+        if (args.status) simSession.status = args.status;
+        broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'set_player_state') {
+        if (args.privateState == null) delete simPlayerStates[String(args.userId)];
+        else simPlayerStates[String(args.userId)] = args.privateState;
+        broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'set_players_state') {
+        if (args.replace) simPlayerStates = {};
+        Object.keys(args.states || {}).forEach(function (k) {
+          if (args.states[k] == null) delete simPlayerStates[String(k)];
+          else simPlayerStates[String(k)] = args.states[k];
+        });
+        broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'get_submissions') {
+        var r = Number((args && args.round) || simSession.current_round);
+        var map = simSubs[r] || {};
+        return Object.keys(map).map(function (k) { return map[k]; });
+      }
+      if (action === 'clear_submissions') {
+        var rc = Number((args && args.round) || simSession.current_round);
+        simSubs[rc] = {}; broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'get_actions') {
+        var ra = Number((args && args.round) || simSession.current_round);
+        var sinceId = (args && args.sinceId) ? Number(args.sinceId) : 0;
+        return (simActions[ra] || []).filter(function (a) { return a.id > sinceId; });
+      }
+      if (action === 'clear_actions') {
+        var rac = Number((args && args.round) || simSession.current_round);
+        simActions[rac] = []; broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'add_scores') {
+        var upd = args.updates || {};
+        if (Array.isArray(upd)) {
+          upd.forEach(function (it) {
+            var id = Number(it.user_id);
+            simScores[id] = ('set_score' in it && it.set_score != null) ? Number(it.set_score) : ((simScores[id] || 0) + Number(it.delta || 0));
+          });
+        } else {
+          Object.keys(upd).forEach(function (k) {
+            var id = Number(k);
+            simScores[id] = (simScores[id] || 0) + Number(upd[k] || 0);
+          });
+        }
+        broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'reset_scores') {
+        simScores = {}; broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'finish_session') {
+        stopSimCountdown();
+        simSession.status = 'finished'; simSession.round_locked = true; broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'start_countdown') {
+        stopSimCountdown();
+        var sec = Math.max(1, Number((args && args.seconds) || 30));
+        simSession.countdown_active = true;
+        simSession.round_locked = false;
+        simSession.countdown_remaining_ms = sec * 1000;
+        broadcastSim();
+        simCountdownTimer = setInterval(function () {
+          if (!simSession.countdown_active) { stopSimCountdown(); return; }
+          simSession.countdown_remaining_ms = Math.max(0, (simSession.countdown_remaining_ms || 0) - 1000);
+          if (simSession.countdown_remaining_ms <= 0) {
+            stopSimCountdown();
+            simSession.round_locked = true;
+          }
+          broadcastSim();
+        }, 1000);
+        return makeCtx(true, null);
+      }
+      if (action === 'cancel_countdown') {
+        stopSimCountdown(); broadcastSim(); return makeCtx(true, null);
+      }
+      if (action === 'clear_chat') {
+        simChat = []; broadcastSim(); return makeCtx(true, null);
+      }
+      return makeCtx(true, null);
+    } else {
+      if (action === 'submit') {
+        if (simSession.round_locked) return Promise.reject(new Error('รอบนี้ปิดรับคำตอบแล้ว'));
+        var rn = Number((args && args.round) || simSession.current_round);
+        if (!simSubs[rn]) simSubs[rn] = {};
+        var p = simPlayers.find(function (x) { return x.id === uid; });
+        simSubs[rn][uid] = { user_id: uid, code: p.code, full_name: p.full_name, round_number: rn, payload: args.payload || {}, submitted_at: '12:00:00' };
+        broadcastSim(); return makeCtx(false, uid);
+      }
+      if (action === 'send_action') {
+        if (simSession.round_locked) return Promise.reject(new Error('รอบนี้ปิดรับคำสั่งแล้ว'));
+        var rna = Number((args && args.round) || simSession.current_round);
+        if (!simActions[rna]) simActions[rna] = [];
+        var pa = simPlayers.find(function (x) { return x.id === uid; });
+        simActions[rna].push({ id: simActions[rna].length + 1, user_id: uid, code: pa.code, full_name: pa.full_name, group_id: pa.group_id, group_name: pa.group_name, round_number: rna, action_type: String((args && args.actionType) || 'action'), payload: (args && args.payload) || {}, created_at: '12:00:00' });
+        broadcastSim(); return makeCtx(false, uid);
+      }
+      if (action === 'send_chat') {
+        var ps = simPlayers.find(function (x) { return x.id === uid; });
+        simChat.push({ id: simChat.length + 1, user_id: uid, code: ps.code, message: String(args.message || ''), time: '12:00:00' });
+        broadcastSim(); return makeCtx(false, uid);
+      }
+      return makeCtx(false, uid);
+    }
+  }
+
+  function showSimErr(who, msg) {
+    var errEl = document.getElementById('simErrLog');
+    errEl.classList.remove('d-none');
+    errEl.textContent += '[' + who + '] ' + msg + '\n';
+  }
+
+  function runSimulator() {
+    resetSimMemory();
+    if (staffHost) staffHost.destroy();
+    if (stuHost) stuHost.destroy();
+    staffHost = DSGameHost.mountHost({
+      iframe: document.getElementById('simStaffFrame'),
+      code: staffTxt.value,
+      initialState: makeCtx(true, null),
+      onError: function (e) { showSimErr('Staff', e); },
+      onRpc: function (act, args) { return handleSimRpc(true, null, act, args); }
+    });
+    stuHost = DSGameHost.mountHost({
+      iframe: document.getElementById('simStuFrame'),
+      code: stuTxt.value,
+      initialState: makeCtx(false, activeStuId),
+      onError: function (e) { showSimErr('Student', e); },
+      onRpc: function (act, args) { return handleSimRpc(false, activeStuId, act, args); }
+    });
+  }
+
+  document.getElementById('btnRunSim').addEventListener('click', runSimulator);
+  document.getElementById('btnStartSim2').addEventListener('click', runSimulator);
+  document.querySelectorAll('.js-sim-stu').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.js-sim-stu').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      activeStuId = parseInt(b.getAttribute('data-uid'), 10);
+      if (stuHost) stuHost.pushState(makeCtx(false, activeStuId));
+    });
+  });
+
+  // โหลด Simulator อัตโนมัติเมื่อเปิดหน้า เพื่อแสดงตัวอย่างจอครูและนักเรียนทันที
+  runSimulator();
+})();
+</script>
+{% endblock %}

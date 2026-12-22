@@ -3,8 +3,31 @@ from django.core.cache import cache
 
 from .models import (
     DEFAULT_ACADEMIC_YEARS, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
-    RightsRound, SchoolChangeRequest, SystemSetting, UseRecord, User,
+    RightsRound, SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User,
 )
+from .roster import is_current_cohort_user
+
+
+def member_event_menus_hidden(user, cur_year, used_map=None):
+    """ซ่อนเมนู ที่นั่งสอบ/กิจกรรม/รายการอาหาร/ตารางอบรม/ข้อกำหนดค่าย 1 ของนักเรียน เมื่อ
+    - ปีการศึกษาที่อบรมหรือใช้สิทธิ์ของนักเรียนได้เปิดแสดงเกียรติบัตรแล้ว หรือ
+    - ปีการศึกษานั้นผ่านไปแล้ว (น้อยกว่าปีการศึกษาปัจจุบัน)
+    ปีที่ใช้พิจารณา = ปีปัจจุบัน หากนักเรียนอบรม/ใช้สิทธิ์ในปีนั้น มิฉะนั้นใช้ปีล่าสุดที่นักเรียนเกี่ยวข้อง
+    """
+    from food.models import CertificateYearStatus
+    years = set()
+    for y in (used_map or {}).keys():
+        years.add(int(y))
+    base_y = getattr(user, 'base_academic_year', None)
+    if base_y:
+        years.add(int(base_y))
+    if not years:
+        return False
+    cur_year = int(cur_year)
+    rel_year = cur_year if cur_year in years else max(years)
+    if rel_year < cur_year:
+        return True
+    return CertificateYearStatus.is_year_published(rel_year)
 
 
 def _add_valid_years(target_set, values):
@@ -43,10 +66,19 @@ def get_academic_year_choices(cur_year=2569, setting=None):
     _add_valid_years(years, [cur_year])
     try:
         from .models import ArchiveRecord
+        from activities.models import (
+            ActivityGroupSession,
+            CustomGameSession,
+            FruitBasketGame,
+            MasterLogicGame,
+            PositionXGame,
+            TrophyLineGame,
+        )
         from food.models import CampSurvey, CertificateRecipient, ExamSeatingPlan, FoodOrder, ScoreCategory, TrainingDate
         for model_cls in (
             User, UseRecord, RightsRound, ArchiveRecord,
             TrainingDate, ScoreCategory, CampSurvey, FoodOrder, CertificateRecipient, ExamSeatingPlan,
+            ActivityGroupSession, MasterLogicGame, PositionXGame, TrophyLineGame, FruitBasketGame, CustomGameSession,
         ):
             _add_valid_years(
                 years,
@@ -64,13 +96,25 @@ def site_context(request):
     ctx = {
         'AUTO_LOGOUT_SECONDS': settings.AUTO_LOGOUT_SECONDS,
         'AUTO_LOGOUT_MINUTES': max(0, int(settings.AUTO_LOGOUT_SECONDS // 60)),
+        'is_view_as': bool(getattr(request, 'is_view_as', False)),
+        'view_as_token': getattr(request, 'view_as_token', ''),
+        'view_as_impersonator': getattr(request, 'impersonator', None),
         'pending_food_orders': [],
         'pending_food_orders_count': 0,
         'pending_surveys': [],
         'pending_surveys_count': 0,
         'member_training_years': [],
         'member_open_exam_seats_count': 0,
+        'is_current_activity_member': False,
+        'active_activities_count': 0,
+        'activity_menu_games': [],
         'academic_year_choices': [],
+        'show_camp2_confirm_menu': False,
+        'camp2_confirm_candidate': None,
+        'camp2_confirm_needs_action': False,
+        'member_has_camp2': False,
+        'member_hide_event_menus': False,
+        'camp1_rules_popup': None,
     }
     user = getattr(request, 'user', None)
     setting = None
@@ -88,6 +132,12 @@ def site_context(request):
         if user is not None and user.is_authenticated and user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
             ctx['academic_year_choices'] = sorted(DEFAULT_ACADEMIC_YEARS, reverse=True)
     if user is not None and user.is_authenticated:
+        if user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+            try:
+                from activities.services_customgame import get_enabled_menu_games
+                ctx['activity_menu_games'] = get_enabled_menu_games()
+            except Exception:
+                ctx['activity_menu_games'] = []
         if user.is_admin_role:
             try:
                 ctx['pending_school_requests'] = SchoolChangeRequest.objects.filter(
@@ -118,20 +168,105 @@ def site_context(request):
                 ]
             except Exception:
                 ctx['member_training_years'] = []
+            try:
+                from food.views_camp2 import get_active_camp2_candidate_for_user
+                c2_cand, _c2_wf = get_active_camp2_candidate_for_user(user)
+                if c2_cand is not None:
+                    ctx['show_camp2_confirm_menu'] = True
+                    ctx['camp2_confirm_candidate'] = c2_cand
+                    ctx['camp2_confirm_needs_action'] = (c2_cand.status == 'pending')
+            except Exception:
+                pass
+            member_has_camp2 = bool(user.camp2_code)
+            ctx['member_has_camp2'] = member_has_camp2
             cur_year = int(setting.current_academic_year) if setting else None
             is_rights_cur = bool(cur_year is not None and cur_year in used_map)
             request._site_is_rights_cur = (cur_year, is_rights_cur)
-            if setting and setting.food_system_open:
+            hide_menus = False
+            if cur_year is not None:
+                try:
+                    hide_menus = member_event_menus_hidden(user, cur_year, used_map)
+                except Exception:
+                    hide_menus = False
+            ctx['member_hide_event_menus'] = hide_menus
+            if cur_year is not None and user.is_active and not is_rights_cur and not member_has_camp2 and not hide_menus:
+                is_cur_stu = is_current_cohort_user(
+                    user, cur_year, require_active=True, exclude_rights=True, is_rights_user=is_rights_cur,
+                )
+                ctx['is_current_activity_member'] = is_cur_stu
+                if is_cur_stu:
+                    try:
+                        from activities.services_customgame import get_enabled_menu_games
+                        ctx['activity_menu_games'] = get_enabled_menu_games()
+                    except Exception:
+                        ctx['activity_menu_games'] = []
+                    try:
+                        act_cnt = cache.get(f'dscomposn:active_activities_count:{cur_year}')
+                        if act_cnt is None:
+                            from activities.models import (
+                                ActivityGameApp, ActivityGroupSession, CustomGameSession, FruitBasketGame,
+                                MasterLogicGame, PositionXGame, TrophyLineGame,
+                            )
+                            disabled_builtins = set(
+                                ActivityGameApp.objects.filter(
+                                    engine_mode=ActivityGameApp.ENGINE_BUILTIN, is_enabled=False,
+                                ).values_list('builtin_key', flat=True)
+                            )
+                            act_cnt = (
+                                ActivityGroupSession.objects.filter(
+                                    academic_year=cur_year, status=ActivityGroupSession.STATUS_OPEN,
+                                ).count()
+                                + (0 if 'masterlogic' in disabled_builtins else MasterLogicGame.objects.filter(
+                                    academic_year=cur_year,
+                                    status__in=(MasterLogicGame.STATUS_WAITING, MasterLogicGame.STATUS_PLAYING),
+                                ).count())
+                                + (0 if 'positionx' in disabled_builtins else PositionXGame.objects.filter(
+                                    academic_year=cur_year,
+                                    status__in=(PositionXGame.STATUS_WAITING, PositionXGame.STATUS_PLAYING),
+                                ).count())
+                                + (0 if 'trophyline' in disabled_builtins else TrophyLineGame.objects.filter(
+                                    academic_year=cur_year,
+                                    status__in=(
+                                        TrophyLineGame.STATUS_WAITING,
+                                        TrophyLineGame.STATUS_ROUND_OPEN,
+                                        TrophyLineGame.STATUS_ROUND_CLOSED,
+                                    ),
+                                ).count())
+                                + (0 if 'fruitbasket' in disabled_builtins else FruitBasketGame.objects.filter(
+                                    academic_year=cur_year,
+                                    status__in=(
+                                        FruitBasketGame.STATUS_WAITING,
+                                        FruitBasketGame.STATUS_ROUND_OPEN,
+                                        FruitBasketGame.STATUS_ROUND_CLOSED,
+                                    ),
+                                ).count())
+                                + CustomGameSession.objects.filter(
+                                    academic_year=cur_year,
+                                    app__is_enabled=True,
+                                    status__in=(CustomGameSession.STATUS_WAITING, CustomGameSession.STATUS_PLAYING),
+                                ).count()
+                            )
+                            cache.set(f'dscomposn:active_activities_count:{cur_year}', act_cnt, 10)
+                        ctx['active_activities_count'] = act_cnt
+                    except Exception:
+                        ctx['active_activities_count'] = 0
+            if setting and setting.food_system_open and not member_has_camp2 and not hide_menus:
                 try:
                     from food.models import FoodOrder, FoodSelection
                     today = timezone.localdate()
-                    open_orders = list(
-                        FoodOrder.objects.filter(
-                            academic_year=cur_year,
-                            edit_toggle_open=True,
-                            food_date__gte=today,
-                        ).order_by('food_date', 'id')
-                    )
+                    today_iso = today.isoformat()
+                    cached_fo = cache.get('dscomposn:open_food_orders')
+                    if cached_fo is not None and cached_fo[0] == cur_year and cached_fo[1] == today_iso:
+                        open_orders = cached_fo[2]
+                    else:
+                        open_orders = list(
+                            FoodOrder.objects.filter(
+                                academic_year=cur_year,
+                                edit_toggle_open=True,
+                                food_date__gte=today,
+                            ).order_by('food_date', 'id')
+                        )
+                        cache.set('dscomposn:open_food_orders', (cur_year, today_iso, open_orders), 30)
                     if open_orders:
                         visible = [o for o in open_orders if o.is_visible_to(user, year=cur_year, is_rights_user=is_rights_cur)]
                         if visible:
@@ -147,7 +282,12 @@ def site_context(request):
             if setting:
                 try:
                     from food.models import CampSurvey, CampSurveyAnswer
-                    open_surveys = list(CampSurvey.objects.filter(academic_year=cur_year, is_open=True))
+                    cached_sv = cache.get('dscomposn:open_surveys')
+                    if cached_sv is not None and cached_sv[0] == cur_year:
+                        open_surveys = cached_sv[1]
+                    else:
+                        open_surveys = list(CampSurvey.objects.filter(academic_year=cur_year, is_open=True))
+                        cache.set('dscomposn:open_surveys', (cur_year, open_surveys), 30)
                     if open_surveys:
                         visible_surveys = [
                             s for s in open_surveys
@@ -163,14 +303,40 @@ def site_context(request):
                             ctx['pending_surveys_count'] = len(pending_sv)
                 except Exception:
                     pass
+            if not member_has_camp2 and not hide_menus:
+                try:
+                    from food.models import ExamSeatAssignment, ExamSeatingPlan
+                    has_open_plans = cache.get('dscomposn:has_open_exam_plans')
+                    if has_open_plans is None:
+                        has_open_plans = ExamSeatingPlan.objects.filter(
+                            is_open=True, plan_rooms__is_open=True, plan_rooms__room__is_active=True,
+                        ).exists()
+                        cache.set('dscomposn:has_open_exam_plans', has_open_plans, 30)
+                    if has_open_plans:
+                        ctx['member_open_exam_seats_count'] = ExamSeatAssignment.objects.filter(
+                            user=user,
+                            status=ExamSeatAssignment.STATUS_ASSIGNED,
+                            plan__is_open=True,
+                            plan_room__is_open=True,
+                            plan_room__room__is_active=True,
+                            seat__is_active=True,
+                        ).count()
+                    else:
+                        ctx['member_open_exam_seats_count'] = 0
+                except Exception:
+                    ctx['member_open_exam_seats_count'] = 0
             try:
-                from food.models import ExamSeatAssignment
-                ctx['member_open_exam_seats_count'] = ExamSeatAssignment.objects.filter(
-                    user=user,
-                    status=ExamSeatAssignment.STATUS_ASSIGNED,
-                    plan__is_open=True,
-                    plan_room__is_open=True,
-                ).count()
+                sess = getattr(request, 'session', None)
+                rm = getattr(request, 'resolver_match', None)
+                if (
+                    not member_has_camp2
+                    and sess is not None
+                    and sess.get('show_camp1_rules_popup')
+                    and (not rm or rm.url_name != 'change_password')
+                ):
+                    ann = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_CAMP1_RULES)
+                    if ann.is_active and ann.content_html.strip():
+                        ctx['camp1_rules_popup'] = ann
             except Exception:
-                ctx['member_open_exam_seats_count'] = 0
+                ctx['camp1_rules_popup'] = None
     return ctx

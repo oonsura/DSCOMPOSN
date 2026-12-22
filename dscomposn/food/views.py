@@ -3,6 +3,7 @@ Views ของแอป Food: เวลาเรียน / คะแนน / �
 เอกสารประกาศผล / แบบลงชื่อเข้าอบรมและวันสอบ
 """
 import datetime as dt
+import hashlib
 import re
 from decimal import Decimal
 from urllib.parse import quote, urlencode
@@ -20,25 +21,25 @@ from openpyxl import load_workbook
 
 from composn.audit import log_action
 from composn.context_processors import get_academic_year_choices
-from composn.decorators import admin_required, staff_perm_required, staff_required
+from composn.decorators import admin_required, member_required, role_required, staff_perm_required, staff_required
 from composn.excel import build_workbook, workbook_response
-from composn.models import MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR, SystemSetting, UseRecord, User
+from composn.models import CAMP_CODE_REGEX, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR, SystemSetting, UseRecord, User
+from composn.roster import camp_members_for_year, current_students_qs
 from composn.templatetags.composn_tags import format_date_thai_full, format_date_thai_long, get_thai_day_name
+from composn.utils import parse_dt_local as _parse_dt_local
 
-from .models import (AbsenceReason, Attendance, CertificateRecipient, CertificateRecord, CertificateSetting,
+from .models import (AcademicYearConfig, Attendance, CertificateRecipient, CertificateRecord, CertificateSetting,
                      CertificateYearStatus, QualificationResult, Score, ScoreApproval, ScoreCategory, TrainingDate,
-                     WarningColor, absence_status, approve_year_scores, approved_years_set, compute_year_ranking,
-                     current_year, is_future_attendance_date, non_training_dates_for_year, score_members_for_year,
-                     sort_announcement_rows, to_ce_date, total_score, unapprove_year_scores, year_locked_message)
+                     TrainingScheduleSlot, WarningColor, absence_status, approve_year_scores, approved_years_set,
+                     compute_year_ranking, current_year, is_future_attendance_date, non_training_dates_for_year,
+                     score_members_for_year, sort_announcement_rows, to_ce_date, total_score, unapprove_year_scores,
+                     year_locked_message)
 from .services import FoodError, delete_attendance, save_attendance, save_score, to_decimal
 
 
 def _members(request, year=None):
     year_int = int(year or current_year())
-    yy = f'{year_int % 100:02d}'
-    qs = User.objects.filter(role=User.ROLE_MEMBER, is_active=True).filter(
-        Q(camp1_code__istartswith=yy) | Q(academic_year=year_int)
-    )
+    qs = current_students_qs(year_int, require_active=True, exclude_rights=False)
     center = request.GET.get('center', '') or request.POST.get('center', '')
     q = (request.GET.get('q', '') or '').strip()
     if center in ('DS', 'KM'):
@@ -55,21 +56,7 @@ def _score_members_for_year(request, year):
     2) นักเรียนปีอื่นที่ขอใช้สิทธิ์ในปีการศึกษานั้น (ยืนยันใช้สิทธิ์แล้ว is_used=True)
     คืนค่า (queryset, center, q, used_rights_user_ids_set)
     เรียงลำดับ: นักเรียนปัจจุบันขึ้นก่อน ตามด้วยนักเรียนใช้สิทธิ์ และเรียงตาม camp1_code"""
-    year_int = int(year)
-    yy = f'{year_int % 100:02d}'
-
-    # ผู้ใช้สิทธิ์ในปีนั้นที่มีการยืนยันใช้สิทธิ์แล้ว
-    used_qs = UseRecord.objects.filter(
-        academic_year=year_int,
-        is_used=True,
-    )
-    used_user_ids = set(used_qs.values_list('user_id', flat=True))
-
-    is_current_q = ~Q(pk__in=used_user_ids) & (Q(camp1_code__istartswith=yy) | Q(academic_year=year_int))
-
-    qs = User.objects.filter(role=User.ROLE_MEMBER, is_active=True).filter(
-        (Q(camp1_code__istartswith=yy) | Q(academic_year=year_int)) | Q(pk__in=used_user_ids)
-    )
+    qs, used_user_ids = camp_members_for_year(year, camp_level=1, require_active=True)
     center = request.GET.get('center', '') or request.POST.get('center', '')
     q = (request.GET.get('q', '') or '').strip()
     if center in ('DS', 'KM'):
@@ -77,16 +64,6 @@ def _score_members_for_year(request, year):
     if q:
         qs = qs.filter(Q(camp1_code__icontains=q) | Q(camp2_code__icontains=q) | Q(first_name__icontains=q) |
                        Q(last_name__icontains=q))
-
-    # เรียงนักเรียนปัจจุบันขึ้นก่อน (cohort_order=0) ตามด้วยนักเรียนใช้สิทธิ์ (cohort_order=1) แล้วเรียงตาม camp1_code
-    qs = qs.annotate(
-        cohort_order=Case(
-            When(is_current_q, then=Value(0)),
-            default=Value(1),
-            output_field=IntegerField(),
-        )
-    ).order_by('cohort_order', 'camp1_code')
-
     return qs, center, q, used_user_ids
 
 
@@ -97,12 +74,12 @@ def _parse_date(s):
         return timezone.localdate()
 
 
-def _parse_dt_local(val):
-    if not val:
+def _parse_time(val):
+    s = (val or '').strip()
+    if not s:
         return None
     try:
-        naive = dt.datetime.fromisoformat(val.strip())
-        return timezone.make_aware(naive) if timezone.is_naive(naive) else naive
+        return dt.time.fromisoformat(s)
     except ValueError:
         return None
 
@@ -162,41 +139,56 @@ def staff_attendance(request):
     # ค่าเริ่มต้น = เข้าอบรม/เข้าสอบ (present) สำหรับวันอบรมและวันสอบที่มาถึงแล้วตามช่วงเวลาที่กำหนด (ไม่สร้างให้วันอนาคต/วันหยุด/ช่วงที่ไม่มีสอบ และไม่อัปเดตเพิ่มหากปีนั้นอนุมัติประกาศผลแล้ว)
     both_periods = [Attendance.PERIOD_MORNING, Attendance.PERIOD_AFTERNOON]
     arrived_tds_obj = [td for td in training_dates if td.can_record]
-    if arrived_tds_obj and members and not is_year_approved:
-        member_ids = [m.pk for m in members]
-        arrived_td_dates = [td.date for td in arrived_tds_obj]
-        existing_triples = set(
-            Attendance.objects.filter(
-                user_id__in=member_ids,
-                date__in=arrived_td_dates,
-                session_period__in=both_periods,
-            ).values_list('user_id', 'date', 'session_period')
-        )
-        to_create = [
-            Attendance(
-                user_id=m.pk, academic_year=year, date=td.date, session_period=p,
-                status=Attendance.STATUS_PRESENT, recorded_by=request.user,
+    member_ids = [m.pk for m in members]
+    if arrived_tds_obj and member_ids and not is_year_approved:
+        from django.core.cache import cache
+        sig_payload = '|'.join([
+            ','.join(f'{td.date.isoformat()}:{td.event_type}:{td.exam_period}' for td in arrived_tds_obj),
+            ','.join(str(uid) for uid in sorted(member_ids)),
+        ])
+        sig_hash = hashlib.md5(sig_payload.encode('utf-8')).hexdigest()[:16]
+        sync_key = f'dscomposn:att_synced:{year}:{sig_hash}'
+        if not cache.get(sync_key):
+            arrived_td_dates = [td.date for td in arrived_tds_obj]
+            existing_triples = set(
+                Attendance.all_objects.filter(
+                    user_id__in=member_ids,
+                    date__in=arrived_td_dates,
+                    session_period__in=both_periods,
+                ).values_list('user_id', 'date', 'session_period')
             )
-            for m in members for td in arrived_tds_obj for p in td.active_period_list
-            if (m.pk, td.date, p) not in existing_triples
-        ]
-        if to_create:
-            Attendance.objects.bulk_create(to_create, ignore_conflicts=True)
+            to_create = [
+                Attendance(
+                    user_id=m.pk, academic_year=year, date=td.date, session_period=p,
+                    status=Attendance.STATUS_PRESENT, recorded_by=request.user,
+                )
+                for m in members for td in arrived_tds_obj for p in td.active_period_list
+                if (m.pk, td.date, p) not in existing_triples
+            ]
+            if to_create:
+                Attendance.objects.bulk_create(to_create, ignore_conflicts=True)
+            cache.set(sync_key, True, 120)
 
-    records = {a.user_id: a for a in Attendance.objects.filter(date=date, session_period=period)}
+    records = (
+        {a.user_id: a for a in Attendance.objects.filter(user_id__in=member_ids, date=date, session_period=period)}
+        if member_ids else {}
+    )
     # วันสอบ และ วันหยุด ไม่นับเป็นวันอบรม (ไม่นับรวมในยอดขาดอบรม)
     excl_dates = non_training_dates_for_year(year)
-    abs_qs = Attendance.objects.filter(academic_year=year, status__in=Attendance.ABSENT_STATUSES)
+    abs_qs = Attendance.objects.filter(user_id__in=member_ids, academic_year=year, status__in=Attendance.ABSENT_STATUSES)
     if excl_dates:
         abs_qs = abs_qs.exclude(date__in=excl_dates)
-    abs_counts = dict(abs_qs.values('user_id').annotate(c=Count('id')).values_list('user_id', 'c'))
+    abs_counts = dict(abs_qs.values('user_id').annotate(c=Count('id')).values_list('user_id', 'c')) if member_ids else {}
 
     # เตรียมข้อมูลตารางรวมทุกวันที่ตั้งค่าไว้ (วันอบรมมี 2 ช่อง เช้า/บ่าย, วันสอบแสดงตามช่วงเวลาสอบ เช้า/บ่าย/ทั้งวัน)
     td_dates = [td.date for td in training_dates]
     matrix_att = {}
-    if td_dates:
-        for a in Attendance.objects.filter(date__in=td_dates, session_period__in=both_periods):
+    if td_dates and member_ids:
+        for a in Attendance.objects.filter(user_id__in=member_ids, date__in=td_dates, session_period__in=both_periods):
             matrix_att[(a.user_id, a.date, a.session_period)] = a
+
+    setting_obj = SystemSetting.get()
+    colors_list = list(WarningColor.objects.all())
 
     rows = []
     for m in members:
@@ -224,7 +216,7 @@ def staff_attendance(request):
             'att': cur_att,
             'status': cur_status,
             'date_cells': date_cells,
-            'absence': absence_status(m, year, count=abs_counts.get(m.pk, 0)),
+            'absence': absence_status(m, year, count=abs_counts.get(m.pk, 0), setting=setting_obj, colors=colors_list),
         })
     stats = {s: sum(1 for r in rows if r['status'] == s) for s, _ in Attendance.STATUS_CHOICES}
     stats['total_absent'] = sum(stats.get(s, 0) for s in Attendance.ABSENT_STATUSES)
@@ -233,20 +225,23 @@ def staff_attendance(request):
         (Attendance.STATUS_PRESENT, 'เข้าสอบ'),
         (Attendance.STATUS_ABSENT, 'ขาดสอบ'),
     ]
+    unassigned_camp1_count = User.objects.filter(
+        role=User.ROLE_MEMBER, is_active=True, academic_year=year,
+    ).exclude(camp1_code__regex=CAMP_CODE_REGEX).count()
     return render(request, 'food/staff_attendance.html', {
         'rows': rows, 'year': year, 'date': date, 'today': today, 'period': period,
         'period_label': period_label,
         'center': center, 'q': q, 'stats': stats,
         'period_choices': Attendance.PERIOD_CHOICES, 'status_choices': Attendance.STATUS_CHOICES,
         'exam_status_choices': exam_status_choices,
-        'reasons': AbsenceReason.objects.filter(is_active=True),
-        'colors': WarningColor.objects.all(), 'setting': SystemSetting.get(),
+        'colors': colors_list, 'setting': setting_obj,
         'training_dates': training_dates,
         'display_training_dates': display_training_dates,
         'active_td': active_td,
         'is_holiday': is_holiday, 'is_exam_active': is_exam_active,
         'is_future': is_future, 'can_record_active': can_record_active,
         'is_year_approved': is_year_approved, 'can_edit_attendance': can_edit_attendance,
+        'unassigned_camp1_count': unassigned_camp1_count,
     })
 
 
@@ -344,21 +339,32 @@ def attendance_summary(request):
 @staff_perm_required('staff_can_attendance')
 def attendance_history(request, user_id):
     student = get_object_or_404(User, pk=user_id, role=User.ROLE_MEMBER)
+    year_req = (request.GET.get('year') or request.POST.get('year') or '').strip()
+    try:
+        year = int(year_req) if year_req else (student.base_academic_year or current_year())
+    except (TypeError, ValueError):
+        year = current_year()
     if request.method == 'POST':
         att = get_object_or_404(Attendance, pk=request.POST.get('id'), user=student)
         if ScoreApproval.is_year_approved(att.academic_year):
             messages.error(request, year_locked_message(att.academic_year))
-            return redirect(request.path)
+            return redirect(f'{request.path}?year={year}')
         try:
             delete_attendance(att, request.user, request)
         except FoodError as e:
             messages.error(request, str(e))
         else:
             messages.success(request, 'ลบรายการ (Soft Delete) แล้ว')
-        return redirect(request.path)
+        return redirect(f'{request.path}?year={year}')
+    records = Attendance.objects.filter(user=student).select_related('recorded_by')
+    if year_req:
+        records = records.filter(academic_year=year)
     return render(request, 'food/attendance_history.html', {
-        'student': student, 'records': Attendance.objects.filter(user=student).select_related('recorded_by'),
-        'absence': absence_status(student),
+        'student': student,
+        'year': year,
+        'year_filter': year_req,
+        'records': records,
+        'absence': absence_status(student, academic_year=year),
         'approved_years': approved_years_set(),
     })
 
@@ -658,26 +664,8 @@ def signin_sheet(request):
 # =============================================================================
 # Scores (กรอกรายบุคคล / นำเข้า Excel / Copy-Paste จาก Excel / Export)
 # =============================================================================
-def _leaf_score_categories(year):
-    """คืนรายการหมวดคะแนนที่ใช้กรอกคะแนนได้ (ถ้าหัวข้อใหญ่มีหัวข้อย่อย ให้เลือกกรอกที่หัวข้อย่อย; ถ้าไม่มีให้กรอกที่หัวข้อใหญ่)"""
-    main_cats = ScoreCategory.objects.filter(academic_year=year, parent__isnull=True).order_by('order', 'id')
-    result = []
-    for m_idx, mc in enumerate(main_cats, 1):
-        subs = list(mc.subcategories.all().order_by('order', 'id'))
-        if subs:
-            for s_idx, sc in enumerate(subs, 1):
-                sc.display_code = f'{m_idx}.{s_idx}'
-                sc.display_label = f'{m_idx}.{s_idx} {sc.name} ({mc.name})'
-                result.append(sc)
-        else:
-            mc.display_code = f'{m_idx}'
-            mc.display_label = f'{m_idx}. {mc.name}'
-            result.append(mc)
-    return result
-
-
-@staff_perm_required('staff_can_scores')
-def staff_scores(request):
+def _resolve_staff_scores_selection(request):
+    """ดึงปีการศึกษา, รายการหัวข้อคะแนนใหญ่, หัวข้อที่เลือก และหัวข้อย่อยสำหรับหน้าบันทึกคะแนน/ดาวน์โหลด Template"""
     year_req = request.GET.get('year') or request.POST.get('year')
     try:
         year = int(year_req) if year_req else current_year()
@@ -693,7 +681,6 @@ def staff_scores(request):
             sc.display_label = f'{sc.sub_no} {sc.name}'
         mc.sub_list = subs
 
-    # รองรับทั้งการเลือกตามหัวข้อใหญ่ (main_id) หรือเลือกจาก category (เผื่อลิงก์เดิมส่ง category เป็นหัวข้อย่อยมา)
     main_id = request.GET.get('main_id') or request.POST.get('main_id')
     cat_id = request.GET.get('category') or request.POST.get('category')
     selected_main = None
@@ -707,7 +694,6 @@ def staff_scores(request):
     if not selected_main and main_categories:
         selected_main = main_categories[0]
 
-    # รายการคอลัมน์คะแนนที่จะแสดงพร้อมกันในตาราง (ถ้าหัวข้อใหญ่มีหัวข้อย่อย แสดงทุกหัวข้อย่อยพร้อมกัน; ถ้าไม่มี แสดงหัวข้อใหญ่นั้น 1 คอลัมน์)
     if selected_main:
         if selected_main.sub_list:
             sub_cols = selected_main.sub_list
@@ -717,6 +703,32 @@ def staff_scores(request):
             sub_cols = [selected_main]
     else:
         sub_cols = []
+    return year, main_categories, selected_main, sub_cols, cat_id
+
+
+@staff_perm_required('staff_can_scores')
+def staff_scores_template(request):
+    """ดาวน์โหลดไฟล์ Template Excel (.xlsx) สำหรับนำเข้าคะแนนของหัวข้อที่เลือก"""
+    year, _, selected_main, sub_cols, _ = _resolve_staff_scores_selection(request)
+    if not selected_main or not sub_cols:
+        messages.warning(request, f'ยังไม่มีหัวข้อคะแนนสำหรับปีการศึกษา {year}')
+        return redirect(f"{reverse('food:staff_scores')}?year={year}")
+    members, _, _, _ = _score_members_for_year(request, year)
+    lang = 'en' if request.GET.get('lang') == 'en' else 'th'
+    from .excel_import import build_score_template_workbook
+    wb = build_score_template_workbook(selected_main, sub_cols, members, year=year, lang=lang)
+    safe_name = re.sub(r'[\\/:*?"<>|]+', '_', selected_main.name).strip() or 'score'
+    fname = (
+        f'template_scores_{safe_name}_{year}_en.xlsx'
+        if lang == 'en'
+        else f'แบบฟอร์มนำเข้าคะแนน_{safe_name}_{year}.xlsx'
+    )
+    return workbook_response(wb, fname)
+
+
+@staff_perm_required('staff_can_scores')
+def staff_scores(request):
+    year, main_categories, selected_main, sub_cols, cat_id = _resolve_staff_scores_selection(request)
 
     category = sub_cols[0] if sub_cols else None
     if cat_id and sub_cols:
@@ -754,6 +766,8 @@ def staff_scores(request):
                     row_vals.append('')
             row_vals.append(sum_sc if has_sc else '')
             xrows.append(row_vals)
+        log_action(request.user, 'export', target_model='Score',
+                   new_value={'year': year, 'category': selected_main.name, 'exam_no': exam_no}, request=request)
         wb = build_workbook([(f'{selected_main.name}'[:31], headers, xrows)])
         return workbook_response(wb, f'คะแนน_{selected_main.name}.xlsx')
 
@@ -777,12 +791,12 @@ def staff_scores(request):
         target_cat = next((c for c in sub_cols if str(c.pk) == str(target_cat_id)), None)
         writable_sub_cols = sub_cols if request.user.is_admin_role else [sc for sc in sub_cols if sc.is_currently_open()]
 
-        # 1) อัปโหลดไฟล์ Excel (.xlsx) เพื่อตรวจสอบคอลัมน์และรายชื่อ พร้อมแสดงผล Preview ปัญหาก่อนนำเข้า
+        # 1) อัปโหลดไฟล์ Excel (.xlsx) หรือ CSV (.csv) เพื่อตรวจสอบคอลัมน์และรายชื่อ พร้อมแสดงผล Preview ปัญหาก่อนนำเข้า
         if action == 'import_excel':
             allowed_members_qs, _ = score_members_for_year(year)
             excel_file = request.FILES.get('excel_file')
             if not excel_file:
-                messages.error(request, 'กรุณาเลือกไฟล์ Excel (.xlsx) ก่อนกดตรวจสอบ')
+                messages.error(request, 'กรุณาเลือกไฟล์ Excel (.xlsx) หรือ CSV (.csv) ก่อนกดตรวจสอบ')
                 return redirect(_scores_url())
 
             from .excel_import import preview_score_excel
@@ -847,7 +861,7 @@ def staff_scores(request):
 
         # 2) วางข้อมูลที่ Copy มาจาก Excel / Google Sheets (paste_excel)
         if action == 'paste_excel':
-            from .excel_import import norm_thai_name
+            from .excel_import import norm_thai_name, parse_pasted_scores_with_headers
             all_year_qs, _ = score_members_for_year(year)
             user_map = {}
             name_owners = {}
@@ -857,6 +871,8 @@ def staff_scores(request):
                 user_map[u.camp1_code.upper()] = u
                 if u.camp2_code:
                     user_map[u.camp2_code.upper()] = u
+                if getattr(u, 'exam_code', None):
+                    user_map.setdefault(u.exam_code.upper(), u)
                 for n in {norm_thai_name(u.get_full_name()), norm_thai_name(f'{u.first_name}{u.last_name}')}:
                     if n:
                         name_owners.setdefault(n, set()).add(u.pk)
@@ -880,124 +896,170 @@ def staff_scores(request):
                         parts = line.strip().split()
                 raw_rows.append(parts)
 
-            # ตรวจสอบว่ามีรหัสค่ายหรือชื่อ-นามสกุลนำหน้าหรือไม่
-            has_codes = any(bool(r and re.match(r'^\d{2}(DS|KM)\d{2}$', str(r[0] or '').strip().upper())) for r in raw_rows)
-            has_names = (not has_codes) and any(bool(r and norm_thai_name(r[0]) in user_by_name) for r in raw_rows)
-            paste_orientation = request.POST.get('paste_orientation', 'auto')
-
-            if has_codes or has_names:
-                for r in raw_rows:
-                    if not r:
+            header_paste = parse_pasted_scores_with_headers(raw_rows, sub_cols)
+            if header_paste:
+                writable_set = set(writable_sub_cols)
+                c_idx = header_paste['code_col_idx']
+                n_idx = header_paste['name_col_idx']
+                ln_idx = header_paste['lname_col_idx']
+                pf_idx = header_paste['prefix_col_idx']
+                for r in header_paste['data_rows']:
+                    raw_code = str(r[c_idx]).strip().upper() if (c_idx is not None and c_idx < len(r)) else ''
+                    raw_prefix = str(r[pf_idx]).strip() if (pf_idx is not None and pf_idx < len(r)) else ''
+                    raw_name = str(r[n_idx]).strip() if (n_idx is not None and n_idx < len(r)) else ''
+                    if raw_prefix and raw_name and not raw_name.startswith(raw_prefix):
+                        raw_name = f'{raw_prefix}{raw_name}'
+                    if ln_idx is not None and ln_idx < len(r) and str(r[ln_idx]).strip():
+                        raw_name = f'{raw_name} {str(r[ln_idx]).strip()}'.strip()
+                    u = user_map.get(raw_code) if raw_code else None
+                    if not u and raw_name:
+                        u = user_by_name.get(norm_thai_name(raw_name))
+                    if not u:
+                        if raw_code or raw_name:
+                            errors.append(f'ไม่พบนักเรียน "{raw_code or raw_name}" ในระบบปีการศึกษา {year}')
                         continue
-                    c0_raw = str(r[0] or '').strip()
-                    c0 = c0_raw.upper()
-                    if has_codes:
-                        if not re.match(r'^\d{2}(DS|KM)\d{2}$', c0):
+                    for col_i, sc_col in header_paste['matched_sub_pairs']:
+                        if col_i >= len(r) or sc_col not in writable_set:
                             continue
-                        u = user_map.get(c0)
-                        if not u:
-                            errors.append(f'ไม่พบรหัส {c0}')
-                            continue
-                        # ตรวจสอบว่าเป็นไฟล์ที่ Export ออกไป (มีคอลัมน์ รหัส1, ชื่อ นำหน้า 2 คอลัมน์ หรือแบบเดิม 5 คอลัมน์) หรือเป็น [รหัส, คะแนนย่อย1, คะแนนย่อย2, ...]
-                        if len(r) >= 5 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[2] or '')):
-                            score_cells = r[5:5 + len(sub_cols)]
-                        elif len(r) >= 2 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[1] or '')):
-                            score_cells = r[2:2 + len(sub_cols)]
-                        else:
-                            score_cells = r[1:]
-                    else:
-                        if not c0_raw or any(kw in c0_raw.lower() for kw in ['ชื่อ', 'รหัส', 'name', 'code']):
-                            continue
-                        u = user_by_name.get(norm_thai_name(c0_raw))
-                        if not u:
-                            errors.append(f'ไม่พบชื่อ "{c0_raw}" ในระบบปีการศึกษา {year}')
-                            continue
-                        score_cells = r[1:]
-
-                    # ถ้าระบุ target_cat เฉพาะเจาะจง 1 หมวด และวางมาแค่ 1-2 คอลัมน์คะแนน
-                    if target_cat and len(sub_cols) == 1:
-                        sc_raw = score_cells[0] if score_cells else ''
-                        mx_raw = score_cells[1] if len(score_cells) > 1 else None
-                        if sc_raw == '':
+                        cell_val = str(r[col_i] or '').strip()
+                        if cell_val == '':
                             continue
                         try:
-                            sc_val = to_decimal(sc_raw)
-                            mx_val = to_decimal(mx_raw) if mx_raw not in (None, '') else (to_decimal(request.POST.get('default_max')) or target_cat.default_max_score)
-                            save_score(u, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
-                            saved += 1
-                        except FoodError as e:
-                            errors.append(str(e))
-                    else:
-                        # วางพร้อมกันหลายหัวข้อย่อยตามลำดับคอลัมน์
-                        for idx_col, sc_col in enumerate(sub_cols):
-                            if idx_col >= len(score_cells):
-                                break
-                            cell_val = score_cells[idx_col]
-                            if cell_val == '':
-                                continue
-                            try:
-                                sc_val = to_decimal(cell_val)
-                                save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
-                                           recorded_by=request.user, request=request)
-                                saved += 1
-                            except FoodError as e:
-                                errors.append(str(e))
-            else:
-                # กรณีคัดลอกเฉพาะคะแนนตัวเลขมาวาง (ไม่มีรหัสค่าย/ชื่อนำหน้า) รองรับทั้งแนวตั้ง แนวนอน และตาราง 2D
-                members_list = list(members)
-                num_rows = len(raw_rows)
-                num_cols = max((len(r) for r in raw_rows), default=0)
-
-                target_sc_col = target_cat or sub_cols[0]
-                target_col_idx = sub_cols.index(target_sc_col) if target_sc_col in sub_cols else 0
-                remaining_cols = len(sub_cols) - target_col_idx
-
-                # ถ้าเลือกแนวตั้ง หรือข้อมูลเป็นคอลัมน์เดียวหลายแถว หรือแถวเดียวที่ยาวเกินจำนวนคอลัมน์ที่เหลือ -> วางแนวตั้ง
-                # ส่วนตาราง 2 มิติ (หลายแถว x หลายคอลัมน์) ให้วางตามแถว x คอลัมน์
-                is_vertical = (paste_orientation == 'vertical') or (
-                    paste_orientation != 'horizontal' and (
-                        num_cols == 1 or len(sub_cols) == 1 or (num_rows == 1 and num_cols > remaining_cols)
-                    )
-                )
-
-                if is_vertical:
-                    # วางแนวตั้ง: หยอดคะแนนลงตามลำดับรายชื่อนักเรียนในหัวข้อคะแนนที่เลือก
-                    flat_vals = []
-                    for r in raw_rows:
-                        flat_vals.extend(r)
-                    for idx_u, sc_raw in enumerate(flat_vals):
-                        if idx_u >= len(members_list):
-                            break
-                        if sc_raw == '':
-                            continue
-                        u = members_list[idx_u]
-                        try:
-                            sc_val = to_decimal(sc_raw)
-                            save_score(u, target_sc_col, exam_no, sc_val, target_sc_col.default_max_score,
+                            sc_val = to_decimal(cell_val)
+                            save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
                                        recorded_by=request.user, request=request)
                             saved += 1
                         except FoodError as e:
                             errors.append(str(e))
-                else:
-                    # วางแนวนอน / ตาราง 2D: หยอดคะแนนข้ามหัวข้อย่อยของนักเรียนแต่ละคน
-                    for idx_u, r in enumerate(raw_rows):
-                        if idx_u >= len(members_list):
-                            break
-                        u = members_list[idx_u]
-                        for idx_col, cell_val in enumerate(r):
-                            actual_col = target_col_idx + idx_col
-                            if actual_col >= len(sub_cols):
-                                break
-                            sc_col = sub_cols[actual_col]
-                            if cell_val == '':
+            else:
+                # ตรวจสอบว่ามีรหัสค่ายหรือชื่อ-นามสกุลนำหน้าหรือไม่
+                has_codes = any(bool(r and re.match(r'^\d{2}(DS|KM)\d{2}$', str(r[0] or '').strip().upper())) for r in raw_rows)
+                has_names = (not has_codes) and any(bool(r and norm_thai_name(r[0]) in user_by_name) for r in raw_rows)
+                paste_orientation = request.POST.get('paste_orientation', 'auto')
+
+                if has_codes or has_names:
+                    for r in raw_rows:
+                        if not r:
+                            continue
+                        c0_raw = str(r[0] or '').strip()
+                        c0 = c0_raw.upper()
+                        if has_codes:
+                            if not re.match(r'^\d{2}(DS|KM)\d{2}$', c0):
+                                continue
+                            u = user_map.get(c0)
+                            if not u:
+                                errors.append(f'ไม่พบรหัส {c0}')
+                                continue
+                            # ตรวจสอบว่าเป็นไฟล์ที่ Export ออกไป (มีคอลัมน์ รหัส1, ชื่อ นำหน้า 2 คอลัมน์ หรือแบบเดิม 5 คอลัมน์) หรือเป็น [รหัส, คะแนนย่อย1, คะแนนย่อย2, ...]
+                            if len(r) >= 5 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[2] or '')):
+                                score_cells = r[5:5 + len(sub_cols)]
+                            elif len(r) >= 2 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[1] or '')):
+                                score_cells = r[2:2 + len(sub_cols)]
+                            else:
+                                score_cells = r[1:]
+                        else:
+                            if not c0_raw or any(kw in c0_raw.lower() for kw in ['ชื่อ', 'รหัส', 'name', 'code']):
+                                continue
+                            u = user_by_name.get(norm_thai_name(c0_raw))
+                            if not u:
+                                errors.append(f'ไม่พบชื่อ "{c0_raw}" ในระบบปีการศึกษา {year}')
+                                continue
+                            score_cells = r[1:]
+
+                        # ถ้าระบุ target_cat เฉพาะเจาะจง 1 หมวด และวางมาแค่ 1-2 คอลัมน์คะแนน
+                        if target_cat and len(sub_cols) == 1:
+                            if target_cat not in writable_sub_cols:
+                                errors.append(f'หมวด "{target_cat.name}" ปิดรับคะแนนแล้ว')
+                                continue
+                            sc_raw = score_cells[0] if score_cells else ''
+                            mx_raw = score_cells[1] if len(score_cells) > 1 else None
+                            if sc_raw == '':
                                 continue
                             try:
-                                sc_val = to_decimal(cell_val)
-                                save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
-                                           recorded_by=request.user, request=request)
+                                sc_val = to_decimal(sc_raw)
+                                mx_val = to_decimal(mx_raw) if mx_raw not in (None, '') else (to_decimal(request.POST.get('default_max')) or target_cat.default_max_score)
+                                save_score(u, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
                                 saved += 1
                             except FoodError as e:
                                 errors.append(str(e))
+                        else:
+                            # วางพร้อมกันหลายหัวข้อย่อยตามลำดับคอลัมน์
+                            writable_set = set(writable_sub_cols)
+                            for idx_col, sc_col in enumerate(sub_cols):
+                                if idx_col >= len(score_cells):
+                                    break
+                                if sc_col not in writable_set:
+                                    continue
+                                cell_val = score_cells[idx_col]
+                                if cell_val == '':
+                                    continue
+                                try:
+                                    sc_val = to_decimal(cell_val)
+                                    save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
+                                               recorded_by=request.user, request=request)
+                                    saved += 1
+                                except FoodError as e:
+                                    errors.append(str(e))
+                else:
+                    # กรณีคัดลอกเฉพาะคะแนนตัวเลขมาวาง (ไม่มีรหัสค่าย/ชื่อนำหน้า) รองรับทั้งแนวตั้ง แนวนอน และตาราง 2D
+                    members_list = list(members)
+                    num_rows = len(raw_rows)
+                    num_cols = max((len(r) for r in raw_rows), default=0)
+
+                    target_sc_col = target_cat or sub_cols[0]
+                    target_col_idx = sub_cols.index(target_sc_col) if target_sc_col in sub_cols else 0
+                    remaining_cols = len(sub_cols) - target_col_idx
+
+                    # ถ้าเลือกแนวตั้ง หรือข้อมูลเป็นคอลัมน์เดียวหลายแถว หรือแถวเดียวที่ยาวเกินจำนวนคอลัมน์ที่เหลือ -> วางแนวตั้ง
+                    # ส่วนตาราง 2 มิติ (หลายแถว x หลายคอลัมน์) ให้วางตามแถว x คอลัมน์
+                    is_vertical = (paste_orientation == 'vertical') or (
+                        paste_orientation != 'horizontal' and (
+                            num_cols == 1 or len(sub_cols) == 1 or (num_rows == 1 and num_cols > remaining_cols)
+                        )
+                    )
+
+                    if is_vertical:
+                        # วางแนวตั้ง: หยอดคะแนนลงตามลำดับรายชื่อนักเรียนในหัวข้อคะแนนที่เลือก
+                        if target_sc_col not in writable_sub_cols:
+                            errors.append(f'หมวด "{target_sc_col.name}" ปิดรับคะแนนแล้ว')
+                        else:
+                            flat_vals = []
+                            for r in raw_rows:
+                                flat_vals.extend(r)
+                            for idx_u, sc_raw in enumerate(flat_vals):
+                                if idx_u >= len(members_list):
+                                    break
+                                if sc_raw == '':
+                                    continue
+                                u = members_list[idx_u]
+                                try:
+                                    sc_val = to_decimal(sc_raw)
+                                    save_score(u, target_sc_col, exam_no, sc_val, target_sc_col.default_max_score,
+                                               recorded_by=request.user, request=request)
+                                    saved += 1
+                                except FoodError as e:
+                                    errors.append(str(e))
+                    else:
+                        # วางแนวนอน / ตาราง 2D: หยอดคะแนนข้ามหัวข้อย่อยของนักเรียนแต่ละคน
+                        writable_set = set(writable_sub_cols)
+                        for idx_u, r in enumerate(raw_rows):
+                            if idx_u >= len(members_list):
+                                break
+                            u = members_list[idx_u]
+                            for idx_col, cell_val in enumerate(r):
+                                actual_col = target_col_idx + idx_col
+                                if actual_col >= len(sub_cols):
+                                    break
+                                sc_col = sub_cols[actual_col]
+                                if sc_col not in writable_set or cell_val == '':
+                                    continue
+                                try:
+                                    sc_val = to_decimal(cell_val)
+                                    save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
+                                               recorded_by=request.user, request=request)
+                                    saved += 1
+                                except FoodError as e:
+                                    errors.append(str(e))
 
             if errors:
                 messages.warning(request, f'พบข้อผิดพลาด {len(errors)} รายการ: ' + '; '.join(errors[:8]))
@@ -1093,11 +1155,13 @@ def staff_scores(request):
     if score_import_preview and score_import_preview.get('has_resolvable_unmatched'):
         all_year_members = list(score_members_for_year(year)[0])
 
+    unassigned_camp1_count = User.objects.filter(
+        role=User.ROLE_MEMBER, is_active=True, academic_year=year,
+    ).exclude(camp1_code__regex=CAMP_CODE_REGEX).count()
     return render(request, 'food/staff_scores.html', {
         'main_categories': main_categories,
         'selected_main': selected_main,
         'sub_cols': sub_cols,
-        'categories': _leaf_score_categories(year),
         'category': category,
         'exam_no': exam_no,
         'rows': rows,
@@ -1109,6 +1173,7 @@ def staff_scores(request):
         'score_import_preview': score_import_preview,
         'pending_import': pending_import,
         'all_year_members': all_year_members,
+        'unassigned_camp1_count': unassigned_camp1_count,
     })
 
 
@@ -1129,7 +1194,19 @@ def _compute_score_ranking(request, year, only_visible=True):
 
 def _export_all_scores_workbook(request, year):
     """Export คะแนนทุกหัวข้อใหญ่และทุกหัวข้อย่อยในปีการศึกษาที่ระบุเป็นไฟล์ Excel"""
-    rows, categories, center, q, setting = _compute_score_ranking(request, year, only_visible=False)
+    is_approved = ScoreApproval.is_year_approved(year)
+    rows, categories, center, q, setting = _compute_score_ranking(request, year, only_visible=is_approved)
+    if is_approved:
+        qr_map = {
+            qr.user_id: qr for qr in QualificationResult.objects.filter(academic_year=year)
+        }
+        for r in rows:
+            qr = qr_map.get(r['user'].pk)
+            if qr:
+                r['total'] = qr.total
+                r['rank'] = qr.rank
+                r['passed'] = qr.passed
+        rows.sort(key=lambda r: (r['rank'], r['user'].camp1_code))
     total_weight = sum((c.weight for c in categories), Decimal('0'))
     cat_subs = [
         (idx, c, list(c.subcategories.all().order_by('order', 'id')))
@@ -1176,13 +1253,25 @@ def score_summary(request):
         year = int(year_req) if year_req else current_year()
     except (ValueError, TypeError):
         year = current_year()
-    rows, categories, center, q, setting = _compute_score_ranking(request, year, only_visible=False)
     if request.GET.get('export') == 'xlsx':
         return _export_all_scores_workbook(request, year)
+    is_approved = ScoreApproval.is_year_approved(year)
+    rows, categories, center, q, setting = _compute_score_ranking(request, year, only_visible=is_approved)
+    if is_approved:
+        qr_map = {
+            qr.user_id: qr for qr in QualificationResult.objects.filter(academic_year=year)
+        }
+        for r in rows:
+            qr = qr_map.get(r['user'].pk)
+            if qr:
+                r['total'] = qr.total
+                r['rank'] = qr.rank
+                r['passed'] = qr.passed
+        rows.sort(key=lambda r: (r['rank'], r['user'].camp1_code))
     total_weight = sum((c.weight for c in categories), Decimal('0'))
     return render(request, 'food/score_summary.html', {
         'rows': rows, 'categories': categories, 'year': year, 'center': center, 'q': q,
-        'total_weight': total_weight, 'setting': setting,
+        'total_weight': total_weight, 'setting': setting, 'is_year_approved': is_approved,
     })
 
 
@@ -1253,8 +1342,6 @@ def _update_announcement_settings_from_post(setting, post_data):
     # ความกว้างช่องตาราง (มม.)
     if 'announcement_col_w_no' in post_data:
         setting.announcement_col_w_no = _parse_float(post_data.get('announcement_col_w_no'), 14.0, 5.0, 40.0)
-    if 'announcement_col_w_camp2' in post_data:
-        setting.announcement_col_w_camp2 = _parse_float(post_data.get('announcement_col_w_camp2'), 24.0, 10.0, 60.0)
     if 'announcement_col_w_rights' in post_data:
         setting.announcement_col_w_rights = _parse_float(post_data.get('announcement_col_w_rights'), 24.0, 10.0, 60.0)
     if 'announcement_col_w_name' in post_data:
@@ -1284,8 +1371,12 @@ def _process_qualification_post(request, action, year, setting, approval, is_app
                         f'กรุณายกเลิกประกาศผลก่อน'
                     )
         else:
-            setting.passing_score = to_decimal(request.POST.get('passing_score')) or Decimal('0')
-            setting.max_qualified_count = max(0, int(request.POST.get('max_qualified_count') or 0))
+            ps_val = to_decimal(request.POST.get('passing_score')) or Decimal('0')
+            mq_val = max(0, int(request.POST.get('max_qualified_count') or 0))
+            AcademicYearConfig.sync_for_year(year, passing_score=ps_val, max_qualified_count=mq_val)
+            if int(year) == int(setting.current_academic_year):
+                setting.passing_score = ps_val
+                setting.max_qualified_count = mq_val
         _update_announcement_settings_from_post(setting, request.POST)
         setting.save()
         log_action(
@@ -1435,22 +1526,17 @@ def score_announcement(request):
 
     # เรียงลำดับจากรหัสนักเรียนปัจจุบัน (น้อยไปมาก) ตามด้วยรหัสนักเรียนใช้สิทธิ์ (น้อยไปมาก)
     used_records = {ur.user_id: ur.rights_code for ur in UseRecord.objects.filter(academic_year=year, is_used=True)}
-    all_passed_sorted = sort_announcement_rows([r for r in all_ranked if r['passed']], year, used_records=used_records)
-    preview_km_map = {
-        r['user'].pk: (r['user'].camp2_code or f'{str(year)[-2:]}KM{idx:02d}')
-        for idx, r in enumerate(all_passed_sorted, 1)
-    }
-
     display_rows = sort_announcement_rows(display_rows, year, used_records=used_records)
 
-    # เติมข้อมูลรหัสค่าย 2, รหัสเดิม/สิทธิ์, ระดับชั้น สำหรับเอกสารประกาศผล
-    for idx, r in enumerate(display_rows, 1):
+    # เติมข้อมูลรหัสประจำตัวค่าย 1/สิทธิ์ และระดับชั้น สำหรับเอกสารประกาศผล (ไม่แสดงเลขประจำตัวค่าย 2)
+    for r in display_rows:
         u = r['user']
-        r['camp2_code'] = (u.camp2_code or preview_km_map.get(u.pk) or f'{str(year)[-2:]}KM{idx:02d}') if r['passed'] else (u.camp2_code or '-')
         r['rights_code'] = used_records.get(u.pk) or u.camp1_code
         r['grade'] = u.level_for_year(year) or u.current_level or ''
 
     if request.GET.get('export') == 'pdf':
+        log_action(request.user, 'export', target_model='ScoreApproval',
+                   new_value={'announcement_pdf': year, 'rows': len(display_rows)}, request=request)
         pdf_bytes = build_announcement_pdf(display_rows, year, setting)
         resp = HttpResponse(pdf_bytes, content_type='application/pdf')
         resp['Content-Disposition'] = f'inline; filename="announcement_{year}.pdf"'
@@ -1463,6 +1549,8 @@ def score_announcement(request):
         if not HAS_DOCX:
             messages.error(request, 'ไม่พบ python-docx กรุณาติดตั้ง: pip install python-docx')
             return redirect(request.path + '?' + urlencode({'year': year, 'only': 'passed' if only_passed else 'all'}))
+        log_action(request.user, 'export', target_model='ScoreApproval',
+                   new_value={'announcement_docx': year, 'rows': len(display_rows)}, request=request)
         docx_bytes = build_announcement_docx(display_rows, year, setting)
         fname = f'ประกาศผล_ค่าย2_ปีการศึกษา{year}.docx'
         resp = HttpResponse(docx_bytes,
@@ -1471,8 +1559,10 @@ def score_announcement(request):
         return resp
 
     if request.GET.get('export') == 'xlsx':
-        headers = ['ลำดับ', 'เลขประจำตัวค่าย 2', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ']
-        data = [[idx, r['camp2_code'], r['rights_code'], r['user'].get_full_name(),
+        log_action(request.user, 'export', target_model='ScoreApproval',
+                   new_value={'announcement_xlsx': year, 'rows': len(display_rows)}, request=request)
+        headers = ['ลำดับ', 'เลขประจำตัวค่าย 1', 'ชื่อ นามสกุล', 'โรงเรียน', 'ระดับ']
+        data = [[idx, r['rights_code'], r['user'].get_full_name(),
                  r['user'].school_name, r['grade']]
                 for idx, r in enumerate(display_rows, 1)]
         wb = build_workbook([(f'ประกาศ_{year}', headers, data)])
@@ -1495,17 +1585,15 @@ def score_announcement(request):
 
     total_col_w = (
         (setting.announcement_col_w_no or 14.0) +
-        (setting.announcement_col_w_camp2 or 24.0) +
         (setting.announcement_col_w_rights or 24.0) +
         (setting.announcement_col_w_name or 50.0) +
         (setting.announcement_col_w_school or 54.0) +
         (setting.announcement_col_w_grade or 14.0)
     )
     if total_col_w <= 0:
-        total_col_w = 176.0
+        total_col_w = 156.0
     col_w_pct = {
         'no': round(((setting.announcement_col_w_no or 14.0) / total_col_w) * 100, 2),
-        'camp2': round(((setting.announcement_col_w_camp2 or 24.0) / total_col_w) * 100, 2),
         'rights': round(((setting.announcement_col_w_rights or 24.0) / total_col_w) * 100, 2),
         'name': round(((setting.announcement_col_w_name or 50.0) / total_col_w) * 100, 2),
         'school': round(((setting.announcement_col_w_school or 54.0) / total_col_w) * 100, 2),
@@ -1522,7 +1610,7 @@ def score_announcement(request):
         'is_approved': bool(approval),
         'is_year_approved': bool(approval),
         'tab': tab,
-        'effective_max_qualified': approval.max_qualified_count if approval else setting.max_qualified_count,
+        'effective_max_qualified': AcademicYearConfig.get_for_year(year).max_qualified_count,
         'year': year, 'center': center, 'q': q, 'only_passed': only_passed, 'setting': setting,
         'col_w_pct': col_w_pct, 'total_col_w': total_col_w,
         'date_indent_mm': page1_metrics['date_indent_mm'],
@@ -1574,21 +1662,6 @@ def _parse_hex_color(raw, default='#000000'):
     return val if re.match(r'^#[0-9a-fA-F]{6}$', val) else default
 
 
-def _validated_image_upload(uploaded):
-    """ตรวจสอบว่าไฟล์ที่อัปโหลดเป็นรูปภาพจริง (Pillow verify) แล้วรีเซ็ตตัวชี้ไฟล์"""
-    from PIL import Image
-    if not uploaded:
-        return None, 'กรุณาเลือกไฟล์รูปภาพ'
-    try:
-        uploaded.seek(0)
-        img = Image.open(uploaded)
-        img.verify()
-        uploaded.seek(0)
-        return uploaded, None
-    except Exception:
-        return None, 'ไฟล์รูปภาพไม่ถูกต้อง กรุณาอัปโหลดไฟล์ PNG หรือ JPG'
-
-
 def _normalize_cert_desc(text):
     """ปรับรูปแบบขึ้นบรรทัดใหม่/ช่องว่างท้ายบรรทัดเพื่อเทียบกับข้อความเริ่มต้นของกลุ่ม"""
     raw = str(text or '').replace('\r\n', '\n').replace('\r', '\n').strip()
@@ -1610,7 +1683,7 @@ def _resolve_recipient_description(raw_desc, rtype, cert_setting, year):
 def admin_certificates(request):
     """หน้าจัดการเกียรติบัตร (นักเรียน / วิทยากร / คณะกรรมการ / ตั้งค่าเกียรติบัตร)"""
     from django.urls import reverse
-    from .certificate_pdf import get_certificate_data_for_students, parse_recipients_upload
+    from .certificate_pdf import get_certificate_data_for_students, parse_recipients_upload_with_meta
 
     year_req = request.GET.get('year') or request.POST.get('year')
     try:
@@ -1648,7 +1721,27 @@ def admin_certificates(request):
             if cert_status.is_published:
                 messages.success(request, f'เปิดแสดงเกียรติบัตรให้นักเรียนประจำปีการศึกษา {year} เรียบร้อยแล้ว')
             else:
-                messages.info(request, f'ปิดการแสดงเกียรติบัตรให้นักเรียนประจำปีการศึกษา {year} เรียบร้อยแล้ว')
+                reset_cnt = CertificateRecord.reset_opened(year)
+                messages.info(request, f'ปิดการแสดงเกียรติบัตรให้นักเรียนประจำปีการศึกษา {year} เรียบร้อยแล้ว (รีเซ็ตสถานะไอคอน PDF เป็น "ยังไม่เคยเปิด" {reset_cnt} รายการ)')
+            return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={tab}')
+
+        if action == 'toggle_revoke_cert':
+            if not request.user.is_admin_role:
+                return HttpResponseForbidden('เฉพาะผู้ดูแลระบบเท่านั้น')
+            rec_obj = get_object_or_404(CertificateRecord, pk=request.POST.get('record_id'))
+            old_revoked = rec_obj.is_revoked
+            rec_obj.is_revoked = not old_revoked
+            rec_obj.save(update_fields=['is_revoked', 'updated_at'])
+            log_action(
+                request.user, 'cert_revoke', target=rec_obj,
+                old_value={'ref_code': rec_obj.ref_code, 'is_revoked': old_revoked},
+                new_value={'ref_code': rec_obj.ref_code, 'is_revoked': rec_obj.is_revoked, 'year': rec_obj.academic_year},
+                request=request,
+            )
+            if rec_obj.is_revoked:
+                messages.warning(request, f'เพิกถอนเกียรติบัตรเลขที่ {rec_obj.ref_code} แล้ว')
+            else:
+                messages.success(request, f'คืนสิทธิ์เกียรติบัตรเลขที่ {rec_obj.ref_code} แล้ว')
             return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={tab}')
 
         if action == 'save_settings':
@@ -1805,6 +1898,8 @@ def admin_certificates(request):
             return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={rtype}')
 
         if action == 'delete_all_recipients':
+            if not request.user.is_admin_role:
+                return HttpResponseForbidden('เฉพาะผู้ดูแลระบบเท่านั้น')
             rtype = request.POST.get('recipient_type')
             if rtype not in (CertificateRecipient.TYPE_LECTURER, CertificateRecipient.TYPE_COMMITTEE):
                 rtype = CertificateRecipient.TYPE_LECTURER
@@ -1822,7 +1917,7 @@ def admin_certificates(request):
             if not up_file:
                 messages.error(request, 'กรุณาเลือกไฟล์ Excel (.xlsx) หรือ CSV (.csv)')
                 return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={default_type}')
-            parsed_rows, parse_errors = parse_recipients_upload(up_file, default_type=default_type)
+            parsed_rows, parse_errors, import_meta = parse_recipients_upload_with_meta(up_file, default_type=default_type)
             if not parsed_rows:
                 messages.error(request, 'ไม่สามารถนำเข้าข้อมูลได้: ' + '; '.join(parse_errors[:5]))
                 return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={default_type}')
@@ -1842,10 +1937,12 @@ def admin_certificates(request):
                 CertificateRecipient.objects.bulk_create(objs)
             log_action(request.user, 'import', target_model='CertificateRecipient',
                        new_value={'year': year, 'imported': len(objs), 'default_type': default_type}, request=request)
+            ignored_cols = (import_meta or {}).get('ignored_columns') or []
+            col_note = f' (ข้ามคอลัมน์ที่ไม่เกี่ยวข้อง: {", ".join(ignored_cols[:4])})' if ignored_cols else ''
             if parse_errors:
-                messages.warning(request, f'นำเข้าสำเร็จ {len(objs)} รายการ (พบคำเตือน {len(parse_errors)} แถว: {"; ".join(parse_errors[:3])})')
+                messages.warning(request, f'นำเข้าสำเร็จ {len(objs)} รายการ{col_note} (พบคำเตือน {len(parse_errors)} แถว: {"; ".join(parse_errors[:3])})')
             else:
-                messages.success(request, f'นำเข้ารายชื่อสำเร็จ {len(objs)} รายการ')
+                messages.success(request, f'นำเข้ารายชื่อสำเร็จ {len(objs)} รายการ{col_note}')
             return redirect(reverse('food:admin_certificates') + f'?year={year}&tab={default_type}')
 
         if action == 'transfer_recipients':
@@ -2045,14 +2142,22 @@ def admin_certificates(request):
         rec.display_description = cert_setting.render_text(rec.resolved_description(cert_setting), year)
 
     existing_records = CertificateRecord.objects.filter(academic_year=year)
-    stu_ref_map = {cr.user_id: cr.ref_code for cr in existing_records if cr.user_id}
-    rec_ref_map = {cr.recipient_id: cr.ref_code for cr in existing_records if cr.recipient_id}
+    stu_rec_map = {cr.user_id: cr for cr in existing_records if cr.user_id}
+    stu_ref_map = {uid: cr.ref_code for uid, cr in stu_rec_map.items()}
+    rec_rec_map = {cr.recipient_id: cr for cr in existing_records if cr.recipient_id}
+    rec_ref_map = {rid: cr.ref_code for rid, cr in rec_rec_map.items()}
     for s in all_students_data:
-        s['ref_code'] = stu_ref_map.get(s['user'].pk, '')
+        cr = stu_rec_map.get(s['user'].pk)
+        s['cert_record'] = cr
+        s['ref_code'] = cr.ref_code if cr else ''
     for rec in lecturers:
-        rec.ref_code = rec_ref_map.get(rec.pk, '')
+        cr = rec_rec_map.get(rec.pk)
+        rec.cert_record = cr
+        rec.ref_code = cr.ref_code if cr else ''
     for rec in committees:
-        rec.ref_code = rec_ref_map.get(rec.pk, '')
+        cr = rec_rec_map.get(rec.pk)
+        rec.cert_record = cr
+        rec.ref_code = cr.ref_code if cr else ''
 
     # ตัวอย่างสำหรับพรีวิวแท็บตั้งค่า
     sample_student = next((s['user'] for s in all_students_data if s['is_eligible']), None) or (
@@ -2133,14 +2238,6 @@ def admin_certificates(request):
             if sample_committee else cert_setting.render_text(cert_setting.committee_line3_text, year)
         ),
     })
-
-
-@admin_required
-def certificate_settings_redirect(request):
-    """ทางลัดจากเมนู 5. ตั้งค่าระบบ ไปยังแท็บตั้งค่าเกียรติบัตร"""
-    from django.urls import reverse
-    year = request.GET.get('year') or current_year()
-    return redirect(reverse('food:admin_certificates') + f'?year={year}&tab=settings')
 
 
 @xframe_options_sameorigin
@@ -2253,6 +2350,7 @@ def certificate_recipient_download(request, pk):
     pdf_bytes = build_recipients_certificate_pdf(
         [rec], rec.academic_year, SystemSetting.get(), CertificateSetting.get(), verify_base_url=verify_base_url,
     )
+    CertificateRecord.mark_opened(rec.academic_year, recipient=rec)
     resp = HttpResponse(pdf_bytes, content_type='application/pdf')
     resp['Content-Disposition'] = f'inline; filename="certificate_{rec.academic_year}_{rec.recipient_type}_{rec.pk}.pdf"'
     return resp
@@ -2326,13 +2424,12 @@ def certificate_recipients_export_xlsx(request):
 @staff_perm_required('staff_can_scores')
 def certificate_recipients_template(request):
     """ดาวน์โหลดไฟล์ Excel ตัวอย่างสำหรับนำเข้ารายชื่อวิทยากร / คณะกรรมการ"""
-    headers = ['ประเภท', 'ชื่อ-นามสกุล', 'โรงเรียน จังหวัด', 'รายละเอียด (ข้อ 3 - เว้นว่างใช้ค่าเริ่มต้น)']
-    rows = [
-        ['วิทยากร', 'นายณัฏฐ์กวี ลืนภูเขียว', 'โรงเรียนไตรมิตรวิทยาลัย กรุงเทพมหานคร', ''],
-        ['คณะกรรมการ', 'นายอรรถธรรม ตั้งปริมณฑล', 'โรงเรียนเทพศิรินทร์ กรุงเทพมหานคร', ''],
-    ]
-    wb = build_workbook([('ตัวอย่างนำเข้า', headers, rows)])
-    return workbook_response(wb, 'ตัวอย่างนำเข้ารายชื่อ_วิทยากร_คณะกรรมการ.xlsx')
+    from .certificate_pdf import recipients_template_workbook
+
+    lang = 'en' if request.GET.get('lang') == 'en' else 'th'
+    wb = recipients_template_workbook(lang=lang)
+    fname = 'template_certificate_recipients_en.xlsx' if lang == 'en' else 'ตัวอย่างนำเข้ารายชื่อ_วิทยากร_คณะกรรมการ.xlsx'
+    return workbook_response(wb, fname)
 
 
 @staff_perm_required('staff_can_scores')
@@ -2353,6 +2450,7 @@ def certificate_download(request, user_id):
         return redirect(reverse('food:admin_certificates') + f'?year={year}')
     verify_base_url = request.build_absolute_uri('/').rstrip('/')
     pdf_bytes = build_certificate_pdf([user], year, setting, verify_base_url=verify_base_url)
+    CertificateRecord.mark_opened(year, user=user)
     resp = HttpResponse(pdf_bytes, content_type='application/pdf')
     resp['Content-Disposition'] = f'inline; filename="certificate_{year}_{user.camp1_code}.pdf"'
     return resp
@@ -2513,11 +2611,9 @@ def certificates_export_zip(request):
     return resp
 
 
+@member_required
 def my_certificate(request):
     """นักเรียนตรวจสอบและดาวน์โหลดเกียรติบัตรของตนเอง"""
-    if not request.user.is_authenticated or request.user.role != User.ROLE_MEMBER:
-        messages.error(request, 'เฉพาะนักเรียนเท่านั้นที่สามารถดาวน์โหลดเกียรติบัตรตนเองได้')
-        return redirect('composn:login')
     from .certificate_pdf import check_certificate_eligibility, build_certificate_pdf
     default_year = request.user.base_academic_year or current_year()
     year_req = request.GET.get('year')
@@ -2547,32 +2643,59 @@ def my_certificate(request):
     if pdf_bytes is None:
         pdf_bytes = build_certificate_pdf([request.user], year, setting, verify_base_url=verify_base_url)
         cache.set(cache_key, pdf_bytes, 600)
+    CertificateRecord.mark_opened(year, user=request.user)
     resp = HttpResponse(pdf_bytes, content_type='application/pdf')
     resp['Content-Disposition'] = f'inline; filename="certificate_{year}_{request.user.camp1_code}.pdf"'
     return resp
 
 
 def certificate_verify(request, ref_code=None):
-    """หน้าสาธารณะตรวจสอบความถูกต้องของเกียรติบัตรด้วยเลขที่อ้างอิง / QR Code (ไม่ต้อง Login)"""
+    """หน้าสาธารณะตรวจสอบความถูกต้องของเกียรติบัตรด้วยเลขที่อ้างอิง / QR Code (ไม่ต้อง Login, จำกัดอัตราต่อ IP)"""
+    from django.core.cache import cache
+    from composn.audit import get_client_ip
     from .certificate_pdf import check_certificate_eligibility
+
     code = (ref_code or request.GET.get('code') or '').strip().upper()
     setting = SystemSetting.get()
     record = None
     status = 'empty'
     status_detail = ''
+
+    client_ip = get_client_ip(request) or 'unknown'
+    rl_key = f'dscomposn:cert_verify_rl:{client_ip}'
+    try:
+        req_count = cache.get(rl_key, 0) + 1
+        cache.set(rl_key, req_count, 60)
+    except Exception:
+        req_count = 1
+    if req_count > 30:
+        return render(request, 'food/certificate_verify.html', {
+            'setting': setting,
+            'code': code,
+            'record': None,
+            'status': 'rate_limited',
+            'status_detail': 'มีการตรวจสอบเกียรติบัตรถี่เกินกำหนด กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
+        }, status=429)
     if code:
         record = CertificateRecord.objects.select_related('user', 'recipient').filter(ref_code__iexact=code).first()
         if not record:
             status = 'not_found'
         elif record.is_revoked:
             status = 'revoked'
-        elif record.recipient_type == CertificateRecord.TYPE_STUDENT and record.user:
-            elig = check_certificate_eligibility(record.user, record.academic_year)
-            if not elig['is_eligible']:
+        elif record.recipient_type == CertificateRecord.TYPE_STUDENT:
+            if not record.user or not record.user.is_active:
                 status = 'invalid'
-                status_detail = elig.get('reason', '')
+                status_detail = 'ไม่พบบัญชีนักเรียนหรือบัญชีถูกปิดการใช้งาน'
             else:
-                status = 'valid'
+                elig = check_certificate_eligibility(record.user, record.academic_year)
+                if not elig['is_eligible']:
+                    status = 'invalid'
+                    status_detail = elig.get('reason', '')
+                else:
+                    status = 'valid'
+        elif not record.recipient:
+            status = 'invalid'
+            status_detail = 'รายชื่อผู้รับเกียรติบัตรถูกลบออกจากระบบแล้ว'
         else:
             status = 'valid'
     return render(request, 'food/certificate_verify.html', {
@@ -2603,11 +2726,11 @@ def score_categories(request):
         year = int(year_req) if year_req else current_year()
     except (ValueError, TypeError):
         year = current_year()
-    tab = (request.GET.get('tab') or request.POST.get('tab') or 'scores').strip()
+    tab = (request.GET.get('tab') or request.POST.get('tab') or 'dates').strip()
     if request.method == 'GET' and tab == 'qualification':
         return redirect(f"{reverse('food:score_announcement')}?year={year}&tab=qualification")
-    if tab not in ('scores', 'dates'):
-        tab = 'scores'
+    if tab not in ('dates', 'scores'):
+        tab = 'dates'
     setting = SystemSetting.get()
     approval = ScoreApproval.objects.filter(academic_year=year).select_related('approved_by').first()
     is_approved = bool(approval and approval.is_approved)
@@ -2650,6 +2773,7 @@ def score_categories(request):
                     f'ปีการศึกษา {old_year} อนุมัติประกาศผลแล้ว ไม่สามารถเปลี่ยนจำนวนครั้งขาดอบรมสูงสุดได้ (คงค่าเดิมไว้)',
                 )
             setting.save()
+            AcademicYearConfig.sync_for_year(setting.current_academic_year, max_absences=setting.max_absences)
             log_action(
                 request.user, 'update_settings', target=setting,
                 old_value={'current_academic_year': old_year, 'max_absences': old_max_abs},
@@ -2664,7 +2788,10 @@ def score_categories(request):
 
         if action in ('save_qualification', 'approve_scores', 'unapprove_scores'):
             tab = 'qualification'
-        elif action in ('add_training_date', 'update_training_date', 'save_all_training_dates', 'delete_training_date'):
+        elif action in (
+            'add_training_date', 'update_training_date', 'save_all_training_dates', 'delete_training_date',
+            'save_schedule_slot', 'delete_schedule_slot', 'copy_schedule_slots',
+        ):
             tab = 'dates'
         else:
             tab = 'scores'
@@ -2672,6 +2799,7 @@ def score_categories(request):
             if is_approved and action in (
                 'create', 'update', 'create_sub', 'save_all_categories', 'delete',
                 'add_training_date', 'update_training_date', 'save_all_training_dates', 'delete_training_date',
+                'save_schedule_slot', 'delete_schedule_slot', 'copy_schedule_slots',
             ):
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                     return JsonResponse({'ok': False, 'error': year_locked_message(year)}, status=403)
@@ -2703,17 +2831,18 @@ def score_categories(request):
                     base_order = order or (parent_cat.subcategories.count() + 1)
                     sub_score_val = to_decimal(request.POST.get('default_max_score') or request.POST.get('weight')) or Decimal('10')
                     last_cat = None
-                    for idx, sname in enumerate(sub_names):
-                        last_cat = ScoreCategory.objects.create(
-                            parent=parent_cat, group_type=parent_cat.group_type,
-                            name=sname, weight=sub_score_val, academic_year=year, order=base_order + idx,
-                            default_max_score=sub_score_val, is_visible=is_visible,
-                            is_open=is_open, open_at=None, close_at=None,
-                        )
-                    # อัปเดตคะแนนเต็มของหัวข้อใหญ่ให้เท่ากับผลรวมคะแนนของหัวข้อย่อยทั้งหมด
-                    sub_total = sum((sc.default_max_score for sc in parent_cat.subcategories.all()), Decimal('0'))
-                    parent_cat.default_max_score = sub_total
-                    parent_cat.save(update_fields=['default_max_score'])
+                    with transaction.atomic():
+                        for idx, sname in enumerate(sub_names):
+                            last_cat = ScoreCategory.objects.create(
+                                parent=parent_cat, group_type=parent_cat.group_type,
+                                name=sname, weight=sub_score_val, academic_year=year, order=base_order + idx,
+                                default_max_score=sub_score_val, is_visible=is_visible,
+                                is_open=is_open, open_at=None, close_at=None,
+                            )
+                        # อัปเดตคะแนนเต็มของหัวข้อใหญ่ให้เท่ากับผลรวมคะแนนของหัวข้อย่อยทั้งหมด
+                        sub_total = sum((sc.default_max_score for sc in parent_cat.subcategories.all()), Decimal('0'))
+                        parent_cat.default_max_score = sub_total
+                        parent_cat.save(update_fields=['default_max_score'])
                     if last_cat:
                         log_action(request.user, 'score_category', target=last_cat, new_value={
                             'action': 'create_sub', 'parent': parent_cat.name, 'subs': sub_names}, request=request)
@@ -2734,6 +2863,8 @@ def score_categories(request):
                     messages.success(request, 'เพิ่มหัวข้อคะแนนเรียบร้อย')
                 else:
                     cat = get_object_or_404(ScoreCategory, pk=request.POST.get('id'))
+                    if ScoreApproval.is_year_approved(cat.academic_year):
+                        raise FoodError(year_locked_message(cat.academic_year))
                     if not cat.parent_id and request.POST.get('group_type'):
                         cat.group_type = group_type
                     if cat.parent_id:
@@ -2786,48 +2917,52 @@ def score_categories(request):
                         request=request)
                     messages.success(request, f'บันทึกหัวข้อ "{cat.name}" และหัวข้อย่อยเรียบร้อย')
             elif action == 'save_all_categories':
-                all_cats = list(ScoreCategory.objects.filter(academic_year=year))
-                saved_cnt = 0
-                for c in all_cats:
-                    cid = str(c.pk)
-                    if f'name_{cid}' not in request.POST:
-                        continue
-                    c_name = (request.POST.get(f'name_{cid}') or c.name).strip()
-                    if not c_name:
-                        continue
-                    c.name = c_name
-                    c.order = int(request.POST.get(f'order_{cid}') or c.order)
-                    c.is_visible = _parse_bool_flag(request.POST.get(f'is_visible_{cid}'))
-                    c.is_open = _parse_bool_flag(request.POST.get(f'is_open_{cid}'))
-                    if not c.parent_id:
-                        g_type = (request.POST.get(f'group_type_{cid}') or c.group_type).strip()
-                        c.group_type = g_type
-                        box_col = _valid_hex_or_empty(request.POST.get(f'box_color_{cid}'))
-                        if box_col:
-                            c.box_color = box_col
-                        c.weight = to_decimal(request.POST.get(f'weight_{cid}')) or Decimal('0')
-                        c.default_max_score = to_decimal(request.POST.get(f'default_max_score_{cid}')) or Decimal('100')
-                        c.open_at = _parse_dt_local(request.POST.get(f'open_at_{cid}'))
-                        c.close_at = _parse_dt_local(request.POST.get(f'close_at_{cid}'))
-                    else:
-                        sub_score = to_decimal(request.POST.get(f'default_max_score_{cid}') or request.POST.get(f'weight_{cid}')) or Decimal('10')
-                        c.weight = sub_score
-                        c.default_max_score = sub_score
-                        c.open_at = None
-                        c.close_at = None
-                    c.save()
-                    saved_cnt += 1
-                # อัปเดตคะแนนรวมของหัวข้อใหญ่ที่มีหัวข้อย่อย ให้เท่ากับผลรวมคะแนนของหัวข้อย่อยทั้งหมดเสมอ
-                for mc in ScoreCategory.objects.filter(academic_year=year, parent__isnull=True):
-                    if mc.subcategories.exists():
-                        mc.default_max_score = sum((sc.default_max_score for sc in mc.subcategories.all()), Decimal('0'))
-                        mc.save(update_fields=['default_max_score'])
+                with transaction.atomic():
+                    all_cats = list(ScoreCategory.objects.filter(academic_year=year))
+                    saved_cnt = 0
+                    for c in all_cats:
+                        cid = str(c.pk)
+                        if f'name_{cid}' not in request.POST:
+                            continue
+                        c_name = (request.POST.get(f'name_{cid}') or c.name).strip()
+                        if not c_name:
+                            continue
+                        c.name = c_name
+                        c.order = int(request.POST.get(f'order_{cid}') or c.order)
+                        c.is_visible = _parse_bool_flag(request.POST.get(f'is_visible_{cid}'))
+                        c.is_open = _parse_bool_flag(request.POST.get(f'is_open_{cid}'))
+                        if not c.parent_id:
+                            g_type = (request.POST.get(f'group_type_{cid}') or c.group_type).strip()
+                            c.group_type = g_type
+                            box_col = _valid_hex_or_empty(request.POST.get(f'box_color_{cid}'))
+                            if box_col:
+                                c.box_color = box_col
+                            c.weight = to_decimal(request.POST.get(f'weight_{cid}')) or Decimal('0')
+                            c.default_max_score = to_decimal(request.POST.get(f'default_max_score_{cid}')) or Decimal('100')
+                            c.open_at = _parse_dt_local(request.POST.get(f'open_at_{cid}'))
+                            c.close_at = _parse_dt_local(request.POST.get(f'close_at_{cid}'))
+                        else:
+                            sub_score = to_decimal(request.POST.get(f'default_max_score_{cid}') or request.POST.get(f'weight_{cid}')) or Decimal('10')
+                            c.weight = sub_score
+                            c.default_max_score = sub_score
+                            c.open_at = None
+                            c.close_at = None
+                        c.save()
+                        saved_cnt += 1
+                    # อัปเดตคะแนนรวมของหัวข้อใหญ่ที่มีหัวข้อย่อย ให้เท่ากับผลรวมคะแนนของหัวข้อย่อยทั้งหมดเสมอ
+                    for mc in ScoreCategory.objects.filter(academic_year=year, parent__isnull=True).prefetch_related('subcategories'):
+                        subs_list = list(mc.subcategories.all())
+                        if subs_list:
+                            mc.default_max_score = sum((sc.default_max_score for sc in subs_list), Decimal('0'))
+                            mc.save(update_fields=['default_max_score'])
                 log_action(request.user, 'score_category', target_model='ScoreCategory',
                            new_value={'action': 'save_all_categories', 'year': year, 'count': saved_cnt},
                            request=request)
                 messages.success(request, f'บันทึกการตั้งค่าหัวข้อคะแนนทั้งหมดเรียบร้อย ({saved_cnt} รายการ)')
             elif action == 'delete':
                 cat = get_object_or_404(ScoreCategory, pk=request.POST.get('id'))
+                if ScoreApproval.is_year_approved(cat.academic_year):
+                    raise FoodError(year_locked_message(cat.academic_year))
                 parent_to_sync = cat.parent if cat.parent_id else None
                 sub_ids = list(cat.subcategories.values_list('id', flat=True))
                 target_ids = [cat.id] + sub_ids
@@ -2878,19 +3013,20 @@ def score_categories(request):
                 created_count = 0
                 cur = d_start
                 last_td = None
-                while cur <= d_end:
-                    last_td, _ = TrainingDate.objects.update_or_create(
-                        academic_year=year, date=cur,
-                        defaults={
-                            'event_type': ev_type,
-                            'exam_period': exam_period,
-                            'exam_type': exam_type if ev_type == TrainingDate.TYPE_EXAM else TrainingDate.EXAM_TYPE_AUTO,
-                            'camp_level': 1,
-                            'title': title,
-                        },
-                    )
-                    created_count += 1
-                    cur += dt.timedelta(days=1)
+                with transaction.atomic():
+                    while cur <= d_end:
+                        last_td, _ = TrainingDate.objects.update_or_create(
+                            academic_year=year, date=cur,
+                            defaults={
+                                'event_type': ev_type,
+                                'exam_period': exam_period,
+                                'exam_type': exam_type if ev_type == TrainingDate.TYPE_EXAM else TrainingDate.EXAM_TYPE_AUTO,
+                                'camp_level': 1,
+                                'title': title,
+                            },
+                        )
+                        created_count += 1
+                        cur += dt.timedelta(days=1)
                 if last_td:
                     log_action(request.user, 'update_settings', target=last_td,
                                new_value={'date_start': str(d_start), 'date_end': str(d_end),
@@ -2899,6 +3035,10 @@ def score_categories(request):
                 messages.success(request, f'เพิ่มวันที่อบรม/วันสอบ/วันหยุดเรียบร้อย ({created_count} วัน)')
             elif action == 'update_training_date':
                 td = get_object_or_404(TrainingDate, pk=request.POST.get('td_id'))
+                if ScoreApproval.is_year_approved(td.academic_year):
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({'ok': False, 'error': year_locked_message(td.academic_year)}, status=403)
+                    raise FoodError(year_locked_message(td.academic_year))
                 ev_type = request.POST.get('event_type', td.event_type)
                 if ev_type not in dict(TrainingDate.TYPE_CHOICES):
                     ev_type = TrainingDate.TYPE_TRAINING
@@ -2935,37 +3075,155 @@ def score_categories(request):
                     })
                 messages.success(request, f'บันทึกการเปลี่ยนแปลงวันที่ {td.date} เรียบร้อย')
             elif action == 'save_all_training_dates':
-                t_qs = list(TrainingDate.objects.filter(academic_year=year))
-                saved_td = 0
-                for td in t_qs:
-                    tid = str(td.pk)
-                    if (f'td_type_{tid}' not in request.POST and f'td_title_{tid}' not in request.POST
-                            and f'td_exam_period_{tid}' not in request.POST
-                            and f'td_exam_type_{tid}' not in request.POST):
-                        continue
-                    ev_type = request.POST.get(f'td_type_{tid}', td.event_type)
-                    if ev_type in dict(TrainingDate.TYPE_CHOICES):
-                        td.event_type = ev_type
-                    if f'td_exam_period_{tid}' in request.POST:
-                        ep = request.POST.get(f'td_exam_period_{tid}', td.exam_period)
-                        if ep in dict(TrainingDate.EXAM_PERIOD_CHOICES):
-                            td.exam_period = ep
-                    if f'td_exam_type_{tid}' in request.POST:
-                        et = request.POST.get(f'td_exam_type_{tid}', td.exam_type)
-                        if et in dict(TrainingDate.EXAM_TYPE_CHOICES):
-                            td.exam_type = et
-                    if f'td_title_{tid}' in request.POST:
-                        td.title = request.POST.get(f'td_title_{tid}', '').strip()
-                    td.save()
-                    saved_td += 1
+                with transaction.atomic():
+                    t_qs = list(TrainingDate.objects.filter(academic_year=year))
+                    saved_td = 0
+                    for td in t_qs:
+                        tid = str(td.pk)
+                        if (f'td_type_{tid}' not in request.POST and f'td_title_{tid}' not in request.POST
+                                and f'td_exam_period_{tid}' not in request.POST
+                                and f'td_exam_type_{tid}' not in request.POST):
+                            continue
+                        ev_type = request.POST.get(f'td_type_{tid}', td.event_type)
+                        if ev_type in dict(TrainingDate.TYPE_CHOICES):
+                            td.event_type = ev_type
+                        if f'td_exam_period_{tid}' in request.POST:
+                            ep = request.POST.get(f'td_exam_period_{tid}', td.exam_period)
+                            if ep in dict(TrainingDate.EXAM_PERIOD_CHOICES):
+                                td.exam_period = ep
+                        if f'td_exam_type_{tid}' in request.POST:
+                            et = request.POST.get(f'td_exam_type_{tid}', td.exam_type)
+                            if et in dict(TrainingDate.EXAM_TYPE_CHOICES):
+                                td.exam_type = et
+                        if f'td_title_{tid}' in request.POST:
+                            td.title = request.POST.get(f'td_title_{tid}', '').strip()
+                        td.save()
+                        saved_td += 1
                 log_action(request.user, 'update_settings', target_model='TrainingDate',
                            new_value={'action': 'save_all_training_dates', 'year': year, 'count': saved_td},
                            request=request)
                 messages.success(request, f'บันทึกข้อมูลวันที่อบรม/วันสอบ/วันหยุดทั้งหมดเรียบร้อย ({saved_td} วัน)')
             elif action == 'delete_training_date':
                 td = get_object_or_404(TrainingDate, pk=request.POST.get('td_id'))
+                if ScoreApproval.is_year_approved(td.academic_year):
+                    raise FoodError(year_locked_message(td.academic_year))
                 td.delete()
                 messages.success(request, 'ลบรายการวันที่แล้ว')
+            elif action == 'save_schedule_slot':
+                td = get_object_or_404(TrainingDate, pk=request.POST.get('td_id'), academic_year=year)
+                if td.event_type == TrainingDate.TYPE_HOLIDAY:
+                    raise FoodError('วันหยุดไม่สามารถกำหนดช่วงเวลาอบรมได้')
+                start_time = _parse_time(request.POST.get('start_time'))
+                end_time = _parse_time(request.POST.get('end_time'))
+                if not start_time or not end_time:
+                    raise FoodError('กรุณาระบุเวลาเริ่มต้นและเวลาสิ้นสุดให้ถูกต้อง')
+                if end_time <= start_time:
+                    raise FoodError('เวลาสิ้นสุดต้องมากกว่าเวลาเริ่มต้น')
+                detail = (request.POST.get('detail') or '').strip()
+                if not detail:
+                    raise FoodError('กรุณาระบุรายละเอียดช่วงเวลาอบรม')
+                room_or_note = (request.POST.get('room_or_note') or '').strip()[:150]
+                custom_lecturers = (request.POST.get('custom_lecturers') or '').strip()[:255]
+                raw_lec_ids = [int(x) for x in request.POST.getlist('lecturer_ids') if str(x).isdigit()]
+                valid_lecs = list(CertificateRecipient.objects.filter(pk__in=raw_lec_ids))
+                slot_id = (request.POST.get('slot_id') or '').strip()
+                with transaction.atomic():
+                    if slot_id:
+                        slot = get_object_or_404(TrainingScheduleSlot, pk=slot_id, training_date=td)
+                        slot.start_time = start_time
+                        slot.end_time = end_time
+                        slot.detail = detail[:255]
+                        slot.room_or_note = room_or_note
+                        slot.custom_lecturers = custom_lecturers
+                        slot.save()
+                    else:
+                        slot = TrainingScheduleSlot.objects.create(
+                            training_date=td,
+                            start_time=start_time,
+                            end_time=end_time,
+                            detail=detail[:255],
+                            room_or_note=room_or_note,
+                            custom_lecturers=custom_lecturers,
+                            sort_order=td.schedule_slots.count() + 1,
+                        )
+                    slot.lecturers.set(valid_lecs)
+                log_action(
+                    request.user, 'update_settings', target=slot,
+                    new_value={
+                        'action': 'save_schedule_slot', 'date': str(td.date),
+                        'time': slot.time_range_display, 'detail': slot.detail,
+                        'lecturers': slot.lecturer_names_list,
+                    },
+                    request=request,
+                )
+                messages.success(request, f'บันทึกช่วงเวลา {slot.time_range_display} เรียบร้อย')
+                return redirect(f'{request.path}?year={year}&tab=dates&open_td={td.pk}')
+            elif action == 'delete_schedule_slot':
+                slot = get_object_or_404(
+                    TrainingScheduleSlot, pk=request.POST.get('slot_id'), training_date__academic_year=year,
+                )
+                td_pk = slot.training_date_id
+                log_action(
+                    request.user, 'update_settings', target=slot,
+                    old_value={'action': 'delete_schedule_slot', 'time': slot.time_range_display, 'detail': slot.detail},
+                    request=request,
+                )
+                slot.delete()
+                messages.success(request, 'ลบช่วงเวลาอบรมเรียบร้อย')
+                return redirect(f'{request.path}?year={year}&tab=dates&open_td={td_pk}')
+            elif action == 'copy_schedule_slots':
+                source_td = get_object_or_404(TrainingDate, pk=request.POST.get('source_td_id'))
+                src_slots = list(source_td.schedule_slots.prefetch_related('lecturers').all())
+                if not src_slots:
+                    raise FoodError('วันต้นทางยังไม่มีช่วงเวลาที่กำหนดไว้')
+                raw_targets = request.POST.getlist('target_td_ids')
+                if not raw_targets and request.POST.get('target_td_id'):
+                    raw_targets = [request.POST.get('target_td_id')]
+                target_ids = [int(x) for x in raw_targets if str(x).isdigit()]
+                targets = list(
+                    TrainingDate.objects.filter(academic_year=year, pk__in=target_ids)
+                    .exclude(pk=source_td.pk)
+                    .exclude(event_type=TrainingDate.TYPE_HOLIDAY)
+                    .order_by('date', 'id')
+                )
+                if not targets:
+                    raise FoodError('กรุณาเลือกวันปลายทางอย่างน้อย 1 วัน (ที่ไม่ใช่วันหยุดและไม่ซ้ำวันต้นทาง)')
+                copy_mode = request.POST.get('copy_mode', 'replace')
+                if copy_mode not in ('replace', 'append'):
+                    copy_mode = 'replace'
+                include_detail = request.POST.get('include_detail', '1') == '1'
+                include_lecturers = request.POST.get('include_lecturers', '1') == '1'
+                with transaction.atomic():
+                    for target_td in targets:
+                        if copy_mode == 'replace':
+                            target_td.schedule_slots.all().delete()
+                        base_order = target_td.schedule_slots.count() if copy_mode == 'append' else 0
+                        for idx, src in enumerate(src_slots, 1):
+                            new_slot = TrainingScheduleSlot.objects.create(
+                                training_date=target_td,
+                                start_time=src.start_time,
+                                end_time=src.end_time,
+                                detail=src.detail if include_detail else 'รอระบุรายละเอียด',
+                                room_or_note=src.room_or_note if include_detail else '',
+                                custom_lecturers=src.custom_lecturers if include_lecturers else '',
+                                sort_order=base_order + idx,
+                            )
+                            if include_lecturers:
+                                new_slot.lecturers.set(src.lecturers.all())
+                log_action(
+                    request.user, 'update_settings', target=source_td,
+                    new_value={
+                        'action': 'copy_schedule_slots', 'source_date': str(source_td.date),
+                        'target_dates': [str(t.date) for t in targets],
+                        'mode': copy_mode, 'slots_per_day': len(src_slots),
+                    },
+                    request=request,
+                )
+                messages.success(
+                    request,
+                    f'คัดลอกตารางเวลาจากวันที่ {format_date_thai_long(source_td.date)} ไปยัง {len(targets)} วันเรียบร้อย ({len(src_slots)} ช่วงเวลา/วัน)',
+                )
+                return redirect(f'{request.path}?year={year}&tab=dates&open_td={targets[0].pk}')
         except (FoodError, ValueError) as e:
             messages.error(request, str(e))
         if tab == 'qualification':
@@ -2977,14 +3235,19 @@ def score_categories(request):
         .annotate(n=Count('scores', filter=Q(scores__is_deleted=False)))
         .order_by('order', 'id')
     )
+    sub_cats_by_parent = {}
+    for sc in (
+        ScoreCategory.objects.filter(academic_year=year, parent__isnull=False)
+        .annotate(n=Count('scores', filter=Q(scores__is_deleted=False)))
+        .order_by('order', 'id')
+    ):
+        sub_cats_by_parent.setdefault(sc.parent_id, []).append(sc)
     for m_idx, mc in enumerate(main_cats, 1):
         mc.main_no = m_idx
         if not (mc.box_color or '').strip():
             mc.box_color = ScoreCategory.pick_random_unused_color(year)
             ScoreCategory.objects.filter(pk=mc.pk).update(box_color=mc.box_color)
-        subs = list(
-            mc.subcategories.annotate(n=Count('scores', filter=Q(scores__is_deleted=False))).order_by('order', 'id')
-        )
+        subs = sub_cats_by_parent.get(mc.pk, [])
         for s_idx, sc in enumerate(subs, 1):
             sc.sub_no = f'{m_idx}.{s_idx}'
         mc.sub_list = subs
@@ -2995,7 +3258,72 @@ def score_categories(request):
                 mc.default_max_score = sub_sum
                 ScoreCategory.objects.filter(pk=mc.pk).update(default_max_score=sub_sum)
 
-    training_dates = list(TrainingDate.objects.filter(academic_year=year))
+    training_dates = list(
+        TrainingDate.objects.filter(academic_year=year)
+        .prefetch_related('schedule_slots__lecturers')
+        .order_by('date', 'id')
+    )
+    last_td_with_slots = None
+    for td in training_dates:
+        td.slots_list = list(td.schedule_slots.all())
+        td.slots_count = len(td.slots_list)
+        td.prev_slot_source = last_td_with_slots if td.event_type != TrainingDate.TYPE_HOLIDAY else None
+        if td.slots_count > 0:
+            last_td_with_slots = td
+
+    copy_source_dates = [td for td in training_dates if td.slots_count > 0]
+    other_year_copy_sources = list(
+        TrainingDate.objects.exclude(academic_year=year)
+        .filter(schedule_slots__isnull=False)
+        .distinct()
+        .prefetch_related('schedule_slots__lecturers')
+        .order_by('-academic_year', 'date', 'id')[:30]
+    )
+    for otd in other_year_copy_sources:
+        otd.slots_list = list(otd.schedule_slots.all())
+        otd.slots_count = len(otd.slots_list)
+
+    schedule_data_by_td = {}
+    for td_obj in training_dates + other_year_copy_sources:
+        ce_d = to_ce_date(td_obj.date)
+        schedule_data_by_td[str(td_obj.pk)] = {
+            'id': td_obj.pk,
+            'year': td_obj.academic_year,
+            'date_iso': td_obj.date.isoformat(),
+            'date_label': f'วัน{get_thai_day_name(ce_d.weekday())}ที่ {format_date_thai_long(td_obj.date)}',
+            'title': td_obj.title,
+            'event_type': td_obj.event_type,
+            'slots': [
+                {
+                    'id': s.pk,
+                    'start_time': s.start_time.strftime('%H:%M'),
+                    'end_time': s.end_time.strftime('%H:%M'),
+                    'time_range': s.time_range_display,
+                    'detail': s.detail,
+                    'room_or_note': s.room_or_note,
+                    'custom_lecturers': s.custom_lecturers,
+                    'lecturer_ids': [lec.pk for lec in s.lecturers.all()],
+                    'lecturer_names': s.lecturer_names_list,
+                }
+                for s in td_obj.slots_list
+            ],
+        }
+
+    lecturers = list(
+        CertificateRecipient.objects.filter(
+            academic_year=year, recipient_type=CertificateRecipient.TYPE_LECTURER,
+        ).order_by('sort_order', 'full_name', 'id')
+    )
+    committees = list(
+        CertificateRecipient.objects.filter(
+            academic_year=year, recipient_type=CertificateRecipient.TYPE_COMMITTEE,
+        ).order_by('sort_order', 'full_name', 'id')
+    )
+    try:
+        open_td_id = int(request.GET.get('open_td') or 0) or None
+    except (TypeError, ValueError):
+        open_td_id = None
+
     date_counts = {
         'training': sum(1 for t in training_dates if t.event_type == TrainingDate.TYPE_TRAINING),
         'exam': sum(1 for t in training_dates if t.event_type == TrainingDate.TYPE_EXAM),
@@ -3014,10 +3342,16 @@ def score_categories(request):
         'next_random_color': ScoreCategory.pick_random_unused_color(year),
         'year': year,
         'tab': tab,
+        'open_td_id': open_td_id,
         'total_weight': total_weight,
         'total_max_score': total_max_score,
         'setting': setting,
         'training_dates': training_dates,
+        'lecturers': lecturers,
+        'committees': committees,
+        'copy_source_dates': copy_source_dates,
+        'other_year_copy_sources': other_year_copy_sources,
+        'schedule_data_by_td': schedule_data_by_td,
         'exam_period_choices': TrainingDate.EXAM_PERIOD_CHOICES,
         'exam_type_choices': TrainingDate.EXAM_TYPE_CHOICES,
         'date_counts': date_counts,
@@ -3029,6 +3363,85 @@ def score_categories(request):
         'max_academic_year': max_academic_year,
         'next_academic_year': min(MAX_ACADEMIC_YEAR, max_academic_year + 1),
         'current_year_approved': ScoreApproval.is_year_approved(setting.current_academic_year),
+    })
+
+
+@role_required(User.ROLE_MEMBER, User.ROLE_STAFF, User.ROLE_ADMIN)
+def member_training_schedule(request):
+    """หน้าแสดงตารางการอบรม (วัน เวลา รายละเอียด วิทยากร) สำหรับนักเรียนและเจ้าหน้าที่/ผู้ดูแล"""
+    setting = SystemSetting.get()
+    today = timezone.localdate()
+    user = request.user
+    if user.role == User.ROLE_MEMBER and user.camp2_code:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied('เมนูตารางการอบรมค่าย 1 ถูกปิดสำหรับนักเรียนค่าย 2')
+    cur_year = int(setting.current_academic_year)
+
+    if user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+        year_choices = get_academic_year_choices(cur_year, setting=setting)
+    else:
+        candidate_years = {cur_year}
+        if user.base_academic_year:
+            candidate_years.add(int(user.base_academic_year))
+        candidate_years.update(
+            int(y) for y in UseRecord.objects.filter(user=user, is_used=True).values_list('academic_year', flat=True)
+        )
+        years_with_dates = set(
+            TrainingDate.objects.filter(academic_year__in=candidate_years).values_list('academic_year', flat=True)
+        )
+        year_choices = sorted(
+            [y for y in candidate_years if y == cur_year or y in years_with_dates or y == user.base_academic_year],
+            reverse=True,
+        ) or [cur_year]
+
+    year_req = request.GET.get('year')
+    try:
+        year = int(year_req) if year_req else cur_year
+    except (TypeError, ValueError):
+        year = cur_year
+    if not year_req and user.role == User.ROLE_MEMBER:
+        if not TrainingDate.objects.filter(academic_year=year).exists() and user.base_academic_year:
+            if TrainingDate.objects.filter(academic_year=int(user.base_academic_year)).exists():
+                year = int(user.base_academic_year)
+
+    training_dates = list(
+        TrainingDate.objects.filter(academic_year=year)
+        .prefetch_related('schedule_slots__lecturers')
+        .order_by('date', 'id')
+    )
+    day_counter = 0
+    total_slots = 0
+    today_td = None
+    for td in training_dates:
+        ce_d = to_ce_date(td.date)
+        td.is_today = (ce_d == today)
+        td.is_past = (ce_d < today)
+        if td.event_type != TrainingDate.TYPE_HOLIDAY:
+            day_counter += 1
+            td.day_no = day_counter
+        else:
+            td.day_no = None
+        td.slots_list = list(td.schedule_slots.all())
+        td.slots_count = len(td.slots_list)
+        total_slots += td.slots_count
+        if td.is_today and today_td is None:
+            today_td = td
+
+    date_counts = {
+        'training': sum(1 for t in training_dates if t.event_type == TrainingDate.TYPE_TRAINING),
+        'exam': sum(1 for t in training_dates if t.event_type == TrainingDate.TYPE_EXAM),
+        'holiday': sum(1 for t in training_dates if t.event_type == TrainingDate.TYPE_HOLIDAY),
+        'total': len(training_dates),
+        'total_slots': total_slots,
+    }
+    return render(request, 'food/member_training_schedule.html', {
+        'year': year,
+        'year_choices': year_choices,
+        'training_dates': training_dates,
+        'today_td': today_td,
+        'date_counts': date_counts,
+        'today': today,
+        'setting': setting,
     })
 
 
@@ -3054,9 +3467,10 @@ def colors_manage(request):
             get_object_or_404(WarningColor, pk=request.POST.get('id')).delete()
         elif action == 'reset':
             from .apps import DEFAULT_COLORS
-            WarningColor.objects.all().delete()
-            for i, (n, c, m) in enumerate(DEFAULT_COLORS, start=1):
-                WarningColor.objects.create(name=n, color=c, min_absences=m, order=i)
+            with transaction.atomic():
+                WarningColor.objects.all().delete()
+                for i, (n, c, m) in enumerate(DEFAULT_COLORS, start=1):
+                    WarningColor.objects.create(name=n, color=c, min_absences=m, order=i)
         else:
             raise FoodError('คำสั่งไม่ถูกต้อง')
         log_action(request.user, 'update_settings', target_model='WarningColor',

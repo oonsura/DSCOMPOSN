@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load composn_tags %}
-{% block title %}ผู้ใช้ (นักเรียน/สมาชิก){% endblock %}
-{% block breadcrumb %}ผู้ใช้ (นักเรียน/สมาชิก){% endblock %}
+{% block title %}นักเรียน{% endblock %}
+{% block breadcrumb %}นักเรียน{% endblock %}
 {% block extra_css %}
 <style>
   .status-dot {
@@ -54,7 +54,7 @@
 <div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
   <div>
     <h4 class="mb-0">
-      <i class="bi bi-people me-2 text-primary"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+      <i class="bi bi-people me-2 text-primary"></i>นักเรียน
       {% if not is_admin_viewer %}
       <span class="badge bg-info text-dark fs-6 align-middle ms-1">ดูอย่างเดียว</span>
       {% info_tip "โหมดเจ้าหน้าที่: ดูข้อมูล ค้นหา ดูรูปภาพ และดูรายละเอียดเท่านั้น ไม่สามารถแก้ไข" %}
@@ -69,17 +69,14 @@
     <a class="btn btn-info btn-sm text-white" href="{% url 'composn:admin_import_students' %}">
       <i class="bi bi-file-earmark-excel me-1"></i>Import นักเรียน
     </a>
-    <a class="btn btn-outline-primary btn-sm" href="{% url 'composn:admin_import_camp2' %}">
-      <i class="bi bi-patch-plus me-1"></i>Import รหัสค่าย 2
-    </a>
-    <a class="btn btn-outline-danger btn-sm" href="{% url 'composn:admin_delete_camp2' %}">
-      <i class="bi bi-trash3 me-1"></i>ลบรหัสค่าย 2
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'composn:admin_assign_camp1' %}">
+      <i class="bi bi-hash me-1"></i>กำหนดรหัสค่าย 1
     </a>
     <a class="btn btn-outline-secondary btn-sm" href="{% url 'composn:admin_calculate_level' %}">
       <i class="bi bi-calculator me-1"></i>คำนวณระดับชั้น
     </a>
     <a class="btn btn-primary btn-sm" href="{% url 'composn:admin_user_create' %}">
-      <i class="bi bi-person-plus me-1"></i>เพิ่มสมาชิก/ผู้ใช้
+      <i class="bi bi-person-plus me-1"></i>เพิ่มนักเรียน
     </a>
   </div>
   {% endif %}
@@ -91,10 +88,11 @@
     <form class="row g-2 align-items-center" method="get">
       <input type="hidden" name="tab" value="{{ tab }}">
       <div class="col-md-3">
-        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="ค้นหา รหัสค่าย / ชื่อ / ชื่อเล่น / โรงเรียน">
+        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="ค้นหา รหัสสอบ / รหัสค่าย / ชื่อ / โรงเรียน">
       </div>
       <div class="col-md-2">
         <select class="form-select form-select-sm" name="year" onchange="this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
+          <option value="all" {% if year == 'all' %}selected{% endif %}>ทุกปีการศึกษา (ศิษย์เก่าทั้งหมด)</option>
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
           {% endfor %}
@@ -152,6 +150,7 @@
 <!-- Bulk Action Bar -->
 <form method="post" action="{% url 'composn:admin_users_bulk_action' %}" id="bulkForm">
   {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
   <div class="card mb-2 border-primary" id="bulkBar" style="display:none;">
     <div class="card-body py-2 px-3 d-flex flex-wrap gap-2 align-items-center bg-light rounded">
       <span class="fw-bold text-primary" id="selectedCount">0 รายการที่เลือก</span>
@@ -166,8 +165,7 @@
                 onclick="return confirm('Reset รหัสผ่านของผู้ใช้ที่เลือกกลับเป็นค่าเริ่มต้น?')">
           <i class="bi bi-key me-1"></i>Reset รหัส
         </button>
-        <button type="submit" name="bulk_action" value="delete" class="btn btn-danger btn-sm"
-                onclick="return confirm('ต้องการลบผู้ใช้ที่เลือก?')">
+        <button type="button" class="btn btn-danger btn-sm" onclick="openBulkDeleteModal()">
           <i class="bi bi-trash me-1"></i>ลบที่เลือก
         </button>
       </div>
@@ -238,6 +236,7 @@
           </th>
           {% endif %}
           <th class="text-center" style="width:52px;">รูป</th>
+          <th>รหัสสอบ</th>
           <th>รหัสค่าย 1</th>
           <th>รหัสค่าย 2</th>
           <th>ชื่อ-นามสกุล {% info_tip "คลิกที่ชื่อเพื่อดูรูปภาพและข้อมูลติดต่อ" %}</th>
@@ -247,7 +246,7 @@
           <th class="text-center">แพ้อาหาร</th>
           <th class="text-center">สถานะ</th>
           <th class="text-center">รหัสผ่าน</th>
-          <th style="width:{% if is_admin_viewer %}175px{% else %}76px{% endif %};">จัดการ</th>
+          <th style="width:{% if is_admin_viewer %}225px{% else %}76px{% endif %};">จัดการ</th>
         </tr>
       </thead>
       <tbody>
@@ -271,11 +270,20 @@
             {% endif %}
           </td>
           <td class="code">
+            {% if u.exam_code %}{{ u.exam_code }}{% else %}<span class="text-muted">-</span>{% endif %}
+          </td>
+          <td class="code">
+            {% if u.has_camp1_code %}
             <a href="{% url 'composn:admin_user_detail' u.pk %}"
                class="text-decoration-none {% if u.is_current_student %}code-blue{% else %}code-green{% endif %}"
                title="{% if u.is_current_student %}นักเรียนปัจจุบัน{% else %}นักเรียนใช้สิทธิ์{% endif %}">
               {{ u.camp1_code }}
             </a>
+            {% else %}
+            <a href="{% url 'composn:admin_user_detail' u.pk %}" class="text-decoration-none">
+              <span class="badge bg-warning text-dark">รอกำหนด</span>
+            </a>
+            {% endif %}
           </td>
           <td class="code">
             {% if u.camp2_code %}
@@ -376,38 +384,42 @@
                 <i class="bi bi-eye"></i>{% if not is_admin_viewer %} ดู{% endif %}
               </a>
               {% if is_admin_viewer %}
+              {% if not is_view_as %}
+              <a class="btn btn-sm btn-outline-success py-0 px-2" href="{% url 'composn:admin_user_view_as' u.pk %}" target="_blank" rel="noopener" title="เปิดหน้าต่างใหม่ดูมุมมองเสมือน {{ u.camp1_code }} เข้าสู่ระบบ">
+                <i class="bi bi-box-arrow-up-right"></i> View
+              </a>
+              {% endif %}
               <a class="btn btn-sm btn-outline-primary py-0 px-2" href="{% url 'composn:admin_user_edit' u.pk %}" title="แก้ไข">
                 <i class="bi bi-pencil"></i>
               </a>
               <form class="d-inline" method="post" action="{% url 'composn:admin_user_reset_password' u.pk %}"
                     onsubmit="return confirm('Reset รหัสผ่านของ {{ u.camp1_code }} ?')">
                 {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm btn-outline-warning py-0 px-2" title="Reset รหัสผ่าน">
                   <i class="bi bi-key"></i>
                 </button>
               </form>
               <form class="d-inline" method="post" action="{% url 'composn:admin_user_toggle' u.pk %}">
                 {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm {% if u.is_active %}btn-outline-secondary{% else %}btn-outline-success{% endif %} py-0 px-2"
                         title="{% if u.is_active %}ระงับ{% else %}เปิด{% endif %}ใช้งาน">
                   <i class="bi bi-{% if u.is_active %}toggle-on{% else %}toggle-off{% endif %}"></i>
                 </button>
               </form>
-              {% if u.pk != user.pk %}
-              <form class="d-inline" method="post" action="{% url 'composn:admin_user_delete' u.pk %}"
-                    onsubmit="return confirm('ลบผู้ใช้ {{ u.camp1_code }} ?')">
-                {% csrf_token %}
-                <button class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบผู้ใช้">
-                  <i class="bi bi-trash"></i>
-                </button>
-              </form>
+              {% if u.pk != user.pk and u.can_be_deleted %}
+              <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบนักเรียน"
+                      onclick="openSingleDeleteModal('{% url 'composn:admin_user_delete' u.pk %}', '{{ u.display_code|escapejs }} {{ u.get_full_name|escapejs }}')">
+                <i class="bi bi-trash"></i>
+              </button>
               {% endif %}
               {% endif %}
             </div>
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="12" class="text-center text-muted py-4"><i class="bi bi-inbox fs-3 d-block mb-1"></i>ไม่พบข้อมูลผู้ใช้</td></tr>
+        <tr><td colspan="13" class="text-center text-muted py-4"><i class="bi bi-inbox fs-3 d-block mb-1"></i>ไม่พบข้อมูลผู้ใช้</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -425,6 +437,62 @@
     </div>
   </div>
 </div>
+
+{% if is_admin_viewer %}
+<!-- Modal ยืนยันรหัสผ่านผู้ดูแลสำหรับลบนักเรียนรายบุคคล -->
+<div class="modal fade" id="singleDeleteModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" id="singleDeleteForm" class="modal-content border-danger">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <div class="modal-header bg-danger text-white py-2">
+        <h6 class="modal-title"><i class="bi bi-exclamation-triangle-fill me-2"></i>ยืนยันการลบนักเรียน</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning small py-2 mb-3">
+          <i class="bi bi-shield-exclamation me-1"></i>
+          <strong>คำเตือน:</strong> การลบข้อมูลไม่สามารถกู้คืนได้ นักเรียนที่มีรหัสค่าย 1 หรือรหัสค่าย 2 แล้วไม่สามารถลบได้ (ระงับการใช้งานได้เท่านั้น)
+        </div>
+        <p class="mb-2">ต้องการลบนักเรียน: <strong id="singleDeleteLabel" class="text-danger"></strong></p>
+        <label class="form-label small fw-bold">กรอกรหัสผ่านผู้ดูแลระบบเพื่อยืนยัน</label>
+        <input type="password" name="admin_password" id="singleDeletePassword" class="form-control form-control-sm" required placeholder="รหัสผ่านผู้ดูแลระบบ">
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="submit" class="btn btn-sm btn-danger fw-semibold"><i class="bi bi-trash me-1"></i>ยืนยันการลบ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal ยืนยันรหัสผ่านผู้ดูแลสำหรับลบหลายรายการ -->
+<div class="modal fade" id="bulkDeleteModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-danger">
+      <div class="modal-header bg-danger text-white py-2">
+        <h6 class="modal-title"><i class="bi bi-exclamation-triangle-fill me-2"></i>ยืนยันการลบนักเรียนที่เลือก</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning small py-2 mb-3">
+          <i class="bi bi-shield-exclamation me-1"></i>
+          <strong>คำเตือน:</strong> ระบบจะลบเฉพาะนักเรียนที่ยังไม่มีรหัสค่าย 1 และรหัสค่าย 2 เท่านั้น (รายการที่มีรหัสค่ายแล้วจะถูกข้าม)
+        </div>
+        <p class="mb-2">จำนวนที่เลือก: <strong id="bulkDeleteCountLabel" class="text-danger"></strong></p>
+        <label class="form-label small fw-bold">กรอกรหัสผ่านผู้ดูแลระบบเพื่อยืนยัน</label>
+        <input type="password" id="bulkDeletePasswordInput" class="form-control form-control-sm" required placeholder="รหัสผ่านผู้ดูแลระบบ">
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="button" class="btn btn-sm btn-danger fw-semibold" onclick="submitBulkDeleteWithPassword()">
+          <i class="bi bi-trash me-1"></i>ยืนยันการลบที่เลือก
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 {% block extra_js %}
 <script>
@@ -442,6 +510,47 @@ function updateBulkBar() {
 function toggleUserDetail(id) {
   const el = document.getElementById(id);
   if (el) el.classList.toggle('d-none');
+}
+function openSingleDeleteModal(actionUrl, label) {
+  const form = document.getElementById('singleDeleteForm');
+  const lbl = document.getElementById('singleDeleteLabel');
+  const pw = document.getElementById('singleDeletePassword');
+  if (!form || !lbl || !pw) return;
+  form.action = actionUrl;
+  lbl.textContent = label;
+  pw.value = '';
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('singleDeleteModal')).show();
+  setTimeout(() => pw.focus(), 200);
+}
+function openBulkDeleteModal() {
+  const checked = document.querySelectorAll('.user-checkbox:checked').length;
+  if (!checked) return;
+  const lbl = document.getElementById('bulkDeleteCountLabel');
+  const pw = document.getElementById('bulkDeletePasswordInput');
+  if (lbl) lbl.textContent = checked + ' รายการ';
+  if (pw) pw.value = '';
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('bulkDeleteModal')).show();
+  setTimeout(() => pw && pw.focus(), 200);
+}
+function submitBulkDeleteWithPassword() {
+  const bulkForm = document.getElementById('bulkForm');
+  const pw = document.getElementById('bulkDeletePasswordInput');
+  if (!bulkForm || !pw || !pw.value) {
+    if (pw) pw.focus();
+    return;
+  }
+  bulkForm.querySelectorAll('input[name="bulk_action"], input[name="admin_password"]').forEach(el => el.remove());
+  const act = document.createElement('input');
+  act.type = 'hidden';
+  act.name = 'bulk_action';
+  act.value = 'delete';
+  bulkForm.appendChild(act);
+  const pwh = document.createElement('input');
+  pwh.type = 'hidden';
+  pwh.name = 'admin_password';
+  pwh.value = pw.value;
+  bulkForm.appendChild(pwh);
+  bulkForm.submit();
 }
 </script>
 {% endblock %}

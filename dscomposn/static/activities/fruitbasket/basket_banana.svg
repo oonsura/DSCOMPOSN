@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Bananas -->
+  <path d="M35 16 C22 29, 24 56, 48 73 C54 77, 62 72, 58 65 C44 52, 41 36, 47 20 Z" fill="#fde047" stroke="#a16207" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M105 16 C118 29, 116 56, 92 73 C86 77, 78 72, 82 65 C96 52, 99 36, 93 20 Z" fill="#facc15" stroke="#a16207" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M68 10 C81 24, 86 52, 70 73 C64 79, 53 74, 57 65 C67 49, 67 31, 60 15 Z" fill="#fef08a" stroke="#a16207" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M89 18 C96 36, 91 58, 77 72 L66 68 C78 55, 83 38, 78 21 Z" fill="#facc15" stroke="#a16207" stroke-width="2.8" stroke-linejoin="round"/>
+  <path d="M51 22 C43 38, 45 57, 59 71 L69 66 C58 55, 55 39, 59 24 Z" fill="#facc15" stroke="#a16207" stroke-width="2.6" stroke-linejoin="round"/>
+  <rect x="60" y="8" width="10" height="6" rx="3" fill="#78350f"/>
+  <path d="M71 28 C74 41, 71 54, 63 63" fill="none" stroke="#fef9c3" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

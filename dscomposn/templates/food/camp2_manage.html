@@ -1,0 +1,757 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}จัดการค่าย 2 (ปีการศึกษา {{ year }}){% endblock %}
+{% block breadcrumb %}เวลาเรียน / คะแนน / จัดการค่าย 2{% endblock %}
+
+{% block content %}
+<style>
+  .camp2-action-btn {
+    width: 30px;
+    height: 28px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity .15s ease, background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+  }
+  .camp2-action-btn.camp2-btn-idle {
+    opacity: 0.72;
+  }
+  .camp2-action-btn.camp2-btn-idle:hover {
+    opacity: 1;
+  }
+  .camp2-action-btn.camp2-btn-selected,
+  .camp2-action-btn.camp2-btn-selected:disabled {
+    opacity: 1 !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    cursor: default;
+  }
+  .camp2-action-btn.camp2-btn-faded {
+    opacity: 0.28;
+  }
+  .camp2-action-btn.camp2-btn-faded:hover {
+    opacity: 0.85;
+  }
+  .camp2-action-btn.camp2-btn-reset:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+  }
+</style>
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-diagram-3-fill me-2 text-primary"></i>จัดการค่าย 2 (ปีการศึกษา {{ year }})
+      {% info_tip "ดำเนินการตามลำดับ 1.1 ยืนยันสิทธิ์ -> 1.2 พิจารณาเพิ่มเติม (ถ้ามี) -> 1.3 กำหนดเลขประจำตัวค่าย 2 และยกเลิกย้อนลำดับ 1.3 -> 1.2 -> 1.1" %}
+    </h4>
+    <small class="text-muted">บริหารรายชื่อผู้ผ่านการคัดเลือก ยืนยันสิทธิ์ พิจารณาเพิ่มเติม และออกเลขประจำตัวค่าย 2</small>
+  </div>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <form method="get" class="d-flex align-items-center gap-2 mb-0">
+      <select name="year" class="form-select form-select-sm fw-bold" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <a href="{% url 'food:score_announcement' %}?year={{ year }}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-megaphone me-1"></i>หน้าการประกาศผล
+    </a>
+    {% if total_count > 0 %}
+    <a href="?year={{ year }}&status={{ status_filter|urlencode }}&source={{ source_filter|urlencode }}&q={{ q_filter|urlencode }}&export=xlsx"
+       class="btn btn-outline-success btn-sm fw-semibold">
+      <i class="bi bi-file-earmark-excel me-1"></i>Export Excel (.xlsx)
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+{% if not is_approved %}
+<div class="alert alert-warning border-warning shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+    <strong>ปีการศึกษา {{ year }} ยังไม่ได้อนุมัติประกาศผลคะแนน:</strong>
+    กรุณาอนุมัติประกาศผลในหน้า "การประกาศผล" ก่อน จึงจะสามารถเปิดขั้นตอน 1.1–1.3 ในเมนูจัดการค่าย 2 ได้
+  </div>
+  <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="btn btn-warning btn-sm fw-bold text-dark">
+    <i class="bi bi-trophy me-1"></i>ไปหน้าอนุมัติประกาศผล
+  </a>
+</div>
+{% endif %}
+
+<!-- ขั้นตอนดำเนินการ 1.1 -> 1.2 -> 1.3 และ การยกเลิกย้อนลำดับ 1.3 -> 1.2 -> 1.1 -->
+<div class="card mb-3 shadow-sm">
+  <div class="card-header bg-light fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-list-ol me-2 text-primary"></i>ลำดับขั้นตอนการจัดการค่าย 2</span>
+    <small class="text-muted fw-normal">ลำดับดำเนินการ: <strong>1.1 &rarr; 1.2 &rarr; 1.3</strong> · ลำดับยกเลิก: <strong>1.3 &rarr; 1.2 &rarr; 1.1 &rarr; ยกเลิกประกาศผล</strong></small>
+  </div>
+  <div class="card-body">
+    <div class="row g-3">
+      <!-- Step 1.1 -->
+      <div class="col-lg-4">
+        <div class="p-3 rounded border h-100 d-flex flex-column {% if wf.confirmation_opened %}border-success bg-success bg-opacity-10{% elif is_approved %}border-primary bg-light{% else %}bg-light opacity-75{% endif %}">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <span class="badge {% if wf.confirmation_opened %}bg-success{% else %}bg-primary{% endif %} mb-1">ขั้นตอน 1.1</span>
+              <h6 class="fw-bold mb-0">ยืนยันสิทธิ์</h6>
+            </div>
+            {% if wf.confirmation_opened %}
+              <span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>เปิดแล้ว</span>
+            {% else %}
+              <span class="badge bg-secondary">ยังไม่เปิด</span>
+            {% endif %}
+          </div>
+          <p class="small text-muted mb-3">
+            {% if wf.confirmation_opened %}
+              เปิดระบบให้นักเรียนที่ผ่านการคัดเลือก ({{ initial_count }} คน) เข้ายืนยันสิทธิ์หรือขอสละสิทธิ์แล้ว
+              {% if wf.confirmation_opened_at %}<br><span class="text-dark">เมื่อ: {{ wf.confirmation_opened_at|datetime_thai }}</span>{% endif %}
+            {% else %}
+              เมื่อกดปุ่ม นักเรียนที่ผ่านการคัดเลือก{% if passed_initial_count %} ({{ passed_initial_count }} คน){% endif %} จะต้องเข้าไปยืนยันสิทธิ์ในระบบ
+            {% endif %}
+          </p>
+          <div class="mt-auto">
+            {% if not wf.confirmation_opened %}
+              <form method="post" onsubmit="return confirm('ยืนยันเปิดระบบขั้นตอน 1.1 (ยืนยันสิทธิ์เข้าค่าย 2 ปีการศึกษา {{ year }})?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="open_confirmation">
+                <input type="hidden" name="year" value="{{ year }}">
+                <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold" {% if not is_approved %}disabled{% endif %}>
+                  <i class="bi bi-unlock-fill me-1"></i>1.1 เปิดระบบยืนยันสิทธิ์
+                </button>
+              </form>
+            {% else %}
+              <form method="post"
+                    onsubmit="{% if wf.codes_assigned %}alert('กรุณายกเลิกขั้นตอน 1.3 และ 1.2 ก่อน จึงจะยกเลิก 1.1 ได้'); return false;{% elif has_extra %}alert('กรุณายกเลิกขั้นตอน 1.2 (พิจารณาเพิ่มเติม) ก่อน จึงจะยกเลิก 1.1 ได้'); return false;{% else %}return confirm('ต้องการยกเลิกขั้นตอน 1.1 และล้างข้อมูลการยืนยันสิทธิ์ทั้งหมดในปี {{ year }}?');{% endif %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cancel_confirmation">
+                <input type="hidden" name="year" value="{{ year }}">
+                <button type="submit"
+                        class="btn btn-sm w-100 {% if wf.codes_assigned or has_extra %}btn-outline-secondary{% else %}btn-outline-danger{% endif %}"
+                        title="{% if wf.codes_assigned or has_extra %}ต้องยกเลิกขั้นตอน 1.3 -> 1.2 ก่อน{% endif %}">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>ยกเลิกขั้นตอน 1.1
+                </button>
+              </form>
+              {% if wf.codes_assigned or has_extra %}
+                <div class="text-danger mt-1" style="font-size:0.74rem;"><i class="bi bi-info-circle me-1"></i>ต้องยกเลิก {% if wf.codes_assigned %}1.3 &rarr; {% endif %}{% if has_extra %}1.2 {% endif %}ก่อน</div>
+              {% endif %}
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 1.2 -->
+      <div class="col-lg-4">
+        <div class="p-3 rounded border h-100 d-flex flex-column {% if has_extra %}border-info bg-info bg-opacity-10{% elif wf.confirmation_opened and not wf.codes_assigned %}border-primary bg-light{% else %}bg-light opacity-75{% endif %}">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <span class="badge {% if has_extra %}bg-info text-dark{% else %}bg-secondary{% endif %} mb-1">ขั้นตอน 1.2 (ถ้ามี)</span>
+              <h6 class="fw-bold mb-0">พิจารณาเข้าค่าย 2 (เพิ่มเติม)</h6>
+            </div>
+            {% if has_extra %}
+              <span class="badge bg-info text-dark">{{ extra_count }} คน</span>
+            {% else %}
+              <span class="badge bg-secondary">ยังไม่ได้เลือกเพิ่มเติม</span>
+            {% endif %}
+          </div>
+          <p class="small text-muted mb-3">
+            คัดเลือกนักเรียนเพิ่มเติมจากรายชื่อที่ไม่ได้พิจารณาเข้าค่าย 2 (เรียงตามคะแนนมาก&rarr;น้อย) โดยต้องกดยอมรับเงื่อนไขพิเศษ
+          </p>
+          <div class="mt-auto d-flex flex-column gap-2">
+            <button type="button"
+                    class="btn btn-sm w-100 fw-semibold {% if wf.confirmation_opened and not wf.codes_assigned %}btn-info text-dark{% else %}btn-outline-secondary{% endif %}"
+                    {% if wf.confirmation_opened and not wf.codes_assigned %}
+                      data-bs-toggle="modal" data-bs-target="#extraCandidatesModal"
+                    {% else %}
+                      onclick="alert('{% if not wf.confirmation_opened %}กรุณาดำเนินการขั้นตอน 1.1 (เปิดระบบยืนยันสิทธิ์) ก่อน{% else %}กำหนดเลขประจำตัวค่าย 2 (1.3) แล้ว กรุณายกเลิก 1.3 ก่อนแก้ไขรายชื่อเพิ่มเติม{% endif %}');"
+                    {% endif %}>
+              <i class="bi bi-person-plus-fill me-1"></i>1.2 พิจารณาเข้าค่าย 2 (เพิ่มเติม)
+            </button>
+            {% if has_extra %}
+              <form method="post"
+                    onsubmit="{% if wf.codes_assigned %}alert('กรุณายกเลิกขั้นตอน 1.3 (กำหนดเลขประจำตัวค่าย 2) ก่อน จึงจะยกเลิก 1.2 ได้'); return false;{% else %}return confirm('ต้องการยกเลิกขั้นตอน 1.2 และนำรายชื่อพิจารณาเพิ่มเติมทั้งหมด ({{ extra_count }} คน) ออก?');{% endif %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cancel_extra">
+                <input type="hidden" name="year" value="{{ year }}">
+                <button type="submit"
+                        class="btn btn-sm w-100 {% if wf.codes_assigned %}btn-outline-secondary{% else %}btn-outline-danger{% endif %}">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>ยกเลิกขั้นตอน 1.2
+                </button>
+              </form>
+              {% if wf.codes_assigned %}
+                <div class="text-danger" style="font-size:0.74rem;"><i class="bi bi-info-circle me-1"></i>ต้องยกเลิกขั้นตอน 1.3 ก่อน</div>
+              {% endif %}
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 1.3 -->
+      <div class="col-lg-4">
+        <div id="step13Card" class="p-3 rounded border h-100 d-flex flex-column {% if wf.codes_assigned %}border-success bg-success bg-opacity-10{% elif wf.confirmation_opened and pending_count == 0 %}border-warning bg-warning bg-opacity-10{% else %}bg-light opacity-75{% endif %}">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <span class="badge {% if wf.codes_assigned %}bg-success{% else %}bg-dark{% endif %} mb-1">ขั้นตอน 1.3</span>
+              <h6 class="fw-bold mb-0">กำหนดเลขประจำตัวค่าย 2</h6>
+            </div>
+            {% if wf.codes_assigned %}
+              <span class="badge bg-success"><i class="bi bi-check2-all me-1"></i>กำหนดแล้ว</span>
+            {% else %}
+              <span class="badge bg-secondary">รอกำหนดรหัส</span>
+            {% endif %}
+          </div>
+          <p class="small text-muted mb-3">
+            เรียงตามเลขประจำตัวค่าย 1 (ผู้ยืนยันเข้าอบรมขึ้นก่อน ตามด้วยผู้สละสิทธิ์ประกาศผลรอบแรก) · เมนูยืนยันสิทธิ์ของนักเรียนจะถูกซ่อนหลังขั้นตอนนี้
+          </p>
+          <div class="mt-auto">
+            {% if not wf.codes_assigned %}
+              <form method="post" id="step13Form"
+                    data-opened="{% if wf.confirmation_opened %}1{% else %}0{% endif %}"
+                    data-pending="{{ pending_count }}"
+                    data-year="{{ year }}"
+                    data-year-short="{{ year|stringformat:'s'|slice:'2:' }}"
+                    onsubmit="return handleStep13Submit(this);">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="assign_codes">
+                <input type="hidden" name="year" value="{{ year }}">
+                <button type="submit" id="step13Btn"
+                        class="btn btn-sm w-100 fw-bold {% if wf.confirmation_opened and pending_count == 0 %}btn-success{% else %}btn-outline-secondary{% endif %}">
+                  <i class="bi bi-hash me-1"></i>1.3 กำหนดเลขประจำตัวค่าย 2
+                </button>
+              </form>
+              <div id="step13PendingNotice" class="text-danger mt-1 fw-semibold {% if not wf.confirmation_opened or pending_count == 0 %}d-none{% endif %}" style="font-size:0.76rem;">
+                <i class="bi bi-hourglass-split me-1"></i>รอผู้ยังไม่ยืนยันสิทธิ์อีก <span id="step13PendingCount">{{ pending_count }}</span> คน
+              </div>
+            {% else %}
+              <form method="post" onsubmit="return confirm('ต้องการยกเลิกขั้นตอน 1.3 และล้างเลขประจำตัวค่าย 2 ที่กำหนดไว้ในปี {{ year }} ทั้งหมด?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cancel_codes">
+                <input type="hidden" name="year" value="{{ year }}">
+                <button type="submit" class="btn btn-outline-danger btn-sm w-100 fw-semibold">
+                  <i class="bi bi-arrow-counterclockwise me-1"></i>ยกเลิกขั้นตอน 1.3 (ล้างเลขค่าย 2)
+                </button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Summary Cards & Filters -->
+{% if wf.confirmation_opened or total_count > 0 %}
+<div class="row g-2 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm text-center py-2">
+      <div class="fw-bold fs-4 text-dark" id="camp2TotalCount">{{ total_count }}</div>
+      <div class="small text-muted">รายชื่อทั้งหมด (รอบแรก {{ initial_count }} / เพิ่มเติม {{ extra_count }})</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm text-center py-2 border-start border-4 border-success">
+      <div class="fw-bold fs-4 text-success" id="camp2ConfirmedCount">{{ confirmed_count }}</div>
+      <div class="small text-muted">ยืนยันเข้าอบรม / ยอมรับเงื่อนไข</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm text-center py-2 border-start border-4 border-danger">
+      <div class="fw-bold fs-4 text-danger" id="camp2WaivedCount">{{ waived_count }}</div>
+      <div class="small text-muted">ขอสละสิทธิ์</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card border-0 shadow-sm text-center py-2 border-start border-4 border-warning">
+      <div class="fw-bold fs-4 text-warning" id="camp2PendingCount">{{ pending_count }}</div>
+      <div class="small text-muted">ยังไม่ยืนยันสิทธิ์</div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3 shadow-sm">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-center">
+      <input type="hidden" name="year" value="{{ year }}">
+      <div class="col-md-3">
+        <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">-- ทุกสถานะยืนยันสิทธิ์ --</option>
+          <option id="optStatusPending" value="pending" {% if status_filter == 'pending' %}selected{% endif %}>ยังไม่ยืนยันสิทธิ์ ({{ pending_count }})</option>
+          <option id="optStatusConfirmed" value="confirmed" {% if status_filter == 'confirmed' %}selected{% endif %}>ยืนยันเข้าอบรม ({{ confirmed_count }})</option>
+          <option id="optStatusWaived" value="waived" {% if status_filter == 'waived' %}selected{% endif %}>ขอสละสิทธิ์ ({{ waived_count }})</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <select name="source" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">-- ทุกกลุ่ม --</option>
+          <option value="initial" {% if source_filter == 'initial' %}selected{% endif %}>ประกาศผลรอบแรก ({{ initial_count }})</option>
+          <option value="extra" {% if source_filter == 'extra' %}selected{% endif %}>พิจารณาเพิ่มเติม 1.2 ({{ extra_count }})</option>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <input type="text" name="q" value="{{ q_filter }}" class="form-control form-control-sm" placeholder="ค้นหารหัสค่าย 1 / ค่าย 2 / ชื่อ / โรงเรียน">
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary btn-sm"><i class="bi bi-search me-1"></i>กรอง</button>
+        {% if status_filter or source_filter or q_filter %}
+        <a href="?year={{ year }}" class="btn btn-outline-secondary btn-sm">ล้างตัวกรอง</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Candidates Table -->
+<div class="card shadow-sm">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <strong><i class="bi bi-people-fill me-2 text-primary"></i>รายชื่อผู้มีสิทธิ์เข้าค่าย 2 ({{ candidates|length }} คน)</strong>
+    {% if wf.codes_assigned %}
+      <span class="badge bg-success">กำหนดเลขประจำตัวค่าย 2 เรียบร้อย</span>
+    {% else %}
+      <span class="badge bg-warning text-dark">Admin สามารถแก้ไข/ปรับสถานะได้จนกว่าจะกด 1.3</span>
+    {% endif %}
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th class="text-center" style="width:55px;">ลำดับ</th>
+          <th class="text-center">เลขประจำตัวค่าย 2</th>
+          <th class="text-center">เลขประจำตัวค่าย 1</th>
+          <th>ชื่อ - นามสกุล</th>
+          <th>โรงเรียน</th>
+          <th class="text-center">ระดับ</th>
+          <th class="text-center">คะแนนรวม</th>
+          <th class="text-center">กลุ่ม</th>
+          <th class="text-center">สถานะยืนยันสิทธิ์</th>
+          <th>หมายเหตุ</th>
+          {% if not wf.codes_assigned %}
+          <th class="text-center" style="min-width:130px;">จัดการ (Admin)</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in candidates %}
+        <tr data-candidate-id="{{ c.pk }}" data-candidate-source="{{ c.source }}" data-candidate-status="{{ c.status }}">
+          <td class="text-center text-muted">{{ forloop.counter }}</td>
+          <td class="text-center fw-bold code">
+            {% if c.assigned_camp2_code %}
+              <span class="badge bg-primary fs-6">{{ c.assigned_camp2_code }}</span>
+            {% else %}
+              <span class="text-muted">-</span>
+            {% endif %}
+          </td>
+          <td class="text-center code">
+            <a href="{% url 'composn:admin_user_detail' c.user_id %}" class="text-decoration-none fw-semibold">
+              {{ c.rights_code }}
+            </a>
+            {% if c.is_rights_user %}
+              <div><span class="badge bg-success bg-opacity-10 text-success border border-success-subtle" style="font-size:0.7rem;">ใช้สิทธิ์</span></div>
+            {% endif %}
+          </td>
+          <td class="fw-semibold">{{ c.user.get_full_name }}</td>
+          <td class="small">{{ c.user.school_name|default:"-" }}</td>
+          <td class="text-center">{{ c.grade_display }}</td>
+          <td class="text-center">{% if c.score_total is not None %}{{ c.score_total|floatformat:2 }}{% else %}-{% endif %}</td>
+          <td class="text-center">
+            {% if c.source == 'extra' %}
+              <span class="badge bg-info text-dark">เพิ่มเติม (1.2)</span>
+            {% else %}
+              <span class="badge bg-light text-dark border">รอบแรก</span>
+            {% endif %}
+          </td>
+          <td class="text-center camp2-status-cell">
+            {% if c.status == 'confirmed' %}
+              <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>{% if c.source == 'extra' %}ยอมรับตามเงื่อนไข{% else %}ยืนยันเข้าอบรม{% endif %}</span>
+            {% elif c.status == 'waived' %}
+              <span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>ขอสละสิทธิ์</span>
+            {% else %}
+              <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split me-1"></i>ยังไม่ยืนยันสิทธิ์</span>
+            {% endif %}
+            {% if c.responded_at %}
+              <div class="text-muted" style="font-size:0.72rem;">{{ c.responded_at|datetime_thai }}</div>
+            {% endif %}
+          </td>
+          <td class="small camp2-note-cell">
+            {% if c.note %}
+              <span class="{% if 'สละสิทธิ์' in c.note %}text-danger fw-semibold{% else %}text-success{% endif %}">{{ c.note }}</span>
+            {% else %}
+              <span class="text-muted">-</span>
+            {% endif %}
+          </td>
+          {% if not wf.codes_assigned %}
+          <td class="text-center">
+            <div class="d-flex flex-nowrap justify-content-center gap-1">
+              <form method="post" class="d-inline camp2-status-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_status">
+                <input type="hidden" name="year" value="{{ year }}">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                <input type="hidden" name="source" value="{{ source_filter }}">
+                <input type="hidden" name="q" value="{{ q_filter }}">
+                <input type="hidden" name="candidate_id" value="{{ c.pk }}">
+                <input type="hidden" name="new_status" value="confirmed">
+                <button type="submit" data-role="confirm"
+                        class="btn btn-sm camp2-action-btn {% if c.status == 'confirmed' %}btn-success text-white camp2-btn-selected{% elif c.status == 'waived' %}btn-outline-success camp2-btn-faded{% else %}btn-outline-success camp2-btn-idle{% endif %}"
+                        title="ตั้งเป็นยืนยันเข้าอบรม" aria-label="ตั้งเป็นยืนยันเข้าอบรม"
+                        {% if c.status != 'confirmed' %}data-bs-toggle="tooltip"{% endif %}
+                        {% if c.status == 'confirmed' %}disabled{% endif %}>
+                  <i class="bi bi-check-lg"></i>
+                </button>
+              </form>
+              <form method="post" class="d-inline camp2-status-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_status">
+                <input type="hidden" name="year" value="{{ year }}">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                <input type="hidden" name="source" value="{{ source_filter }}">
+                <input type="hidden" name="q" value="{{ q_filter }}">
+                <input type="hidden" name="candidate_id" value="{{ c.pk }}">
+                <input type="hidden" name="new_status" value="waived">
+                <button type="submit" data-role="waive"
+                        class="btn btn-sm camp2-action-btn {% if c.status == 'waived' %}btn-danger text-white camp2-btn-selected{% elif c.status == 'confirmed' %}btn-outline-danger camp2-btn-faded{% else %}btn-outline-danger camp2-btn-idle{% endif %}"
+                        title="ตั้งเป็นขอสละสิทธิ์" aria-label="ตั้งเป็นขอสละสิทธิ์"
+                        {% if c.status != 'waived' %}data-bs-toggle="tooltip"{% endif %}
+                        {% if c.status == 'waived' %}disabled{% endif %}>
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </form>
+              <form method="post" class="d-inline camp2-status-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_status">
+                <input type="hidden" name="year" value="{{ year }}">
+                <input type="hidden" name="status" value="{{ status_filter }}">
+                <input type="hidden" name="source" value="{{ source_filter }}">
+                <input type="hidden" name="q" value="{{ q_filter }}">
+                <input type="hidden" name="candidate_id" value="{{ c.pk }}">
+                <input type="hidden" name="new_status" value="pending">
+                <button type="submit" data-role="reset"
+                        class="btn btn-sm btn-outline-secondary camp2-action-btn camp2-btn-reset"
+                        title="คืนค่า (รอนักเรียนยืนยันใหม่)" aria-label="คืนค่า (รอนักเรียนยืนยันใหม่)"
+                        {% if c.status != 'pending' %}data-bs-toggle="tooltip"{% endif %}
+                        {% if c.status == 'pending' %}disabled{% endif %}>
+                  <i class="bi bi-arrow-counterclockwise"></i>
+                </button>
+              </form>
+              {% if c.source == 'extra' %}
+              <form method="post" class="d-inline" onsubmit="return confirm('นำ {{ c.user.camp1_code }} ออกจากรายชื่อพิจารณาเพิ่มเติม?');">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="remove_extra">
+                <input type="hidden" name="year" value="{{ year }}">
+                <input type="hidden" name="candidate_id" value="{{ c.pk }}">
+                <button type="submit" class="btn btn-sm btn-outline-dark camp2-action-btn"
+                        title="ลบออกจากรายชื่อเพิ่มเติม" aria-label="ลบออกจากรายชื่อเพิ่มเติม"
+                        data-bs-toggle="tooltip">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+          {% endif %}
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="11" class="text-center text-muted py-4">ไม่พบรายชื่อตามเงื่อนไขที่เลือก</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Modal 1.2: พิจารณาเข้าค่าย 2 (เพิ่มเติม) -->
+{% if wf.confirmation_opened and not wf.codes_assigned %}
+<div class="modal fade" id="extraCandidatesModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add_extra">
+        <input type="hidden" name="year" value="{{ year }}">
+        <div class="modal-header bg-info bg-opacity-25">
+          <h5 class="modal-title fw-bold">
+            <i class="bi bi-person-plus-fill me-2 text-primary"></i>1.2 พิจารณาเข้าค่าย 2 (เพิ่มเติม) — ปีการศึกษา {{ year }}
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-info py-2 small mb-2">
+            <i class="bi bi-info-circle me-1"></i>
+            รายชื่อด้านล่างคือนักเรียนที่ <strong>ยังไม่ได้พิจารณาเข้าค่าย 2</strong> เรียงลำดับตามคะแนนรวมจาก <strong>มาก &rarr; น้อย</strong> สามารถเลือกได้ตามต้องการ
+          </div>
+          <div class="row g-2 align-items-center mb-2">
+            <div class="col-md-6">
+              <input type="text" id="extraPoolSearch" class="form-control form-control-sm"
+                     placeholder="ค้นหารหัส / ชื่อ / โรงเรียน..." oninput="filterExtraPool(this.value)">
+            </div>
+            <div class="col-auto">
+              <span class="badge bg-primary" id="extraSelectedCounter">เลือกแล้ว 0 คน</span>
+            </div>
+          </div>
+          <div class="table-responsive" style="max-height:55vh;">
+            <table class="table table-sm table-hover align-middle mb-0" id="extraPoolTable">
+              <thead class="table-light sticky-top">
+                <tr>
+                  <th class="text-center" style="width:45px;">เลือก</th>
+                  <th class="text-center" style="width:65px;">อันดับคะแนน</th>
+                  <th class="text-center">คะแนนรวม</th>
+                  <th class="text-center">รหัสค่าย 1</th>
+                  <th>ชื่อ - นามสกุล</th>
+                  <th>โรงเรียน</th>
+                  <th class="text-center">ระดับ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for p in extra_pool %}
+                <tr class="extra-pool-row" data-search="{{ p.rights_code }} {{ p.user.camp1_code }} {{ p.user.get_full_name }} {{ p.user.school_name }}">
+                  <td class="text-center">
+                    <input type="checkbox" name="extra_user_ids" value="{{ p.user.pk }}" class="form-check-input extra-user-cb" onchange="updateExtraSelectedCount()">
+                  </td>
+                  <td class="text-center text-muted">{{ p.rank|default:"-" }}</td>
+                  <td class="text-center fw-bold text-primary">{{ p.total|floatformat:2 }}</td>
+                  <td class="text-center code fw-semibold">{{ p.rights_code }}</td>
+                  <td class="fw-semibold">{{ p.user.get_full_name }}</td>
+                  <td class="small">{{ p.user.school_name|default:"-" }}</td>
+                  <td class="text-center">{{ p.grade }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                  <td colspan="7" class="text-center text-muted py-4">ไม่มีนักเรียนที่เหลือให้พิจารณาเพิ่มเติม</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold" {% if not extra_pool %}disabled{% endif %}>
+            <i class="bi bi-check2-circle me-1"></i>เพิ่มรายชื่อที่เลือกเข้าพิจารณาเพิ่มเติม
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+function filterExtraPool(q) {
+  var ql = (q || '').trim().toLowerCase();
+  document.querySelectorAll('#extraPoolTable .extra-pool-row').forEach(function (tr) {
+    var txt = (tr.getAttribute('data-search') || '').toLowerCase();
+    tr.style.display = (!ql || txt.indexOf(ql) !== -1) ? '' : 'none';
+  });
+}
+function updateExtraSelectedCount() {
+  var cnt = document.querySelectorAll('.extra-user-cb:checked').length;
+  var el = document.getElementById('extraSelectedCounter');
+  if (el) el.textContent = 'เลือกแล้ว ' + cnt + ' คน';
+}
+</script>
+{% endif %}
+<script>
+function handleStep13Submit(form) {
+  if (form.dataset.opened !== '1') {
+    alert('กรุณาดำเนินการขั้นตอน 1.1 (เปิดระบบยืนยันสิทธิ์) ก่อน');
+    return false;
+  }
+  var pending = parseInt(form.dataset.pending || '0', 10);
+  if (pending > 0) {
+    alert('ยังมีนักเรียนที่ยังไม่ยืนยันสิทธิ์ ' + pending + ' คน กรุณารอให้นักเรียนยืนยันครบหรือปรับสถานะให้ครบทุกคนก่อน');
+    return false;
+  }
+  return confirm('ยืนยันกำหนดเลขประจำตัวค่าย 2 ปีการศึกษา ' + (form.dataset.year || '') + '? ระบบจะสร้างรหัส ' + (form.dataset.yearShort || '') + 'KM.. และซ่อนเมนูยืนยันสิทธิ์ของนักเรียน');
+}
+
+(function () {
+  function syncTooltip(btn, enable) {
+    if (typeof bootstrap === 'undefined' || !bootstrap.Tooltip) return;
+    var inst = bootstrap.Tooltip.getInstance(btn);
+    if (inst) {
+      inst.hide();
+      if (!enable) {
+        inst.dispose();
+        btn.removeAttribute('data-bs-toggle');
+      }
+      return;
+    }
+    if (enable) {
+      btn.setAttribute('data-bs-toggle', 'tooltip');
+      bootstrap.Tooltip.getOrCreateInstance(btn, { trigger: 'hover focus', container: 'body' });
+    } else {
+      btn.removeAttribute('data-bs-toggle');
+    }
+  }
+
+  function applyRowStatusUI(tr, data) {
+    tr.dataset.candidateStatus = data.status;
+
+    // 1. Update status badge cell safely
+    var statusCell = tr.querySelector('.camp2-status-cell');
+    if (statusCell) {
+      statusCell.textContent = '';
+      var badge = document.createElement('span');
+      var icon = document.createElement('i');
+      if (data.status === 'confirmed') {
+        badge.className = 'badge bg-success';
+        icon.className = 'bi bi-check-circle me-1';
+        badge.appendChild(icon);
+        badge.appendChild(document.createTextNode(data.source === 'extra' ? 'ยอมรับตามเงื่อนไข' : 'ยืนยันเข้าอบรม'));
+      } else if (data.status === 'waived') {
+        badge.className = 'badge bg-danger';
+        icon.className = 'bi bi-x-circle me-1';
+        badge.appendChild(icon);
+        badge.appendChild(document.createTextNode('ขอสละสิทธิ์'));
+      } else {
+        badge.className = 'badge bg-warning text-dark';
+        icon.className = 'bi bi-hourglass-split me-1';
+        badge.appendChild(icon);
+        badge.appendChild(document.createTextNode('ยังไม่ยืนยันสิทธิ์'));
+      }
+      statusCell.appendChild(badge);
+      if (data.responded_at) {
+        var dt = document.createElement('div');
+        dt.className = 'text-muted';
+        dt.style.fontSize = '0.72rem';
+        dt.textContent = data.responded_at;
+        statusCell.appendChild(dt);
+      }
+    }
+
+    // 2. Update note cell safely
+    var noteCell = tr.querySelector('.camp2-note-cell');
+    if (noteCell) {
+      noteCell.textContent = '';
+      var span = document.createElement('span');
+      if (data.note) {
+        span.className = data.note.indexOf('สละสิทธิ์') !== -1 ? 'text-danger fw-semibold' : 'text-success';
+        span.textContent = data.note;
+      } else {
+        span.className = 'text-muted';
+        span.textContent = '-';
+      }
+      noteCell.appendChild(span);
+    }
+
+    // 3. Update button visual states (selected / faded / idle / reset disabled)
+    var confirmBtn = tr.querySelector('button[data-role="confirm"]');
+    var waiveBtn = tr.querySelector('button[data-role="waive"]');
+    var resetBtn = tr.querySelector('button[data-role="reset"]');
+
+    if (confirmBtn) {
+      confirmBtn.className = 'btn btn-sm camp2-action-btn ' + (
+        data.status === 'confirmed'
+          ? 'btn-success text-white camp2-btn-selected'
+          : (data.status === 'waived' ? 'btn-outline-success camp2-btn-faded' : 'btn-outline-success camp2-btn-idle')
+      );
+      confirmBtn.disabled = (data.status === 'confirmed');
+      syncTooltip(confirmBtn, data.status !== 'confirmed');
+    }
+    if (waiveBtn) {
+      waiveBtn.className = 'btn btn-sm camp2-action-btn ' + (
+        data.status === 'waived'
+          ? 'btn-danger text-white camp2-btn-selected'
+          : (data.status === 'confirmed' ? 'btn-outline-danger camp2-btn-faded' : 'btn-outline-danger camp2-btn-idle')
+      );
+      waiveBtn.disabled = (data.status === 'waived');
+      syncTooltip(waiveBtn, data.status !== 'waived');
+    }
+    if (resetBtn) {
+      resetBtn.disabled = (data.status === 'pending');
+      syncTooltip(resetBtn, data.status !== 'pending');
+    }
+  }
+
+  function applyCountsAndStep13(counts) {
+    if (!counts) return;
+    var map = {
+      camp2TotalCount: counts.total,
+      camp2ConfirmedCount: counts.confirmed,
+      camp2WaivedCount: counts.waived,
+      camp2PendingCount: counts.pending
+    };
+    Object.keys(map).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = map[id];
+    });
+    var optP = document.getElementById('optStatusPending');
+    var optC = document.getElementById('optStatusConfirmed');
+    var optW = document.getElementById('optStatusWaived');
+    if (optP) optP.textContent = 'ยังไม่ยืนยันสิทธิ์ (' + counts.pending + ')';
+    if (optC) optC.textContent = 'ยืนยันเข้าอบรม (' + counts.confirmed + ')';
+    if (optW) optW.textContent = 'ขอสละสิทธิ์ (' + counts.waived + ')';
+
+    var stepForm = document.getElementById('step13Form');
+    if (stepForm) {
+      stepForm.dataset.pending = String(counts.pending);
+      var opened = stepForm.dataset.opened === '1';
+      var card = document.getElementById('step13Card');
+      var btn = document.getElementById('step13Btn');
+      var notice = document.getElementById('step13PendingNotice');
+      var cntSpan = document.getElementById('step13PendingCount');
+      if (cntSpan) cntSpan.textContent = counts.pending;
+      if (notice) {
+        if (opened && counts.pending > 0) {
+          notice.classList.remove('d-none');
+        } else {
+          notice.classList.add('d-none');
+        }
+      }
+      if (card) {
+        card.className = 'p-3 rounded border h-100 d-flex flex-column ' + (
+          opened && counts.pending === 0
+            ? 'border-warning bg-warning bg-opacity-10'
+            : 'bg-light opacity-75'
+        );
+      }
+      if (btn) {
+        btn.className = 'btn btn-sm w-100 fw-bold ' + (
+          opened && counts.pending === 0 ? 'btn-success' : 'btn-outline-secondary'
+        );
+      }
+    }
+  }
+
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.classList || !form.classList.contains('camp2-status-form')) return;
+    e.preventDefault();
+
+    var tr = form.closest('tr');
+    if (!tr || tr.dataset.busy === '1') return;
+    tr.dataset.busy = '1';
+
+    tr.querySelectorAll('.camp2-action-btn').forEach(function (b) {
+      if (typeof bootstrap !== 'undefined' && bootstrap.Tooltip) {
+        var inst = bootstrap.Tooltip.getInstance(b);
+        if (inst) inst.hide();
+      }
+    });
+
+    fetch(form.getAttribute('action') || window.location.href, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: new FormData(form),
+      credentials: 'same-origin'
+    })
+      .then(function (resp) {
+        return resp.json().then(function (data) {
+          return { ok: resp.ok, data: data };
+        });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.ok) {
+          alert((res.data && res.data.error) || 'ไม่สามารถอัปเดตสถานะได้ กรุณาลองใหม่อีกครั้ง');
+          return;
+        }
+        applyRowStatusUI(tr, res.data);
+        applyCountsAndStep13(res.data.counts);
+      })
+      .catch(function () {
+        alert('เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง');
+      })
+      .finally(function () {
+        delete tr.dataset.busy;
+      });
+  });
+})();
+</script>
+{% endblock %}

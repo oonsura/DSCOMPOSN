@@ -11,7 +11,7 @@
 <div class="card mb-3"><div class="card-body"><h6>{{ s.label }} ({{ s.items|length }})</h6>
   <div class="table-responsive">
     <table class="table table-sm mb-0 small">
-      {% for o in s.items %}<tr><td>{{ o }}</td><td>{{ o.deleted_at|date:"d/m/Y H:i" }}</td><td>{{ o.deleted_by.camp1_code|default:"-" }}</td>
+      {% for o in s.items %}<tr><td>{{ o }}</td><td>{{ o.deleted_at|datetime_thai }}</td><td>{{ o.deleted_by.camp1_code|default:"-" }}</td>
         <td>
           {% if o.is_year_locked %}
             <span class="badge bg-secondary"><i class="bi bi-lock-fill me-1"></i>ล็อก (ประกาศผลแล้ว)</span>

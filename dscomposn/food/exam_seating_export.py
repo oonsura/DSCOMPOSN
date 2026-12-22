@@ -174,31 +174,6 @@ def _sanitize_sheet_title(title, used_titles):
     return candidate
 
 
-def _fit_text_and_size(c, text, font_name, font_size, max_width, min_size=6.5):
-    """ปรับขนาดตัวอักษรให้พอดีความกว้าง ก่อนตัดข้อความด้วย …"""
-    shaped = shape_thai(str(text))
-    if not shaped:
-        return '', font_size
-    sz = float(font_size)
-    while sz > min_size and c.stringWidth(shaped, font_name, sz) > max_width:
-        sz -= 0.5
-    if c.stringWidth(shaped, font_name, sz) <= max_width:
-        return shaped, sz
-    return _fit_text(c, str(text), font_name, sz, max_width), sz
-
-
-def _draw_centered_text(c, text, cx, y, font_name, font_size, max_w=None, color=colors.black):
-    c.saveState()
-    c.setFillColor(color)
-    if max_w:
-        fitted, used_size = _fit_text_and_size(c, str(text), font_name, font_size, max_w)
-    else:
-        fitted, used_size = shape_thai(str(text)), font_size
-    c.setFont(font_name, used_size)
-    c.drawCentredString(cx, y - used_size * 0.32, fitted)
-    c.restoreState()
-
-
 def _calc_page_geometry(room, layout, has_proctors):
     """คำนวณขอบเขตพื้นที่ผังที่นั่งบนหน้ากระดาษ A4 ของห้องหนึ่งๆ"""
     is_wide = room.has_computer or layout['max_col'] > 6
@@ -819,88 +794,6 @@ def _draw_room_chart_page(
                 cur_top -= (seat_unit_h + row_gap)
 
 
-def _draw_room_roster_pages(c, plan, plan_room, examinee_map):
-    """วาดหน้ารายชื่อผู้เข้าสอบประจำห้อง (เรียงตามเลขที่นั่ง/เครื่อง)"""
-    font_reg, font_bold = _ensure_thai_fonts()
-    assignments = list(
-        ExamSeatAssignment.objects.filter(
-            plan_room=plan_room,
-            status=ExamSeatAssignment.STATUS_ASSIGNED,
-            user__isnull=False,
-        ).select_related('seat', 'user').order_by('seat__seat_number', 'seat__seat_label')
-    )
-    if not assignments:
-        return
-
-    pagesize = A4
-    pw, ph = pagesize
-    margin_x = 14 * mm
-    margin_y = 14 * mm
-    usable_w = pw - 2 * margin_x
-    col_widths = [14 * mm, 24 * mm, 28 * mm, 52 * mm, 46 * mm, 18 * mm]
-    headers = ['ลำดับ', 'เลขเครื่อง/โต๊ะ', 'รหัสผู้เข้าสอบ', 'ชื่อ - นามสกุล', 'โรงเรียน', 'กลุ่ม']
-    row_h = 6.8 * mm
-    rows_per_page = 34
-
-    date_txt = format_date_thai_long(plan.training_date.date) if plan.training_date else ''
-    proctors = '  '.join(p.display_name for p in plan_room.proctors.all().order_by('sort_order', 'id'))
-
-    for chunk_start in range(0, len(assignments), rows_per_page):
-        c.showPage()
-        c.setPageSize(pagesize)
-        chunk = assignments[chunk_start:chunk_start + rows_per_page]
-        top_y = ph - margin_y
-
-        c.setFillColor(colors.black)
-        c.setFont(font_bold, 15)
-        c.drawString(margin_x, top_y - 4 * mm, shape_thai(f'รายชื่อผู้เข้าสอบ: {plan_room.room.name}'))
-        c.setFont(font_reg, 12)
-        c.drawRightString(pw - margin_x, top_y - 4 * mm, shape_thai(f'{plan_room.effective_subtitle} · {date_txt}'))
-        if proctors:
-            c.drawString(margin_x, top_y - 10 * mm, shape_thai(f'กรรมการคุมสอบ: {proctors}'))
-
-        table_top = top_y - (15 * mm if proctors else 10 * mm)
-        # Header
-        cx = margin_x
-        c.setFillColor(colors.HexColor('#e8eef7'))
-        c.setStrokeColor(colors.HexColor('#666666'))
-        c.setLineWidth(0.5)
-        c.rect(margin_x, table_top - row_h, sum(col_widths), row_h, stroke=1, fill=1)
-        for w, h_txt in zip(col_widths, headers):
-            c.rect(cx, table_top - row_h, w, row_h, stroke=1, fill=0)
-            _draw_centered_text(c, h_txt, cx + w / 2.0, table_top - row_h / 2.0, font_bold, 11, max_w=w - 2)
-            cx += w
-
-        cur_y = table_top - row_h
-        for i, asgn in enumerate(chunk, start=chunk_start + 1):
-            cur_y -= row_h
-            info = examinee_map.get(asgn.user_id, {})
-            code = info.get('display_code') or asgn.user.camp1_code
-            full_name = info.get('full_name') or asgn.user.get_full_name()
-            school = info.get('school_name') or (asgn.user.school_name or '-')
-            grp = info.get('group_label') or 'ปัจจุบัน'
-
-            vals = [str(i), asgn.seat.seat_label, code, full_name, school, grp]
-            cx = margin_x
-            c.setFillColor(colors.HexColor('#fafafa') if i % 2 == 0 else colors.white)
-            c.rect(margin_x, cur_y, sum(col_widths), row_h, stroke=0, fill=1)
-            for idx_col, (w, val) in enumerate(zip(col_widths, vals)):
-                c.setStrokeColor(colors.HexColor('#888888'))
-                c.rect(cx, cur_y, w, row_h, stroke=1, fill=0)
-                if idx_col in (3, 4):
-                    c.saveState()
-                    c.setFillColor(colors.black)
-                    fitted, used_sz = _fit_text_and_size(c, val, font_reg, 10.5, w - 3 * mm)
-                    c.setFont(font_reg, used_sz)
-                    c.drawString(cx + 1.5 * mm, cur_y + row_h / 2.0 - used_sz * 0.32, fitted)
-                    c.restoreState()
-                else:
-                    fn = font_bold if idx_col in (1, 2) else font_reg
-                    col_color = colors.HexColor('#0000cc') if idx_col == 2 else colors.black
-                    _draw_centered_text(c, val, cx + w / 2.0, cur_y + row_h / 2.0, fn, 10.5, max_w=w - 2, color=col_color)
-                cx += w
-
-
 def build_exam_seating_pdf(plan, plan_rooms, examinee_map):
     """สร้างไฟล์ PDF ผังที่นั่งสอบรวมทุกห้องที่เปิดใช้ (ห้องละ 1 แผ่น A4 ขนาดกล่องที่นั่งเท่ากันทุกแผ่น)"""
     font_reg, _, is_pua, scale = _ensure_chart_fonts()
@@ -1062,7 +955,8 @@ def build_exam_seating_xlsx(plan, plan_rooms, examinee_map):
         front_pos = room.front_position or ExamRoom.FRONT_TOP
         front_label = room.front_label or ('หน้าเวที' if not room.has_computer else 'หน้าห้อง')
 
-        col_offset = 1 if (not room.has_computer or front_pos == ExamRoom.FRONT_LEFT) else 0
+        col_offset = (1 if not room.has_computer else 0) + (1 if front_pos == ExamRoom.FRONT_LEFT else 0)
+        row_label_col = 2 if (not room.has_computer and front_pos == ExamRoom.FRONT_LEFT) else 1
         total_grid_cols = col_offset + max_col + (1 if front_pos == ExamRoom.FRONT_RIGHT else 0)
         total_grid_cols = max(total_grid_cols, 4)
 
@@ -1096,8 +990,8 @@ def build_exam_seating_xlsx(plan, plan_rooms, examinee_map):
                 ws.row_dimensions[row_code_idx].height = 24
 
                 if not room.has_computer:
-                    ws.merge_cells(start_row=cur_r, start_column=1, end_row=cur_r + 1, end_column=1)
-                    rc = ws.cell(cur_r, 1, f'แถวที่ {r["row_index"]}')
+                    ws.merge_cells(start_row=cur_r, start_column=row_label_col, end_row=cur_r + 1, end_column=row_label_col)
+                    rc = ws.cell(cur_r, row_label_col, f'แถวที่ {r["row_index"]}')
                     rc.font = Font(name='TH Sarabun New', size=12, bold=True, color='0000CC')
                     rc.alignment = Alignment(horizontal='center', vertical='center')
 

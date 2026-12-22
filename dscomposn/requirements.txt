@@ -9,3 +9,5 @@ opencv-python-headless>=4.8,<5.0
 waitress>=3.0
 whitenoise>=6.6
 # Production (PostgreSQL): psycopg2-binary>=2.9
+google-auth>=2.20
+requests>=2.31

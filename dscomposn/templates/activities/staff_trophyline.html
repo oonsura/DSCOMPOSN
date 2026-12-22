@@ -1,0 +1,868 @@
+{% extends 'base.html' %}
+{% load composn_tags static %}
+{% block title %}Trophy Line (ครู/เจ้าหน้าที่){% endblock %}
+{% block extra_css %}
+<style>
+  .tl-round-card {
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    background: #ffffff;
+    overflow: hidden;
+  }
+  .tl-line-stage {
+    position: relative;
+    padding: 36px 24px 48px;
+    overflow-x: auto;
+    background: #fafafa;
+  }
+  .tl-track {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 100%;
+    height: 16px;
+  }
+  .tl-track.single-pin {
+    justify-content: center;
+  }
+  .tl-black-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 4px;
+    transform: translateY(-50%);
+    background: #111827;
+    border-radius: 999px;
+    z-index: 1;
+  }
+  .tl-pin-slot {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 28px;
+    flex-shrink: 0;
+  }
+  .tl-trophy-badge {
+    position: absolute;
+    top: -30px;
+    font-size: 1.1rem;
+    color: #eab308;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.22));
+  }
+  .tl-pin-icon {
+    font-size: 1.02rem;
+    line-height: 1;
+    display: inline-block;
+    color: #38bdf8;
+    transform: translateY(-4px);
+    filter: drop-shadow(0 1px 1px rgba(3, 105, 161, 0.55));
+  }
+  .tl-dot-on-line {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #38bdf8;
+    border: 1.5px solid #fff;
+    box-shadow: 0 0 0 1px #111827;
+    margin-top: -3px;
+  }
+  .tl-pin-slot.is-trophy .tl-dot-on-line {
+    background: #eab308;
+    width: 9px;
+    height: 9px;
+  }
+  .tl-pin-reveal {
+    position: absolute;
+    top: 20px;
+    text-align: center;
+    white-space: nowrap;
+    line-height: 1.15;
+  }
+  .tl-pin-num {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 0.78rem;
+    padding: 1px 2px;
+    background: transparent;
+    color: #111827;
+  }
+  .tl-pin-slot.is-trophy .tl-pin-num {
+    background: #ca8a04;
+    color: #fff;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-weight: 800;
+  }
+  .tl-pin-owner {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #92400e;
+    background: #fef3c7;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-top: 2px;
+  }
+  /* สีถ้วยแยกตามรอบ (ใช้ชุดสีเดียวกันทั้งบนเส้นและในตาราง ไม่เคลื่อนไหว): รอบ 1 ทองแดงอมแดง, รอบ 2 เงิน, รอบ 3 ทอง */
+  .tl-pin-slot.tl-trophy-r1 .tl-trophy-badge { color: #9a2a14; filter: drop-shadow(0 1px 1px rgba(69,10,10,0.45)); }
+  .tl-pin-slot.tl-trophy-r1 .tl-dot-on-line { background: #9a2a14; }
+  .tl-pin-slot.tl-trophy-r1 .tl-pin-num { background: #882210; color: #fff; }
+  .tl-pin-slot.tl-trophy-r1 .tl-pin-owner { color: #7f1d1d; background: #fee2e2; }
+
+  .tl-pin-slot.tl-trophy-r2 .tl-trophy-badge { color: #94a3b8; filter: drop-shadow(0 1px 1px rgba(15,23,42,0.45)); }
+  .tl-pin-slot.tl-trophy-r2 .tl-dot-on-line { background: #94a3b8; }
+  .tl-pin-slot.tl-trophy-r2 .tl-pin-num { background: #475569; }
+  .tl-pin-slot.tl-trophy-r2 .tl-pin-owner { color: #1e293b; background: #e2e8f0; }
+
+  .tl-pin-slot.tl-trophy-r3 .tl-trophy-badge { color: #eab308; filter: drop-shadow(0 1px 1px rgba(133,77,14,0.4)); }
+  .tl-pin-slot.tl-trophy-r3 .tl-dot-on-line { background: #eab308; }
+  .tl-pin-slot.tl-trophy-r3 .tl-pin-num { background: #ca8a04; }
+  .tl-pin-slot.tl-trophy-r3 .tl-pin-owner { color: #92400e; background: #fef3c7; }
+  .tl-avail-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 2px;
+  }
+  .tl-avail-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    padding: 3px 7px;
+    border-radius: 7px;
+    font-weight: 700;
+    font-size: 0.92rem;
+    font-variant-numeric: tabular-nums;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+  }
+  .tl-countdown-sec {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    font-size: 1.05rem;
+  }
+  @keyframes tlCountdownPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  }
+  .tl-countdown-urgent {
+    animation: tlCountdownPulse 0.9s infinite;
+  }
+  .tl-lb-grid {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(var(--tl-lb-cols, 3), minmax(0, 1fr));
+  }
+  @media (max-width: 1199.98px) {
+    .tl-lb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 767.98px) {
+    .tl-lb-grid { grid-template-columns: 1fr; }
+  }
+  .tl-lb-col {
+    border: 1px solid #fde68a;
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+  }
+  .tl-lb-col-head,
+  .tl-lb-row {
+    display: grid;
+    grid-template-columns: 28px 54px minmax(0, 1fr) auto 34px;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    font-size: 0.8rem;
+  }
+  .tl-lb-col-head {
+    background: #fffbeb;
+    border-bottom: 1px solid #fde68a;
+    font-weight: 700;
+    color: #78350f;
+    font-size: 0.74rem;
+  }
+  .tl-lb-row {
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .tl-lb-row:last-child { border-bottom: 0; }
+  .tl-lb-row.is-rank1 { background: #fef9c3; }
+  .tl-lb-row.is-me { background: #dcfce7; font-weight: 600; }
+  .tl-lb-rank { text-align: center; }
+  .tl-lb-code { font-family: monospace; font-weight: 700; font-size: 0.76rem; color: #334155; }
+  .tl-lb-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tl-lb-trophies { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; font-size: 0.85rem; }
+  .tl-lb-trophy-r1 { color: #9a2a14; filter: drop-shadow(0 1px 1px rgba(69,10,10,0.25)); }
+  .tl-lb-trophy-r2 { color: #94a3b8; filter: drop-shadow(0 1px 1px rgba(15,23,42,0.35)); }
+  .tl-lb-trophy-r3 { color: #eab308; filter: drop-shadow(0 1px 1px rgba(133,77,14,0.3)); }
+  .tl-lb-score { text-align: right; font-weight: 800; color: #1d4ed8; font-variant-numeric: tabular-nums; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-trophy-fill me-2 text-warning"></i>เกม Trophy Line (ปีการศึกษา {{ academic_year }})
+      {% info_tip "เล่น 3 รอบทีละรอบ สะสมเส้นตรงสีดำพร้อมหมุดสีฟ้าสว่างและถ้วยรางวัลแบบอนุกรม จากนั้นครูกดเฉลยทีละรอบเมื่อครบ 3 รอบ" %}
+    </h4>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == academic_year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#createTlCollapse">
+      <i class="bi bi-plus-circle me-1"></i>สร้างรอบ Trophy Line ใหม่
+    </button>
+  </div>
+</div>
+
+{% include 'activities/_trophyline_rules.html' with rules_open=False rules_role='staff' %}
+
+<!-- ฟอร์มสร้างรอบใหม่พร้อมระบบคาดการณ์ -->
+<div class="collapse {% if not active_game or preselected_group_session_id %}show{% endif %} mb-3" id="createTlCollapse">
+  <div class="card border-primary">
+    <div class="card-header bg-primary bg-opacity-10 text-primary fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span><i class="bi bi-sliders me-2"></i>ตั้งค่าสร้างเกม Trophy Line (เล่น 3 รอบ)</span>
+      <button type="button" class="btn btn-sm btn-outline-primary" id="btnTlUseRecommended">
+        <i class="bi bi-magic me-1"></i>ใช้ช่วงตัวเลขแนะนำ
+      </button>
+    </div>
+    <div class="card-body">
+      <form method="post" class="row g-3 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">ชื่อรอบเกม</label>
+          <input type="text" name="title" class="form-control" value="{{ default_title }}" placeholder="เช่น TL 1" required>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">โหมดการเล่น</label>
+          <select name="mode" class="form-select" id="tlModeSel">
+            <option value="solo" {% if not preselected_group_session_id %}selected{% endif %}>เล่นแบบเดี่ยว (ทั้งห้อง)</option>
+            <option value="group" {% if preselected_group_session_id %}selected{% endif %}>เล่นแบบกลุ่ม (แต่ละกลุ่มเล่นกันเอง)</option>
+          </select>
+        </div>
+        <div class="col-md-2 {% if not preselected_group_session_id %}d-none{% endif %}" id="tlGsWrap">
+          <label class="form-label fw-semibold">ชุดจับกลุ่ม</label>
+          <select name="group_session_id" class="form-select" id="tlGsSel">
+            {% for gs in group_sessions %}
+              <option value="{{ gs.pk }}" {% if preselected_group_session_id == gs.pk %}selected{% endif %}>{{ gs.title }} ({{ gs.group_count }} กลุ่ม · {{ gs.get_status_display }} · {{ gs.member_count }} คน)</option>
+            {% empty %}
+              <option value="">-- ยังไม่มี --</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label fw-semibold">ตัวเลขต่ำสุด</label>
+          <input type="number" name="min_number" id="tlMinNum" class="form-control" value="{{ defaults_solo.min_number }}" required>
+        </div>
+        <div class="col-6 col-md-2">
+          <label class="form-label fw-semibold">ตัวเลขสูงสุด</label>
+          <input type="number" name="max_number" id="tlMaxNum" class="form-control" value="{{ defaults_solo.max_number }}" required>
+        </div>
+        <div class="col-md-2">
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="show_scoreboard_to_students" value="1" id="tlShowSb">
+            <label class="form-check-label small fw-semibold text-primary" for="tlShowSb">แสดง Scoreboard นักเรียน</label>
+          </div>
+          <button type="submit" class="btn btn-primary w-100 fw-semibold">
+            <i class="bi bi-check2-circle me-1"></i>สร้างเกม
+          </button>
+        </div>
+        <div class="col-12">
+          <div id="tlForecastBox" class="alert alert-{{ defaults_solo.analysis.level }} mb-0 py-2 small">
+            <div class="fw-bold" id="tlForecastHeadline">{{ defaults_solo.analysis.headline }}</div>
+            <div id="tlForecastDetail">{{ defaults_solo.analysis.detail }}</div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if games %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">รอบเกม:</span>
+    {% for g in games %}
+      <a href="{% url 'activities:staff_trophyline' %}?game={{ g.pk }}"
+         class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ g.title }} ({{ g.min_number }}–{{ g.max_number }})
+        <span class="badge {% if g.status == 'round_open' %}bg-success{% elif g.status == 'revealed' %}bg-dark{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_game %}
+<div id="tlAlert" class="alert d-none" role="alert"></div>
+
+<!-- แผงควบคุมครูทีละรอบ -->
+<div class="card mb-3">
+  <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h5 class="fw-bold mb-1">{{ active_game.title }}</h5>
+      <div class="small text-muted" id="tlGameMeta"></div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="form-check form-switch mb-0 me-1">
+        <input class="form-check-input" type="checkbox" id="toggleTlScoreboard" {% if active_game.show_scoreboard_to_students %}checked{% endif %}>
+        <label class="form-check-label small fw-semibold text-primary" for="toggleTlScoreboard">แสดง Scoreboard นักเรียน</label>
+      </div>
+      <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnTlStartRound">
+        <i class="bi bi-play-fill me-1"></i>เปิดรับตัวเลกรอบที่ 1
+      </button>
+      <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnTlCloseRound">
+        <i class="bi bi-lock-fill me-1"></i>ปิดรอบและสร้างเส้นตรง
+      </button>
+      <button type="button" class="btn btn-danger btn-sm fw-semibold d-none" id="btnTlCountdown">
+        <i class="bi bi-stopwatch-fill me-1"></i>นับถอยหลัง 30 วิ
+      </button>
+      <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold d-none" id="btnTlCancelCountdown">
+        <i class="bi bi-x-circle me-1"></i>ยกเลิกนับถอยหลัง
+      </button>
+      <button type="button" class="btn btn-outline-warning btn-sm fw-semibold" id="btnTlResetRound">
+        <i class="bi bi-arrow-counterclockwise me-1"></i>เริ่มรอบนี้ใหม่
+      </button>
+      <button type="button" class="btn btn-warning text-dark btn-sm fw-bold shadow-sm" id="btnTlReveal">
+        <i class="bi bi-trophy-fill me-1"></i>เฉลยรอบที่ 3 (+5 คะแนน) และสรุปผล
+      </button>
+      <button type="button" class="btn btn-outline-danger btn-sm" id="btnTlDelete">
+        <i class="bi bi-trash"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ตัวเลือกโต๊ะกรณีเล่นแบบกลุ่ม -->
+<div id="tlTablesTabs" class="mb-3 d-flex flex-wrap gap-2"></div>
+
+<div id="tlStageWrap"></div>
+{% else %}
+<div class="alert alert-info">ยังไม่มีเกม Trophy Line ในปีการศึกษา {{ academic_year }} กรุณาสร้างเกมใหม่ด้านบน</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{{ defaults_solo|json_script:"tlStaffDefaultsSolo" }}
+{% if active_game %}
+{{ initial_state|json_script:"tlStaffInitialState" }}
+{% endif %}
+<script>
+(function () {
+  var DEFAULTS_URL = "{% url 'activities:api_trophyline_defaults' %}";
+  var modeSel = document.getElementById('tlModeSel');
+  var gsWrap = document.getElementById('tlGsWrap');
+  var gsSel = document.getElementById('tlGsSel');
+  var minInp = document.getElementById('tlMinNum');
+  var maxInp = document.getElementById('tlMaxNum');
+  var btnUseRec = document.getElementById('btnTlUseRecommended');
+  var latestDefaults = JSON.parse(document.getElementById('tlStaffDefaultsSolo').textContent || '{}');
+
+  function updateForecastUI(d) {
+    if (!d || !d.analysis) return;
+    latestDefaults = d;
+    var a = d.analysis;
+    var box = document.getElementById('tlForecastBox');
+    box.className = 'alert alert-' + a.level + ' mb-0 py-2 small';
+    document.getElementById('tlForecastHeadline').textContent = a.headline + ' (ผู้เล่น ~' + a.player_count + ' คน)';
+    document.getElementById('tlForecastDetail').textContent = a.detail;
+  }
+
+  function fetchForecast(applyRecommended) {
+    var mode = modeSel.value;
+    gsWrap.classList.toggle('d-none', mode !== 'group');
+    var url = DEFAULTS_URL + '?mode=' + encodeURIComponent(mode) +
+      (gsSel && gsSel.value ? '&group_session_id=' + encodeURIComponent(gsSel.value) : '') +
+      (applyRecommended ? '' : ('&min_number=' + encodeURIComponent(minInp.value) + '&max_number=' + encodeURIComponent(maxInp.value)));
+    fetch(url, {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.ok) return;
+        if (applyRecommended) {
+          minInp.value = d.min_number;
+          maxInp.value = d.max_number;
+        }
+        updateForecastUI(d);
+      }).catch(function () {});
+  }
+
+  modeSel.addEventListener('change', function () { fetchForecast(true); });
+  if (gsSel) gsSel.addEventListener('change', function () { fetchForecast(true); });
+  minInp.addEventListener('input', function () { fetchForecast(false); });
+  maxInp.addEventListener('input', function () { fetchForecast(false); });
+  btnUseRec.addEventListener('click', function () { fetchForecast(true); });
+
+  {% if active_game %}
+  var STATE_URL = "{% url 'activities:api_trophyline_state' active_game.pk %}";
+  var ACTION_URL = "{% url 'activities:api_trophyline_teacher_action' active_game.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var state = JSON.parse(document.getElementById('tlStaffInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var selectedTableId = (state && state.active_table) ? state.active_table.id : null;
+  var countdownDeadlineMs = null;
+  var countdownTotalMs = 30000;
+  var countdownExpirePolled = false;
+  var lbOpenState = {};
+  var lastRevealedKey = '';
+
+  function syncCountdownFromState(st) {
+    if (st && st.game && st.game.status === 'round_open' && st.game.countdown_active && st.game.countdown_remaining_ms != null) {
+      countdownTotalMs = (st.game.countdown_seconds || 30) * 1000;
+      countdownDeadlineMs = Date.now() + st.game.countdown_remaining_ms;
+      countdownExpirePolled = false;
+    } else {
+      countdownDeadlineMs = null;
+      countdownExpirePolled = false;
+    }
+  }
+  syncCountdownFromState(state);
+
+  var esc = window.DSActivity.escHtml;
+  function showAlert(msg) {
+    var b = document.getElementById('tlAlert');
+    b.className = 'alert alert-danger py-2';
+    b.textContent = msg;
+    b.classList.remove('d-none');
+    setTimeout(function () { b.classList.add('d-none'); }, 4000);
+  }
+  function postTeacher(payload) {
+    if (selectedTableId && !payload.table_id) payload.table_id = selectedTableId;
+    fetch(ACTION_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) { showAlert((res.data && res.data.error) || 'ดำเนินการไม่สำเร็จ'); return; }
+        if (res.data.deleted && res.data.redirect) { window.location.href = res.data.redirect; return; }
+        state = res.data;
+        currentRev = state.revision;
+        if (state.active_table) selectedTableId = state.active_table.id;
+        syncCountdownFromState(state);
+        renderLive();
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  }
+
+  function renderRoundLine(r, totalRounds, canReveal) {
+    var pins = r.pins || [];
+    var isRoundRevealed = !!r.is_revealed;
+    var trophyTitle = r.round === 1 ? 'ถ้วยทองแดง (รอบ 1)' : (r.round === 2 ? 'ถ้วยเงิน (รอบ 2)' : 'ถ้วยทอง (รอบ 3)');
+    var slotsHtml = '';
+    if (!pins.length) {
+      slotsHtml = '<div class="text-center w-100 small text-danger fw-semibold" style="z-index:2;background:#fafafa;padding:2px 8px;">ไม่มีเข็มบนเส้น</div>';
+    } else {
+      slotsHtml = pins.map(function (p) {
+        var topBadge = '';
+        if (p.has_trophy) topBadge = '<i class="bi bi-trophy-fill tl-trophy-badge" title="' + trophyTitle + '"></i>';
+
+        var bottomReveal = '';
+        if (isRoundRevealed) {
+          var ownerHtml = (p.has_trophy && p.code) ? '<div class="tl-pin-owner">' + esc(p.code) + '</div>' : '';
+          bottomReveal = '<div class="tl-pin-reveal">' +
+            '<span class="tl-pin-num">' + p.number + '</span>' +
+            ownerHtml +
+          '</div>';
+        }
+        var slotCls = p.has_trophy ? ('is-trophy tl-trophy-r' + r.round) : '';
+        return '<div class="tl-pin-slot ' + slotCls + '">' +
+          topBadge +
+          '<i class="bi bi-geo-alt-fill tl-pin-icon" aria-hidden="true"></i>' +
+          '<span class="tl-dot-on-line"></span>' +
+          bottomReveal +
+        '</div>';
+      }).join('');
+    }
+
+    var trophyCount = (r.trophy_indices && r.trophy_indices.length) ? r.trophy_indices.length : 0;
+    var warnHtml = (!r.has_winners)
+      ? '<span class="badge bg-danger ms-2">เหลือ &lt; 3 เข็ม (ไม่มีผู้ชนะรอบนี้)</span>'
+      : '<span class="badge bg-success ms-2">วางถ้วย ' + trophyCount + ' ใบแล้ว</span>';
+
+    var dupNumCount = (r.eliminated_number_count != null) ? r.eliminated_number_count : (r.eliminated_count || 0);
+    var remainLineCount = (r.pin_count != null) ? r.pin_count : pins.length;
+    var isFinalRound = (r.round === totalRounds);
+    var roundPts = (r.points != null) ? r.points : (r.round === 1 ? 2 : (r.round === 2 ? 4 : 5));
+    var revealCtrl = '';
+    if (isRoundRevealed) {
+      revealCtrl = '<span class="badge bg-dark">เฉลยแล้ว (+' + roundPts + ' คะแนน)</span>';
+    } else if (!canReveal) {
+      revealCtrl = '<span class="badge bg-light text-secondary border">รอครบ ' + totalRounds + ' รอบจึงเฉลยได้</span>';
+    } else {
+      var btnCls = isFinalRound ? 'btn-warning text-dark fw-bold shadow-sm' : 'btn-outline-warning text-dark fw-semibold';
+      var btnTxt = 'เฉลยรอบที่ ' + r.round + ' (+' + roundPts + ' คะแนน)';
+      revealCtrl = '<button type="button" class="btn btn-xs ' + btnCls + ' py-0 px-2 btn-tl-reveal-round" data-round="' + r.round + '">' +
+        '<i class="bi bi-eye-fill me-1"></i>' + btnTxt +
+      '</button>';
+    }
+
+    return '<div class="tl-round-card mb-3">' +
+      '<div class="px-3 py-2 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+        '<div class="fw-bold">รอบที่ ' + r.round + warnHtml + '</div>' +
+        '<div class="d-flex flex-wrap align-items-center gap-2">' +
+          '<span class="small text-muted">เลขซ้ำ <strong>' + dupNumCount + '</strong> ตัว คงเหลือในไลน์ <strong>' + remainLineCount + '</strong> ตัว</span>' +
+          revealCtrl +
+        '</div>' +
+      '</div>' +
+      '<div class="tl-line-stage">' +
+        '<div class="tl-track ' + (pins.length === 1 ? 'single-pin' : '') + '">' +
+          '<div class="tl-black-line"></div>' +
+          slotsHtml +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderAvailableNumbers(tbl, g) {
+    var leftNums = (tbl && tbl.available_left) ? tbl.available_left : [];
+    var rightNums = (tbl && tbl.available_right) ? tbl.available_right : [];
+    var leftAvail = (tbl && tbl.available_left_count != null) ? tbl.available_left_count : leftNums.length;
+    var leftTotal = (tbl && tbl.total_left_count != null) ? tbl.total_left_count : leftAvail;
+    var rightAvail = (tbl && tbl.available_right_count != null) ? tbl.available_right_count : rightNums.length;
+    var rightTotal = (tbl && tbl.total_right_count != null) ? tbl.total_right_count : rightAvail;
+    var availCount = (tbl && tbl.available_count != null) ? tbl.available_count : (leftAvail + rightAvail);
+    var totalCount = (tbl && tbl.total_range_count != null) ? tbl.total_range_count : (leftTotal + rightTotal);
+    var elimCount = Math.max(0, totalCount - availCount);
+
+    var leftBadges = leftNums.length
+      ? leftNums.map(function (n) { return '<span class="tl-avail-num">' + n + '</span>'; }).join('')
+      : '<span class="text-danger small">ไม่มีตัวเลขเหลือฝั่งซ้าย</span>';
+    var rightBadges = rightNums.length
+      ? rightNums.map(function (n) { return '<span class="tl-avail-num">' + n + '</span>'; }).join('')
+      : '<span class="text-danger small">ไม่มีตัวเลขเหลือฝั่งขวา</span>';
+
+    var lMin = g ? g.left_min : 1, lMax = g ? g.left_max : '';
+    var rMin = g ? g.right_min : '', rMax = g ? g.right_max : '';
+
+    return '<div class="card border-primary-subtle mb-3">' +
+      '<div class="card-header py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+        '<span class="fw-bold small text-primary"><i class="bi bi-grid-3x3-gap-fill me-2"></i>ตัวเลขที่ยังเลือกได้ (เหลือรวม <strong>' + availCount + '</strong> / ' + totalCount + ' ตัว)</span>' +
+        '<span class="badge bg-light text-secondary border">ตัดเลขที่ไม่ได้ถ้วยออกแล้ว ' + elimCount + ' ตัว</span>' +
+      '</div>' +
+      '<div class="card-body py-2">' +
+        '<div class="row g-3">' +
+          '<div class="col-md-6">' +
+            '<div class="small fw-bold text-primary mb-1">ฝั่งซ้าย (' + lMin + '–' + lMax + ') · เหลือ ' + leftAvail + ' / ' + leftTotal + ' ตัว</div>' +
+            '<div class="tl-avail-bar">' + leftBadges + '</div>' +
+          '</div>' +
+          '<div class="col-md-6">' +
+            '<div class="small fw-bold text-success mb-1">ฝั่งขวา (' + rMin + '–' + rMax + ') · เหลือ ' + rightAvail + ' / ' + rightTotal + ' ตัว</div>' +
+            '<div class="tl-avail-bar">' + rightBadges + '</div>' +
+          '</div>' +
+        '</div>' +
+        (tbl && tbl.available_truncated ? '<div class="text-muted small mt-1">... (แสดงสูงสุดฝั่งละ 300 ตัวแรก)</div>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderLive() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    var isFinalRevealed = !!g.is_final_revealed;
+
+    document.getElementById('tlGameMeta').innerHTML =
+      esc(g.mode_label) + (g.group_session_title ? ' (' + esc(g.group_session_title) + ')' : '') +
+      ' · ช่วงตัวเลข <strong>' + g.min_number + ' – ' + g.max_number + '</strong>' +
+      ' · รอบที่ <strong>' + g.current_round + ' / ' + g.total_rounds + '</strong>' +
+      ' · สถานะ: <strong>' + esc(g.status_label) + '</strong>';
+
+    document.getElementById('toggleTlScoreboard').checked = !!g.show_scoreboard_to_students;
+
+    var btnStart = document.getElementById('btnTlStartRound');
+    var btnClose = document.getElementById('btnTlCloseRound');
+    var btnCountdown = document.getElementById('btnTlCountdown');
+    var btnCancelCountdown = document.getElementById('btnTlCancelCountdown');
+    var btnReset = document.getElementById('btnTlResetRound');
+    var btnReveal = document.getElementById('btnTlReveal');
+
+    var canStart = (g.status === 'waiting') || (g.status === 'round_closed' && g.current_round < g.total_rounds);
+    btnStart.classList.toggle('d-none', !canStart);
+    if (g.status === 'waiting') btnStart.innerHTML = '<i class="bi bi-play-fill me-1"></i>เปิดรับตัวเลกรอบที่ 1';
+    else btnStart.innerHTML = '<i class="bi bi-play-fill me-1"></i>เปิดรับตัวเลกรอบที่ ' + (g.current_round + 1);
+
+    btnClose.classList.toggle('d-none', g.status !== 'round_open');
+    btnCountdown.classList.toggle('d-none', !(g.status === 'round_open' && !g.countdown_active));
+    btnCancelCountdown.classList.toggle('d-none', !(g.status === 'round_open' && g.countdown_active));
+    btnReset.classList.toggle('d-none', !(g.status === 'round_open' || g.status === 'round_closed'));
+    btnReveal.classList.toggle('d-none', !(g.can_reveal && !isFinalRevealed));
+
+    var tabs = document.getElementById('tlTablesTabs');
+    if (state.tables && state.tables.length > 1) {
+      tabs.innerHTML = state.tables.map(function (t) {
+        var active = (t.id === selectedTableId);
+        return '<button type="button" class="btn btn-sm ' + (active ? 'btn-primary' : 'btn-outline-secondary') + ' btn-tl-tab" data-tid="' + t.id + '">' +
+          esc(t.label) + ' <span class="badge bg-light text-dark ms-1">' + t.current_round_submitted_count + '/' + t.total_players + '</span>' +
+        '</button>';
+      }).join('');
+      tabs.querySelectorAll('.btn-tl-tab').forEach(function (b) {
+        b.addEventListener('click', function () {
+          selectedTableId = parseInt(b.getAttribute('data-tid'), 10);
+          fetch(STATE_URL + '?table_id=' + selectedTableId, {credentials: 'same-origin'})
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (d && d.ok) { state = d; currentRev = d.revision; syncCountdownFromState(state); renderLive(); } });
+        });
+      });
+    } else {
+      tabs.innerHTML = '';
+    }
+
+    var tbl = state.active_table;
+    if (state.tables && state.tables.length && selectedTableId) {
+      var found = state.tables.find(function (t) { return t.id === selectedTableId; });
+      if (found) tbl = found;
+    }
+
+    var wrap = document.getElementById('tlStageWrap');
+    if (!tbl) {
+      wrap.innerHTML = '<div class="alert alert-info">กดปุ่ม "เปิดรับตัวเลกรอบที่ 1" เพื่อเริ่มเกม</div>';
+      return;
+    }
+
+    var statusInfo = '';
+    if (g.status === 'round_open') {
+      statusInfo = '<div class="alert alert-primary py-2 mb-3 fw-semibold">' +
+        '<div><i class="bi bi-broadcast me-2"></i>กำลังเปิดรับตัวเลกรอบที่ ' + g.current_round + ' / ' + g.total_rounds +
+        ' — ส่งแล้ว <strong>' + tbl.current_round_submitted_count + ' / ' + tbl.total_players + '</strong> คน</div>' +
+        '<div id="tlStaffCountdownBox" class="mt-2 d-none"></div>' +
+      '</div>';
+    }
+
+    var revRounds = g.revealed_rounds || [];
+    function renderLeaderboardTrophies(row) {
+      var list = row.trophies || [];
+      if (!list.length) {
+        [1, 2, 3].forEach(function (rn) {
+          var pts = row['r' + rn + '_score'] || 0;
+          if (pts > 0) list.push({round: rn, points: pts, number: row['r' + rn + '_number'] || ''});
+        });
+      }
+      if (!list.length) return '<span class="text-muted">-</span>';
+      return list.map(function (t) {
+        return '<i class="bi bi-trophy-fill tl-lb-trophy-r' + t.round + '" title="รอบ ' + t.round + ' (+' + t.points + '): #' + esc(t.number) + '"></i>';
+      }).join('');
+    }
+
+    function renderLeaderboardGrid(lb, maxCols) {
+      if (!lb || !lb.length) {
+        return '<div class="text-danger small">ยังไม่มีผู้ได้รับคะแนนในรอบนี้ (เหลือน้อยกว่า 3 เข็ม)</div>';
+      }
+      var cols = Math.min(maxCols || 3, Math.max(1, lb.length));
+      var base = Math.floor(lb.length / cols);
+      var rem = lb.length % cols;
+      var chunks = [];
+      var offset = 0;
+      for (var i = 0; i < cols; i++) {
+        var sz = base + (i < rem ? 1 : 0);
+        chunks.push(lb.slice(offset, offset + sz));
+        offset += sz;
+      }
+
+      return '<div class="tl-lb-grid" style="--tl-lb-cols:' + cols + ';">' +
+        chunks.map(function (rows) {
+          var rowsHtml = rows.map(function (row) {
+            var rkBadge = row.rank === 1
+              ? '<span class="badge bg-warning text-dark fw-bold px-1"><i class="bi bi-trophy-fill"></i>1</span>'
+              : '<span class="badge bg-secondary px-1">' + row.rank + '</span>';
+            var rowCls = row.is_me ? 'is-me' : (row.rank === 1 ? 'is-rank1' : '');
+            var tipParts = [];
+            var dblB = (row.bonus_score || 0) - (row.three_trophy_bonus || 0);
+            if (dblB > 0) tipParts.push('ถ้วยซ้ำ ×2 (+' + dblB + ')');
+            if (row.three_trophy_bonus > 0) tipParts.push('≥3 ถ้วย (+' + row.three_trophy_bonus + ')');
+            var scoreTip = tipParts.length ? ' title="' + tipParts.join(' · ') + '"' : '';
+            return '<div class="tl-lb-row ' + rowCls + '">' +
+              '<div class="tl-lb-rank">' + rkBadge + '</div>' +
+              '<div class="tl-lb-code">' + esc(row.code) + '</div>' +
+              '<div class="tl-lb-name" title="' + esc(row.full_name) + '">' + esc(row.full_name) + '</div>' +
+              '<div class="tl-lb-trophies">' + renderLeaderboardTrophies(row) + '</div>' +
+              '<div class="tl-lb-score"' + scoreTip + '>' + row.total_score + '</div>' +
+            '</div>';
+          }).join('');
+          return '<div class="tl-lb-col">' +
+            '<div class="tl-lb-col-head">' +
+              '<div class="text-center">ที่</div>' +
+              '<div>รหัส</div>' +
+              '<div>ชื่อ–สกุล</div>' +
+              '<div class="text-end">ถ้วย</div>' +
+              '<div class="text-end">รวม</div>' +
+            '</div>' +
+            rowsHtml +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }
+
+    function renderScoreDropdown(key, titleHtml, badgeHtml, bodyHtml, isOpen, borderCls, headerCls) {
+      return '<div class="card ' + (borderCls || 'border-warning') + ' mb-2">' +
+        '<div class="card-header ' + (headerCls || 'bg-warning bg-opacity-25 text-dark') + ' fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2 tl-lb-dd-toggle" style="cursor:pointer;" data-dd-key="' + key + '">' +
+          '<span>' + titleHtml + '</span>' +
+          '<span class="d-inline-flex align-items-center gap-2">' +
+            badgeHtml +
+            '<i class="bi ' + (isOpen ? 'bi-chevron-up' : 'bi-chevron-down') + ' tl-lb-dd-chevron"></i>' +
+          '</span>' +
+        '</div>' +
+        '<div class="card-body p-2 tl-lb-dd-body ' + (isOpen ? '' : 'd-none') + '" data-dd-body="' + key + '">' + bodyHtml + '</div>' +
+      '</div>';
+    }
+
+    var winnersHtml = '';
+    if (revRounds.length > 0) {
+      var revKey = revRounds.join(',');
+      if (revKey !== lastRevealedKey) {
+        var prevSet = lastRevealedKey ? lastRevealedKey.split(',') : [];
+        var newlyAdded = revRounds.find(function (rn) { return prevSet.indexOf(String(rn)) === -1; });
+        var openTarget = newlyAdded != null ? newlyAdded : revRounds[revRounds.length - 1];
+        revRounds.forEach(function (rn) { lbOpenState['r' + rn] = (rn === openTarget); });
+        lastRevealedKey = revKey;
+      }
+
+      var ddParts = [];
+      revRounds.forEach(function (rn) {
+        var pts = rn === 1 ? 2 : (rn === 2 ? 4 : 5);
+        var dblTotal = pts * 4;
+        var colorHex = rn === 1 ? '#9a2a14' : (rn === 2 ? '#94a3b8' : '#eab308');
+        var rName = rn === 1 ? 'ถ้วยทองแดง' : (rn === 2 ? 'ถ้วยเงิน' : 'ถ้วยทอง');
+        var cumRounds = revRounds.filter(function (x) { return x <= rn; });
+        var isFinalDd = (rn >= g.total_rounds);
+        var ddKey = 'r' + rn;
+        var titleStr = isFinalDd
+          ? 'สรุปอันดับคะแนนรวม รอบที่ ' + rn + ' (สะสมครบ ' + cumRounds.join('+') + ' · ' + rName + ' +' + pts + ' / ซ้ำ ×2 = ' + dblTotal + ' · ≥3 ถ้วย +10)'
+          : 'อันดับคะแนนสะสม รอบที่ ' + rn + (cumRounds.length > 1 ? ' (สะสมรอบ ' + cumRounds.join('+') + ')' : '') + ' — ' + rName + ' (+' + pts + ' / ซ้ำ ×2 = ' + dblTotal + (rn >= 2 ? ' · ≥3 ถ้วย +10' : '') + ')';
+        var rBody = '';
+        var rBadge = '';
+        if (g.mode === 'group' && state.all_tables_winners && state.all_tables_winners.length) {
+          rBody = '<div class="row g-3">' +
+            state.all_tables_winners.map(function (tw) {
+              var rlb = (tw.round_leaderboards && tw.round_leaderboards[String(rn)]) || [];
+              return '<div class="col-md-6"><div class="p-2 border rounded bg-light"><div class="fw-bold small mb-2">' + esc(tw.label) + '</div>' +
+                renderLeaderboardGrid(rlb, 2) + '</div></div>';
+            }).join('') +
+          '</div>';
+          rBadge = '<span class="badge ' + (isFinalDd ? 'bg-dark' : 'bg-secondary') + '">สะสมถึงรอบ ' + rn + '</span>';
+        } else {
+          var rlb = (tbl.round_leaderboards && tbl.round_leaderboards[String(rn)]) || [];
+          rBody = renderLeaderboardGrid(rlb, 3);
+          rBadge = '<span class="badge ' + (isFinalDd ? 'bg-dark' : 'bg-secondary') + '">ผู้ได้คะแนนสะสม ' + rlb.length + ' คน</span>';
+        }
+        ddParts.push(renderScoreDropdown(
+          ddKey,
+          '<i class="bi bi-trophy-fill me-2" style="color:' + colorHex + ';"></i>' + titleStr,
+          rBadge,
+          rBody,
+          !!lbOpenState[ddKey],
+          isFinalDd ? 'border-warning shadow-sm' : 'border-secondary-subtle',
+          isFinalDd ? 'bg-warning bg-opacity-25 text-dark' : 'bg-light text-dark'
+        ));
+      });
+      winnersHtml = '<div class="mb-3">' + ddParts.join('') + '</div>';
+    } else {
+      lastRevealedKey = '';
+      lbOpenState = {};
+    }
+
+    var linesHtml = (tbl.rounds || []).map(function (r) {
+      return renderRoundLine(r, g.total_rounds, !!g.can_reveal);
+    }).join('');
+    if (!linesHtml && g.status !== 'round_open') {
+      linesHtml = '<div class="text-muted text-center py-4 border rounded bg-light">ยังไม่มีผลลัพธ์รอบที่ปิดแล้ว</div>';
+    }
+
+    wrap.innerHTML = statusInfo + winnersHtml + renderAvailableNumbers(tbl, g) + linesHtml;
+    wrap.querySelectorAll('.tl-lb-dd-toggle').forEach(function (hdr) {
+      hdr.addEventListener('click', function () {
+        var key = hdr.getAttribute('data-dd-key');
+        var nextOpen = !lbOpenState[key];
+        lbOpenState[key] = nextOpen;
+        var body = wrap.querySelector('[data-dd-body="' + key + '"]');
+        var chev = hdr.querySelector('.tl-lb-dd-chevron');
+        if (body) body.classList.toggle('d-none', !nextOpen);
+        if (chev) chev.className = 'bi ' + (nextOpen ? 'bi-chevron-up' : 'bi-chevron-down') + ' tl-lb-dd-chevron';
+      });
+    });
+    wrap.querySelectorAll('.btn-tl-reveal-round').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var rNum = parseInt(btn.getAttribute('data-round'), 10);
+        postTeacher({action: 'reveal_round', round_number: rNum});
+      });
+    });
+    updateStaffCountdownUI();
+  }
+
+  function updateStaffCountdownUI() {
+    var box = document.getElementById('tlStaffCountdownBox');
+    if (!box) return;
+    var g = state && state.game;
+    if (!g || g.status !== 'round_open' || !g.countdown_active || countdownDeadlineMs == null) {
+      box.classList.add('d-none');
+      box.innerHTML = '';
+      return;
+    }
+    var remMs = Math.max(0, countdownDeadlineMs - Date.now());
+    var sec = Math.ceil(remMs / 1000);
+    var pct = Math.max(0, Math.min(100, (remMs / countdownTotalMs) * 100));
+    var isUrgent = sec <= 10;
+    box.classList.remove('d-none');
+    box.innerHTML =
+      '<div class="p-2 rounded border ' + (isUrgent ? 'border-danger bg-danger bg-opacity-10 text-danger tl-countdown-urgent' : 'border-warning bg-warning bg-opacity-25 text-dark') + '">' +
+        '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small fw-semibold">' +
+          '<span><i class="bi bi-stopwatch-fill me-1"></i>นับถอยหลัง <span class="tl-countdown-sec">' + sec + '</span> วินาที — หมดเวลาปิดรอบอัตโนมัติ (ไม่ส่งถือว่าสละสิทธิ์รอบนี้)</span>' +
+        '</div>' +
+        '<div class="progress mt-1" style="height:6px;"><div class="progress-bar ' + (isUrgent ? 'bg-danger' : 'bg-warning') + '" style="width:' + pct.toFixed(1) + '%;transition:width .18s linear;"></div></div>' +
+      '</div>';
+    if (remMs <= 0 && !countdownExpirePolled) {
+      countdownExpirePolled = true;
+      var expUrl = STATE_URL + '?rev=' + encodeURIComponent(currentRev) + (selectedTableId ? '&table_id=' + selectedTableId : '');
+      fetch(expUrl, {credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; syncCountdownFromState(state); renderLive(); }
+        }).catch(function () {});
+    }
+  }
+
+  document.getElementById('toggleTlScoreboard').addEventListener('change', function () {
+    postTeacher({action: 'toggle_scoreboard', show_scoreboard_to_students: this.checked});
+  });
+  document.getElementById('btnTlStartRound').addEventListener('click', function () { postTeacher({action: 'start_round'}); });
+  document.getElementById('btnTlCountdown').addEventListener('click', function () { postTeacher({action: 'start_countdown'}); });
+  document.getElementById('btnTlCancelCountdown').addEventListener('click', function () { postTeacher({action: 'cancel_countdown'}); });
+  document.getElementById('btnTlCloseRound').addEventListener('click', function () { postTeacher({action: 'close_round'}); });
+  document.getElementById('btnTlResetRound').addEventListener('click', function () {
+    postTeacher({action: 'reset_round'});
+  });
+  document.getElementById('btnTlReveal').addEventListener('click', function () {
+    var totalRounds = (state && state.game && state.game.total_rounds) || 3;
+    postTeacher({action: 'reveal_round', round_number: totalRounds});
+  });
+  document.getElementById('btnTlDelete').addEventListener('click', function () {
+    if (confirm('ลบเกม Trophy Line รอบนี้?')) postTeacher({action: 'delete'});
+  });
+
+  renderLive();
+  setInterval(updateStaffCountdownUI, 200);
+  setInterval(function () {
+    var url = STATE_URL + '?rev=' + encodeURIComponent(currentRev) + (selectedTableId ? '&table_id=' + selectedTableId : '');
+    fetch(url, {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; syncCountdownFromState(state); renderLive(); }
+      }).catch(function () {});
+  }, 2000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

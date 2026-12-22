@@ -282,6 +282,50 @@
     .code { font-family: Consolas, monospace; font-weight: 600; }
     .alert { border-radius: 10px; }
 
+    /* Clear high-contrast Tabs across all pages */
+    .nav-tabs {
+      background: #e9eef6;
+      border: 1px solid #cfd8e6;
+      border-bottom: 3px solid var(--primary);
+      border-radius: 10px 10px 0 0;
+      padding: 6px 6px 0;
+      gap: 5px;
+    }
+    .nav-tabs .nav-link {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      color: #334155;
+      font-weight: 600;
+      padding: 0.5rem 1rem;
+      transition: all 0.18s ease;
+    }
+    .nav-tabs .nav-link:hover {
+      background: #e8f1ff;
+      border-color: #93c5fd;
+      color: #0d47a1;
+    }
+    .nav-tabs .nav-link.active,
+    .nav-tabs .nav-item.show .nav-link {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark)) !important;
+      color: #ffffff !important;
+      border-color: var(--primary-dark) !important;
+      font-weight: 700;
+      box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.12);
+    }
+    .nav-tabs .nav-link.active i,
+    .nav-tabs .nav-link.active .bi {
+      color: #ffffff !important;
+    }
+    .nav-tabs .nav-link.active .badge {
+      box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.72);
+    }
+    .nav-tabs .nav-link.active .badge.bg-primary {
+      background-color: rgba(255, 255, 255, 0.24) !important;
+      color: #ffffff !important;
+    }
+
     /* Mobile Sidebar Toggle & Bottom Nav */
     .sidebar-toggle-btn { display: none; }
     .sidebar-close-btn {
@@ -559,8 +603,8 @@
           </a>
         </li>
         <li class="nav-item">
-          <a class="nav-link {% if url_name == 'admin_users' or url_name == 'admin_user_create' or url_name == 'admin_user_detail' or url_name == 'admin_user_edit' or url_name == 'admin_import_students' or url_name == 'admin_import_camp2' or url_name == 'admin_calculate_level' %}active{% endif %}" href="{% url 'composn:admin_users' %}">
-            <i class="bi bi-people"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+          <a class="nav-link {% if url_name == 'admin_users' or url_name == 'admin_user_create' or url_name == 'admin_user_detail' or url_name == 'admin_user_edit' or url_name == 'admin_import_students' or url_name == 'admin_calculate_level' or url_name == 'admin_assign_camp1' %}active{% endif %}" href="{% url 'composn:admin_users' %}">
+            <i class="bi bi-people"></i>นักเรียน
           </a>
         </li>
       </div>
@@ -574,7 +618,7 @@
       <div class="sidebar-group-items">
         <li class="nav-item">
           <a class="nav-link {% if url_name == 'admin_users' or url_name == 'admin_user_detail' %}active{% endif %}" href="{% url 'composn:admin_users' %}">
-            <i class="bi bi-people"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+            <i class="bi bi-people"></i>นักเรียน
           </a>
         </li>
       </div>
@@ -626,6 +670,13 @@
             <i class="bi bi-megaphone"></i>การประกาศผล
           </a>
         </li>
+        {% if user.is_admin_role %}
+        <li class="nav-item">
+          <a class="nav-link {% if url_name == 'camp2_manage' %}active{% endif %}" href="{% url 'food:camp2_manage' %}">
+            <i class="bi bi-diagram-3-fill"></i>จัดการค่าย 2
+          </a>
+        </li>
+        {% endif %}
         {% endif %}
       </div>
       {% endif %}
@@ -647,6 +698,35 @@
             <i class="bi bi-clipboard2-pulse-fill"></i>แบบสอบถาม
           </a>
         </li>
+      </div>
+      {% endif %}
+
+      {% if user.can_activities %}
+      <!-- กิจกรรม (เฉพาะนักเรียนปัจจุบัน) -->
+      <div class="sidebar-section {% if user.role == 'admin' %}sidebar-group-toggle{% endif %}" data-group="grp-activities" {% if user.role == 'admin' %}onclick="toggleSidebarGroup('grp-activities')"{% endif %}>
+        <span><i class="bi bi-controller me-2"></i>กิจกรรม</span>
+        {% if user.role == 'admin' %}<i class="bi bi-chevron-right grp-chevron" id="chev-grp-activities"></i>{% endif %}
+      </div>
+      <div class="sidebar-group-items {% if user.role == 'admin' %}collapsed{% endif %}" id="grp-activities">
+        <li class="nav-item">
+          <a class="nav-link {% if url_name == 'staff_groups' %}active{% endif %}" href="{% url 'activities:staff_groups' %}">
+            <i class="bi bi-diagram-3-fill"></i>จับกลุ่ม
+          </a>
+        </li>
+        {% for gmenu in activity_menu_games %}
+        <li class="nav-item">
+          <a class="nav-link {% if gmenu.engine_mode == 'builtin' and url_name == gmenu.staff_url_name %}active{% elif url_name == 'staff_custom_game' and request.resolver_match.kwargs.slug == gmenu.slug %}active{% endif %}" href="{{ gmenu.staff_url }}">
+            <i class="bi {{ gmenu.icon }}"></i>{{ gmenu.title }}
+          </a>
+        </li>
+        {% endfor %}
+        {% if user.role != 'admin' %}
+        <li class="nav-item">
+          <a class="nav-link {% if 'staff_game_settings' in url_name %}active{% endif %}" href="{% url 'activities:staff_game_settings' %}" style="opacity:0.88;">
+            <i class="bi bi-sliders"></i>ตั้งค่ากิจกรรม/เกม
+          </a>
+        </li>
+        {% endif %}
       </div>
       {% endif %}
     {% endif %}
@@ -693,6 +773,11 @@
           </a>
         </li>
         <li class="nav-item">
+          <a class="nav-link {% if url_name == 'admin_announcements' %}active{% endif %}" href="{% url 'composn:admin_announcements' %}">
+            <i class="bi bi-megaphone"></i>ประกาศ
+          </a>
+        </li>
+        <li class="nav-item">
           <a class="nav-link {% if url_name == 'score_categories' %}active{% endif %}" href="{% url 'food:score_categories' %}">
             <i class="bi bi-calendar3"></i>กำหนดปีการศึกษา
           </a>
@@ -700,6 +785,11 @@
         <li class="nav-item">
           <a class="nav-link {% if url_name == 'food_settings' %}active{% endif %}" href="{% url 'food:food_settings' %}">
             <i class="bi bi-palette2"></i>รายการอาหาร
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if 'staff_game_settings' in url_name %}active{% endif %}" href="{% url 'activities:staff_game_settings' %}">
+            <i class="bi bi-controller"></i>ตั้งค่ากิจกรรม/เกม
           </a>
         </li>
         <li class="nav-item">
@@ -717,6 +807,25 @@
           <i class="bi bi-person-badge"></i>{% if is_current_member %}ข้อมูลส่วนตัว{% else %}ข้อมูลส่วนตัว &amp; ใช้สิทธิ์{% endif %}
         </a>
       </li>
+      {% if not member_has_camp2 and not member_hide_event_menus %}
+      <li class="nav-item">
+        <a class="nav-link {% if url_name == 'member_camp1_rules' %}active{% endif %}" href="{% url 'composn:member_camp1_rules' %}">
+          <i class="bi bi-file-earmark-text"></i>ข้อกำหนดการเข้าค่าย 1
+        </a>
+      </li>
+      {% endif %}
+      {% if show_camp2_confirm_menu %}
+      <li class="nav-item">
+        <a class="nav-link {% if url_name == 'member_camp2_confirm' %}active{% endif %}" href="{% url 'food:member_camp2_confirm' %}">
+          <i class="bi bi-check2-square"></i><span class="flex-grow-1">ยืนยันสิทธิ์</span>
+          {% if camp2_confirm_needs_action %}
+            <span class="badge bg-warning text-dark rounded-pill ms-auto">รอยืนยัน</span>
+          {% else %}
+            <span class="badge bg-success rounded-pill ms-auto"><i class="bi bi-check-lg"></i></span>
+          {% endif %}
+        </a>
+      </li>
+      {% endif %}
       <li class="nav-item">
         <a class="nav-link {% if url_name == 'training_scores' or url_name == 'training_scores_year' %}active{% endif %}"
            href="javascript:void(0)" role="button" onclick="toggleSidebarGroup('grp-member-training')">
@@ -745,6 +854,12 @@
         </li>
         {% endfor %}
       </div>
+      {% if not member_has_camp2 and not member_hide_event_menus %}
+      <li class="nav-item">
+        <a class="nav-link {% if url_name == 'member_training_schedule' %}active{% endif %}" href="{% url 'food:member_training_schedule' %}">
+          <i class="bi bi-calendar-week"></i><span class="flex-grow-1">ตารางการอบรม</span>
+        </a>
+      </li>
       <li class="nav-item">
         <a class="nav-link {% if url_name == 'member_exam_seating' %}active{% endif %}" href="{% url 'food:member_exam_seating' %}">
           <i class="bi bi-grid-3x3-gap-fill"></i><span class="flex-grow-1">ที่นั่งสอบ</span>
@@ -754,13 +869,14 @@
         </a>
       </li>
       <li class="nav-item">
-        <a class="nav-link {% if url_name == 'my_food' or url_name == 'my_food_detail' or url_name == 'my_selections' %}active{% endif %}" href="{% url 'food:my_food' %}">
+        <a class="nav-link {% if url_name == 'my_food' or url_name == 'my_food_detail' %}active{% endif %}" href="{% url 'food:my_food' %}">
           <i class="bi bi-cup-hot-fill"></i><span class="flex-grow-1">รายการอาหาร</span>
           {% if pending_food_orders_count %}
             <span class="badge bg-danger rounded-pill ms-auto" title="ยังไม่ได้เลือก {{ pending_food_orders_count }} รายการ">{{ pending_food_orders_count }}</span>
           {% endif %}
         </a>
       </li>
+      {% endif %}
       <li class="nav-item">
         <a class="nav-link {% if url_name == 'member_surveys' %}active{% endif %}" href="{% url 'food:member_surveys' %}">
           <i class="bi bi-clipboard2-check"></i><span class="flex-grow-1">แบบสอบถาม</span>
@@ -774,6 +890,37 @@
           <i class="bi bi-list-check"></i>แสดงรายชื่อผู้ใช้สิทธิ์
         </a>
       </li>
+      {% if is_current_activity_member %}
+      <li class="nav-item">
+        <a class="nav-link {% if url_name == 'student_lobby' or url_name == 'student_groups' or url_name == 'student_masterlogic' or url_name == 'student_positionx' or url_name == 'student_trophyline' or url_name == 'student_fruitbasket' or url_name == 'student_custom_game' %}active{% endif %}"
+           href="javascript:void(0)" role="button" onclick="toggleSidebarGroup('grp-member-activities')">
+          <i class="bi bi-controller"></i><span class="flex-grow-1">กิจกรรม</span>
+          {% if active_activities_count %}
+            <span class="badge bg-warning text-dark rounded-pill me-1">{{ active_activities_count }}</span>
+          {% endif %}
+          <i class="bi bi-chevron-down grp-chevron me-0" id="chev-grp-member-activities" style="font-size:0.8rem;"></i>
+        </a>
+      </li>
+      <div class="sidebar-group-items" id="grp-member-activities" style="padding-left: 0.9rem;">
+        <li class="nav-item">
+          <a class="nav-link py-1 {% if url_name == 'student_lobby' %}active{% endif %}" href="{% url 'activities:student_lobby' %}" style="font-size:0.82rem;">
+            <i class="bi bi-grid-fill"></i>ศูนย์รวมกิจกรรม
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link py-1 {% if url_name == 'student_groups' %}active{% endif %}" href="{% url 'activities:student_groups' %}" style="font-size:0.82rem;">
+            <i class="bi bi-diagram-3-fill"></i>จับกลุ่ม
+          </a>
+        </li>
+        {% for gmenu in activity_menu_games %}
+        <li class="nav-item">
+          <a class="nav-link py-1 {% if gmenu.engine_mode == 'builtin' and url_name == gmenu.student_url_name %}active{% elif url_name == 'student_custom_game' and request.resolver_match.kwargs.slug == gmenu.slug %}active{% endif %}" href="{{ gmenu.student_url }}" style="font-size:0.82rem;">
+            <i class="bi {{ gmenu.icon }}"></i>{{ gmenu.title }}
+          </a>
+        </li>
+        {% endfor %}
+      </div>
+      {% endif %}
     {% endif %}
 
     <div class="sidebar-section">บัญชี</div>
@@ -795,6 +942,22 @@
 
 <!-- Main Content -->
 <div class="main-content">
+  {% if is_view_as %}
+  <div class="view-as-banner no-print bg-warning-subtle border-bottom border-warning px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2" style="z-index:1030;">
+    <div class="small fw-semibold text-dark d-flex flex-wrap align-items-center gap-2">
+      <span class="badge bg-dark text-warning"><i class="bi bi-eye-fill me-1"></i>โหมดดูมุมมองผู้ใช้</span>
+      <span>กำลังดูในมุมมองของ: <strong>{{ user.camp1_code }}</strong> {{ user.get_full_name }} ({{ user.get_role_display }})</span>
+      {% if not user.is_active %}<span class="badge bg-danger">บัญชีถูกระงับ</span>{% endif %}
+      {% if user.is_first_login %}<span class="badge bg-secondary">ยังไม่เปลี่ยนรหัสผ่านครั้งแรก</span>{% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2 small">
+      {% if view_as_impersonator %}<span class="text-muted">ผู้ดูแล: <strong>{{ view_as_impersonator.camp1_code }}</strong></span>{% endif %}
+      <button type="button" class="btn btn-sm btn-dark py-0 px-2 fw-semibold" onclick="window.close()">
+        <i class="bi bi-x-lg me-1"></i>ปิดหน้าต่างนี้
+      </button>
+    </div>
+  </div>
+  {% endif %}
   <!-- Topbar -->
   <div class="topbar">
     <div class="d-flex align-items-center gap-2 flex-wrap min-w-0">
@@ -814,22 +977,18 @@
 
         <!-- ผู้ใช้ -->
         <div class="dropdown">
-          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_users' or url_name == 'admin_user_create' or url_name == 'admin_user_detail' or url_name == 'admin_user_edit' or 'admin_admin' in url_name or url_name == 'admin_import_students' or url_name == 'admin_import_camp2' or url_name == 'admin_calculate_level' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
+          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_users' or url_name == 'admin_user_create' or url_name == 'admin_user_detail' or url_name == 'admin_user_edit' or 'admin_admin' in url_name or url_name == 'admin_import_students' or url_name == 'admin_calculate_level' or url_name == 'admin_assign_camp1' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
             <i class="bi bi-people-fill"></i>ผู้ใช้
           </button>
           <ul class="dropdown-menu shadow-sm">
             <li><a class="dropdown-item" href="{% url 'composn:admin_admins' %}"><i class="bi bi-person-gear me-2 text-primary"></i>ผู้ดูแลและเจ้าหน้าที่</a></li>
-            <li><a class="dropdown-item" href="{% url 'composn:admin_users' %}"><i class="bi bi-people me-2 text-success"></i>ผู้ใช้ (นักเรียน/สมาชิก)</a></li>
-            <li><hr class="dropdown-divider"></li>
-            <li><a class="dropdown-item" href="{% url 'composn:admin_import_students' %}"><i class="bi bi-file-earmark-excel me-2 text-success"></i>Import ข้อมูลนักเรียน</a></li>
-            <li><a class="dropdown-item" href="{% url 'composn:admin_import_camp2' %}"><i class="bi bi-patch-plus me-2 text-info"></i>Import รหัสค่าย 2</a></li>
-            <li><a class="dropdown-item" href="{% url 'composn:admin_calculate_level' %}"><i class="bi bi-calculator me-2 text-secondary"></i>คำนวณระดับชั้น +1~+5</a></li>
+            <li><a class="dropdown-item" href="{% url 'composn:admin_users' %}"><i class="bi bi-people me-2 text-success"></i>นักเรียน</a></li>
           </ul>
         </div>
 
         <!-- เวลาเรียน / คะแนน -->
         <div class="dropdown">
-          <button class="top-nav-btn dropdown-toggle {% if url_name == 'staff_scores' or url_name == 'score_summary' or url_name == 'score_announcement' or url_name == 'admin_certificates' or 'attendance' in url_name or url_name == 'signin_sheet' or url_name == 'exam_seating' or url_name == 'exam_rooms_manage' or url_name == 'exam_room_layout' or url_name == 'exam_seating_print' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
+          <button class="top-nav-btn dropdown-toggle {% if url_name == 'staff_scores' or url_name == 'score_summary' or url_name == 'score_announcement' or url_name == 'camp2_manage' or url_name == 'admin_certificates' or 'attendance' in url_name or url_name == 'signin_sheet' or url_name == 'exam_seating' or url_name == 'exam_rooms_manage' or url_name == 'exam_room_layout' or url_name == 'exam_seating_print' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
             <i class="bi bi-clipboard2-data-fill"></i>เวลาเรียน / คะแนน
           </button>
           <ul class="dropdown-menu shadow-sm">
@@ -841,6 +1000,7 @@
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item" href="{% url 'food:admin_certificates' %}"><i class="bi bi-award me-2 text-warning"></i>เกียรติบัตร</a></li>
             <li><a class="dropdown-item" href="{% url 'food:score_announcement' %}"><i class="bi bi-megaphone me-2 text-warning"></i>การประกาศผล</a></li>
+            <li><a class="dropdown-item" href="{% url 'food:camp2_manage' %}"><i class="bi bi-diagram-3-fill me-2 text-primary"></i>จัดการค่าย 2</a></li>
           </ul>
         </div>
 
@@ -852,6 +1012,19 @@
           <ul class="dropdown-menu shadow-sm">
             <li><a class="dropdown-item" href="{% url 'food:orders' %}"><i class="bi bi-cup-hot-fill me-2 text-success"></i>รายการอาหาร</a></li>
             <li><a class="dropdown-item" href="{% url 'food:surveys_manage' %}"><i class="bi bi-clipboard2-pulse-fill me-2 text-danger"></i>แบบสอบถาม</a></li>
+          </ul>
+        </div>
+
+        <!-- กิจกรรม -->
+        <div class="dropdown">
+          <button class="top-nav-btn dropdown-toggle {% if url_name == 'staff_groups' or url_name == 'staff_masterlogic' or url_name == 'staff_positionx' or url_name == 'staff_trophyline' or url_name == 'staff_fruitbasket' or url_name == 'staff_custom_game' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
+            <i class="bi bi-controller"></i>กิจกรรม
+          </button>
+          <ul class="dropdown-menu shadow-sm">
+            <li><a class="dropdown-item" href="{% url 'activities:staff_groups' %}"><i class="bi bi-diagram-3-fill me-2 text-primary"></i>จับกลุ่ม</a></li>
+            {% for gmenu in activity_menu_games %}
+            <li><a class="dropdown-item" href="{{ gmenu.staff_url }}"><i class="bi {{ gmenu.icon }} me-2 {{ gmenu.color_class }}"></i>{{ gmenu.title }}</a></li>
+            {% endfor %}
           </ul>
         </div>
 
@@ -869,14 +1042,16 @@
 
         <!-- ตั้งค่าระบบ (รวมการตั้งค่าทุกส่วนไว้ที่เดียว) -->
         <div class="dropdown">
-          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_settings' or url_name == 'admin_users_settings' or url_name == 'admin_school_requests' or url_name == 'score_categories' or url_name == 'food_settings' or url_name == 'admin_rights_settings' or url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' %}active{% endif %}" type="button" data-bs-toggle="dropdown">
+          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_settings' or url_name == 'admin_announcements' or url_name == 'admin_users_settings' or url_name == 'admin_school_requests' or url_name == 'score_categories' or url_name == 'food_settings' or url_name == 'admin_rights_settings' or url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' or 'staff_game_settings' in url_name %}active{% endif %}" type="button" data-bs-toggle="dropdown">
             <i class="bi bi-gear-fill"></i>ตั้งค่าระบบ
           </button>
           <ul class="dropdown-menu dropdown-menu-end shadow-sm">
             <li><a class="dropdown-item" href="{% url 'composn:admin_users_settings' %}"><i class="bi bi-person-lines-fill me-2 text-primary"></i>ผู้ใช้</a></li>
             <li><a class="dropdown-item" href="{% url 'composn:admin_settings' %}"><i class="bi bi-palette me-2 text-primary"></i>ตั้งค่าสี ข้อความ</a></li>
+            <li><a class="dropdown-item" href="{% url 'composn:admin_announcements' %}"><i class="bi bi-megaphone me-2 text-primary"></i>ประกาศ</a></li>
             <li><a class="dropdown-item" href="{% url 'food:score_categories' %}"><i class="bi bi-calendar3 me-2 text-success"></i>กำหนดปีการศึกษา</a></li>
             <li><a class="dropdown-item" href="{% url 'food:food_settings' %}"><i class="bi bi-palette2 me-2 text-warning"></i>รายการอาหาร</a></li>
+            <li><a class="dropdown-item" href="{% url 'activities:staff_game_settings' %}"><i class="bi bi-controller me-2 text-primary"></i>ตั้งค่ากิจกรรม/เกม</a></li>
             <li><a class="dropdown-item" href="{% url 'composn:admin_backups' %}"><i class="bi bi-hdd-stack me-2 text-info"></i>บันทึกสำรอง</a></li>
           </ul>
         </div>
@@ -889,9 +1064,11 @@
     </div>
 
     <div class="topbar-user ms-auto">
-      <a href="{% if user.role == 'admin' %}{% url 'composn:admin_use_records' %}{% else %}{% url 'composn:display' %}{% endif %}" class="btn btn-sm btn-outline-primary py-1 px-2" title="แสดงรายชื่อผู้ใช้สิทธิ์">
+      {% if user.role == 'staff' %}
+      <a href="{% url 'composn:display' %}" class="btn btn-sm btn-outline-primary py-1 px-2" title="แสดงรายชื่อผู้ใช้สิทธิ์">
         <i class="bi bi-list-check me-sm-1"></i><span class="d-none d-sm-inline">แสดงรายชื่อผู้ใช้สิทธิ์</span><span class="d-inline d-sm-none">ใช้สิทธิ์</span>
       </a>
+      {% endif %}
       <span class="fw-semibold code">{{ user.camp1_code }}</span>
       <span class="text-muted d-none d-xl-inline">{{ user.get_full_name }}</span>
       {% if user.role != 'member' %}
@@ -908,6 +1085,22 @@
 
   <!-- Content Area -->
   <div class="content-area">
+    {% if user.is_authenticated and user.role == 'member' and show_camp2_confirm_menu and camp2_confirm_needs_action and request.resolver_match.url_name != 'member_camp2_confirm' %}
+    <div class="alert alert-success border-success shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3" role="alert">
+      <div>
+        <i class="bi bi-award-fill text-warning me-2"></i>
+        <strong>แจ้งเตือนการยืนยันสิทธิ์เข้าค่าย 2:</strong>
+        {% if camp2_confirm_candidate.source == 'extra' %}
+          ท่านได้รับการพิจารณาเข้าค่าย 2 (เพิ่มเติม) กรุณากดยืนยันสิทธิ์และยอมรับเงื่อนไข
+        {% else %}
+          ท่านผ่านการคัดเลือกเข้าค่ายที่ 2 กรุณากดยืนยันเข้าอบรมหรือขอสละสิทธิ์
+        {% endif %}
+      </div>
+      <a href="{% url 'food:member_camp2_confirm' %}" class="btn btn-sm btn-success fw-semibold">
+        <i class="bi bi-check2-square me-1"></i>ไปหน้ายืนยันสิทธิ์
+      </a>
+    </div>
+    {% endif %}
     {% if user.is_authenticated and user.role == 'member' and pending_food_orders and request.resolver_match.url_name != 'my_food_detail' %}
     <div class="alert alert-warning border-warning shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3" role="alert">
       <div>
@@ -946,17 +1139,31 @@
       <i class="bi bi-person-badge"></i>
       <span class="mbn-label">ส่วนตัว</span>
     </a>
+    {% if not member_has_camp2 and not member_hide_event_menus %}
     <a href="{% url 'composn:training_scores' %}" class="mbn-item {% if url_name == 'training_scores' or url_name == 'training_scores_year' %}active{% endif %}">
       <i class="bi bi-journal-text"></i>
       <span class="mbn-label">การอบรม</span>
     </a>
-    <a href="{% url 'food:my_food' %}" class="mbn-item {% if url_name == 'my_food' or url_name == 'my_food_detail' or url_name == 'my_selections' %}active{% endif %}">
+    <a href="{% url 'food:member_exam_seating' %}" class="mbn-item {% if url_name == 'member_exam_seating' %}active{% endif %}">
+      <i class="bi bi-grid-3x3-gap-fill"></i>
+      <span class="mbn-label">ที่นั่งสอบ</span>
+      {% if member_open_exam_seats_count %}
+        <span class="badge bg-success mbn-badge">{{ member_open_exam_seats_count }}</span>
+      {% endif %}
+    </a>
+    <a href="{% url 'food:my_food' %}" class="mbn-item {% if url_name == 'my_food' or url_name == 'my_food_detail' %}active{% endif %}">
       <i class="bi bi-cup-hot-fill"></i>
       <span class="mbn-label">อาหาร</span>
       {% if pending_food_orders_count %}
         <span class="badge bg-danger mbn-badge">{{ pending_food_orders_count }}</span>
       {% endif %}
     </a>
+    {% else %}
+    <a href="{% url 'composn:training_scores' %}" class="mbn-item {% if url_name == 'training_scores' or url_name == 'training_scores_year' %}active{% endif %}">
+      <i class="bi bi-journal-text"></i>
+      <span class="mbn-label">การอบรม</span>
+    </a>
+    {% endif %}
     <a href="{% url 'food:member_surveys' %}" class="mbn-item {% if url_name == 'member_surveys' %}active{% endif %}">
       <i class="bi bi-clipboard2-check"></i>
       <span class="mbn-label">แบบสอบถาม</span>
@@ -964,6 +1171,13 @@
         <span class="badge bg-danger mbn-badge">{{ pending_surveys_count }}</span>
       {% endif %}
     </a>
+    {% if is_current_activity_member and active_activities_count %}
+    <a href="{% url 'activities:student_lobby' %}" class="mbn-item {% if url_name == 'student_lobby' %}active{% endif %}">
+      <i class="bi bi-controller"></i>
+      <span class="mbn-label">กิจกรรม</span>
+      <span class="badge bg-warning text-dark mbn-badge">{{ active_activities_count }}</span>
+    </a>
+    {% endif %}
   {% elif user.role == 'admin' %}
     <a href="{% url 'composn:admin_dashboard' %}" class="mbn-item {% if url_name == 'admin_dashboard' %}active{% endif %}">
       <i class="bi bi-speedometer2"></i>
@@ -1051,7 +1265,53 @@
   </div>
 </div>
 
+{% if camp1_rules_popup %}
+<!-- Popup ข้อกำหนดการเข้าค่าย 1 หลัง Login ตั้งรหัสผ่านครั้งแรก -->
+<div class="modal fade" id="camp1RulesFirstLoginModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-primary shadow-lg">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title"><i class="bi bi-megaphone-fill me-2"></i>{{ camp1_rules_popup.title }}</h5>
+      </div>
+      <div class="modal-body" style="line-height:1.75;">
+        {{ camp1_rules_popup.content_html|safe }}
+      </div>
+      <div class="modal-footer bg-light">
+        <button type="button" class="btn btn-primary fw-semibold" id="ackCamp1RulesBtn">
+          <i class="bi bi-check2-circle me-1"></i>รับทราบข้อกำหนดการเข้าค่าย 1
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
+{% if camp1_rules_popup %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var mEl = document.getElementById('camp1RulesFirstLoginModal');
+  var btn = document.getElementById('ackCamp1RulesBtn');
+  if (!mEl) return;
+  var modal = bootstrap.Modal.getOrCreateInstance(mEl);
+  modal.show();
+  if (btn) {
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      var csrfCookie = document.cookie.split('; ').find(r => r.startsWith('csrftoken='));
+      var csrfVal = csrfCookie ? csrfCookie.split('=')[1] : '';
+      fetch("{% url 'composn:member_camp1_rules_ack' %}", {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrfVal, 'X-Requested-With': 'XMLHttpRequest' }
+      }).finally(function () {
+        modal.hide();
+      });
+    });
+  }
+});
+</script>
+{% endif %}
 <script>
 (function () {
   var pzScale = 1, pzX = 0, pzY = 0, pzDrag = false, pzSX = 0, pzSY = 0;
@@ -1137,7 +1397,7 @@
 })();
 </script>
 <script>
-var _DS_USER_PREFIX = '{% if user.is_authenticated %}u{{ user.pk }}:{% else %}anon:{% endif %}';
+var _DS_USER_PREFIX = '{% if is_view_as %}viewas_u{{ user.pk }}:{% elif user.is_authenticated %}u{{ user.pk }}:{% else %}anon:{% endif %}';
 function _dsStoreGet(k) {
   try { return sessionStorage.getItem(_DS_USER_PREFIX + k); } catch (e) { return null; }
 }
@@ -1336,8 +1596,8 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   // 4. ล้างสถานะในเบราว์เซอร์เมื่อออกจากระบบ
-  document.querySelectorAll('a[href*="logout"]').forEach(function (a) {
-    a.addEventListener('click', function () {
+  document.querySelectorAll('form[action*="logout"]').forEach(function (f) {
+    f.addEventListener('submit', function () {
       try {
         Object.keys(sessionStorage).forEach(function (k) {
           if (k.indexOf(_DS_USER_PREFIX) === 0) sessionStorage.removeItem(k);
@@ -1348,28 +1608,183 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 {% if user.is_authenticated %}
+{% if is_view_as and view_as_token %}
+<script>
+(function () {
+  var VIEW_AS_PARAM = '_view_as';
+  var VIEW_AS_TOKEN = '{{ view_as_token|escapejs }}';
+
+  function isSameOriginAppUrl(raw) {
+    if (!raw) return false;
+    var s = String(raw).trim();
+    if (!s || s.charAt(0) === '#' || /^(javascript|mailto|tel|data|blob):/i.test(s)) return false;
+    try {
+      var u = new URL(s, window.location.origin);
+      if (u.origin !== window.location.origin) return false;
+      if (u.pathname.indexOf('/static/') === 0 || u.pathname.indexOf('/media/') === 0) return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function attachViewAs(raw) {
+    if (!isSameOriginAppUrl(raw)) return raw;
+    try {
+      var u = new URL(String(raw), window.location.origin);
+      u.searchParams.set(VIEW_AS_PARAM, VIEW_AS_TOKEN);
+      return u.pathname + u.search + u.hash;
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function enhanceLink(a) {
+    var href = a.getAttribute('href');
+    if (isSameOriginAppUrl(href)) {
+      a.setAttribute('href', attachViewAs(href));
+    }
+  }
+
+  function enhanceForm(form) {
+    if (!form || form.dataset.viewAsBound === '1') return;
+    form.dataset.viewAsBound = '1';
+    var method = (form.getAttribute('method') || 'get').toLowerCase();
+    var rawAction = form.getAttribute('action') || window.location.pathname + window.location.search;
+    if (method === 'get') {
+      if (!form.querySelector('input[name="' + VIEW_AS_PARAM + '"]')) {
+        var inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = VIEW_AS_PARAM;
+        inp.value = VIEW_AS_TOKEN;
+        form.appendChild(inp);
+      }
+    } else if (isSameOriginAppUrl(rawAction)) {
+      form.setAttribute('action', attachViewAs(rawAction));
+    }
+  }
+
+  function applyAllViewAs() {
+    document.querySelectorAll('a[href]').forEach(enhanceLink);
+    document.querySelectorAll('form').forEach(enhanceForm);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyAllViewAs);
+  } else {
+    applyAllViewAs();
+  }
+
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (a) enhanceLink(a);
+  }, true);
+
+  document.addEventListener('submit', function (e) {
+    if (e.target && e.target.tagName === 'FORM') enhanceForm(e.target);
+  }, true);
+
+  if (typeof HTMLFormElement !== 'undefined' && HTMLFormElement.prototype && HTMLFormElement.prototype.submit) {
+    var origFormSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () {
+      enhanceForm(this);
+      return origFormSubmit.apply(this, arguments);
+    };
+  }
+
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var urlStr = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+        if (isSameOriginAppUrl(urlStr)) {
+          init = init ? Object.assign({}, init) : {};
+          var headers = new Headers(init.headers || (typeof input !== 'string' && input && input.headers ? input.headers : undefined));
+          headers.set('X-View-As', VIEW_AS_TOKEN);
+          init.headers = headers;
+          if (typeof input === 'string') {
+            input = attachViewAs(input);
+          }
+        }
+      } catch (e) {}
+      return origFetch.call(this, input, init);
+    };
+  }
+
+  if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+    var origOpen = XMLHttpRequest.prototype.open;
+    var origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      this._viewAsSameOrigin = isSameOriginAppUrl(url);
+      if (this._viewAsSameOrigin && arguments.length >= 2) {
+        arguments[1] = attachViewAs(url);
+      }
+      return origOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+      if (this._viewAsSameOrigin) {
+        try { this.setRequestHeader('X-View-As', VIEW_AS_TOKEN); } catch (e) {}
+      }
+      return origSend.apply(this, arguments);
+    };
+  }
+})();
+</script>
+{% endif %}
 <script>
 // Auto Logout เมื่อไม่มีการทำงาน {{ AUTO_LOGOUT_MINUTES }} นาที ({{ AUTO_LOGOUT_SECONDS }} วินาที)
 (function () {
+  var isViewAs = {% if is_view_as %}true{% else %}false{% endif %};
   var limit = {{ AUTO_LOGOUT_SECONDS }} * 1000, timer, hadActivity = false;
-  function out() { window.location.href = "{% url 'composn:logout' %}?timeout=1"; }
+  function getCsrf() {
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function out() {
+    var form = document.createElement('form');
+    form.method = 'POST';
+    form.action = "{% url 'composn:logout' %}";
+    form.style.display = 'none';
+    var csrfIn = document.createElement('input');
+    csrfIn.type = 'hidden';
+    csrfIn.name = 'csrfmiddlewaretoken';
+    csrfIn.value = getCsrf();
+    var toIn = document.createElement('input');
+    toIn.type = 'hidden';
+    toIn.name = 'timeout';
+    toIn.value = '1';
+    form.appendChild(csrfIn);
+    form.appendChild(toIn);
+    document.body.appendChild(form);
+    form.submit();
+  }
   function reset() {
     hadActivity = true;
     clearTimeout(timer);
-    if (limit > 0) timer = setTimeout(out, limit);
+    if (!isViewAs && limit > 0) timer = setTimeout(out, limit);
   }
   if (limit > 0) {
     ['click', 'keydown', 'mousemove', 'scroll', 'touchstart', 'input'].forEach(function (e) {
       document.addEventListener(e, reset, {passive: true});
     });
-    clearTimeout(timer);
-    timer = setTimeout(out, limit);
+    if (!isViewAs) {
+      clearTimeout(timer);
+      timer = setTimeout(out, limit);
+    }
   }
   setInterval(function () {
     var url = "{% url 'composn:session_ping' %}" + (hadActivity ? '?active=1' : '');
     hadActivity = false;
     fetch(url, {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
-      .then(function (r) { if (r.status === 401) window.location.href = "{% url 'composn:login' %}?timeout=1"; }).catch(function () {});
+      .then(function (r) {
+        if (r.status === 401 || (isViewAs && r.status === 403)) {
+          if (isViewAs) {
+            try { window.close(); } catch (e) {}
+          } else {
+            window.location.href = "{% url 'composn:login' %}?timeout=1";
+          }
+        }
+      }).catch(function () {});
   }, 30000);
 })();
 </script>

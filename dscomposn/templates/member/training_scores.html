@@ -50,16 +50,21 @@
       {% info_tip "แสดงผลคะแนน เวลาเรียน และผลการคัดเลือกประจำปีการศึกษาที่เลือก" %}
     </h4>
   </div>
-  {% if member_training_years|length > 1 %}
-  <div class="btn-group btn-group-sm">
-    {% for myr in member_training_years %}
-    <a href="{% url 'composn:training_scores_year' myr.year %}"
-       class="btn {% if selected_year == myr.year %}btn-primary{% else %}btn-outline-primary{% endif %}">
-      ปีการศึกษา {{ myr.year }}
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <a href="{% url 'food:member_training_schedule' %}{% if selected_year %}?year={{ selected_year }}{% endif %}" class="btn btn-outline-primary btn-sm fw-semibold">
+      <i class="bi bi-calendar-week me-1"></i>ตารางการอบรม
     </a>
-    {% endfor %}
+    {% if member_training_years|length > 1 %}
+    <div class="btn-group btn-group-sm">
+      {% for myr in member_training_years %}
+      <a href="{% url 'composn:training_scores_year' myr.year %}"
+         class="btn {% if selected_year == myr.year %}btn-primary{% else %}btn-outline-primary{% endif %}">
+        ปีการศึกษา {{ myr.year }}
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 
 {% include "member/_year_results.html" with hide_section_title=True %}

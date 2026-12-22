@@ -1,0 +1,279 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}จับกลุ่มกิจกรรม{% endblock %}
+{% block extra_css %}
+<style>
+  .my-drag-card {
+    border: 2px solid #0ea5e9; border-radius: 16px; background: linear-gradient(135deg,#f0f9ff,#ffffff);
+    padding: .85rem 1rem; cursor: grab; user-select: none; box-shadow: 0 2px 10px rgba(14,165,233,.14);
+  }
+  .my-drag-card.locked { cursor: default; border-color: #10b981; background: linear-gradient(135deg,#ecfdf5,#ffffff); }
+  .grp-drop-card { border: 2px solid #e2e8f0; border-radius: 16px; transition: all .15s; background: #fff; overflow: hidden; }
+  .grp-drop-card.mine { box-shadow: 0 0 0 3px rgba(14,165,233,.22); }
+  .grp-drop-card.drag-over { border-color: #0ea5e9 !important; background: #f0f9ff; transform: scale(1.01); }
+  .grp-num-badge {
+    width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 0.82rem;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-diagram-3-fill me-2 text-primary"></i>กิจกรรมจับกลุ่ม (นักเรียนปัจจุบัน)</h4>
+    <div class="small text-muted">ลากชื่อของตนเองไปยังกลุ่มที่ต้องการ (หรือกดปุ่ม "ย้ายมากลุ่มนี้") สามารถย้ายเปลี่ยนกลุ่มได้จนกว่าครูจะสรุปกลุ่ม</div>
+  </div>
+</div>
+
+{% include 'activities/_groups_rules.html' with rules_open=False rules_role='student' %}
+
+{% if sessions %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">เลือกกิจกรรม:</span>
+    {% for s in sessions %}
+      <a href="{% url 'activities:student_groups' %}?session={{ s.pk }}"
+         class="btn btn-sm {% if active_session and active_session.pk == s.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ s.title }}
+        <span class="badge {% if s.status == 'finalized' %}bg-success{% else %}bg-warning text-dark{% endif %} ms-1">{{ s.get_status_display }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_session %}
+<div id="stuGrpAlert" class="alert d-none" role="alert"></div>
+<div id="statusBanner" class="alert alert-info py-2 mb-3"></div>
+
+<!-- การ์ดชื่อตัวเองสำหรับลาก + สรุปจำนวน -->
+<div class="row g-3 mb-3 align-items-stretch">
+  <div class="col-md-6">
+    <div id="myDragCard" class="my-drag-card h-100 d-flex align-items-center justify-content-between gap-3" draggable="true">
+      <div>
+        <div class="small text-muted fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>ป้ายชื่อของคุณ (ลากไปยังกลุ่มที่ต้องการ)</div>
+        <div class="fs-5 fw-bold text-primary">{{ user.camp1_code }} {{ user.get_full_name }}</div>
+        <div class="small text-muted">{{ user.school_name|default:"-" }} · {{ user.current_level|default:"-" }}</div>
+      </div>
+      <div class="text-end">
+        <span id="myGroupBadge" class="badge bg-secondary fs-6 rounded-pill px-3">ยังไม่มีกลุ่ม</span>
+        <div class="mt-2">
+          <button type="button" id="btnLeaveGroup" class="btn btn-sm btn-outline-danger d-none">ออกจากกลุ่ม</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card h-100 border">
+      <div class="card-body d-flex flex-wrap align-items-center justify-content-around text-center">
+        <div class="px-3 py-2 rounded-pill" style="background:#f5f3ff;">
+          <div class="small text-muted">จำนวนกลุ่ม</div>
+          <div class="fs-4 fw-bold" style="color:#6d28d9;" id="stuStatGroups">0</div>
+        </div>
+        <div class="px-3 py-2 rounded-pill" style="background:#ecfdf5;">
+          <div class="small text-muted">มีกลุ่มแล้ว</div>
+          <div class="fs-4 fw-bold" style="color:#047857;" id="stuStatAssigned">0</div>
+        </div>
+        <div class="px-3 py-2 rounded-pill" style="background:#fff1f2;">
+          <div class="small text-muted">ยังไม่มีกลุ่ม</div>
+          <div class="fs-4 fw-bold" style="color:#be123c;" id="stuStatUnassigned">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- กริดกลุ่มทั้งหมด -->
+<div class="row g-3" id="stuGroupsGrid"></div>
+{% else %}
+<div class="alert alert-info">
+  <i class="bi bi-info-circle me-2"></i>ขณะนี้ยังไม่มีกิจกรรมจับกลุ่มที่เปิดให้นักเรียนเข้าร่วม
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_session %}
+{{ initial_state|json_script:"grpStuInitialState" }}
+<script>
+(function () {
+  var STATE_URL = "{% url 'activities:api_groups_state' active_session.pk %}";
+  var MOVE_URL = "{% url 'activities:api_groups_student_move' active_session.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var MY_ID = {{ user.pk }};
+  var state = JSON.parse(document.getElementById('grpStuInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+
+  var esc = window.DSActivity.escHtml;
+
+  function hexToRgba(hex, alpha) {
+    var m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '#0ea5e9');
+    if (!m) return 'rgba(14,165,233,' + alpha + ')';
+    return 'rgba(' + parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) + ',' + alpha + ')';
+  }
+
+  function showAlert(msg, type) {
+    var box = document.getElementById('stuGrpAlert');
+    if (!box) return;
+    if (!msg) { box.classList.add('d-none'); return; }
+    box.className = 'alert alert-' + (type || 'danger') + ' py-2';
+    box.textContent = msg;
+    box.classList.remove('d-none');
+    setTimeout(function () { box.classList.add('d-none'); }, 4000);
+  }
+
+  function moveSelf(groupId) {
+    return fetch(MOVE_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': CSRF,
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({group_id: groupId})
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) {
+          showAlert((res.data && res.data.error) || 'ไม่สามารถย้ายกลุ่มได้', 'danger');
+          return;
+        }
+        state = res.data;
+        currentRev = state.revision;
+        renderState();
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger'); });
+  }
+
+  function renderState() {
+    if (!state || !state.session) return;
+    var s = state.session;
+    var st = state.stats;
+    var isEligible = (state.viewer_is_eligible !== false);
+    var canDrag = (isEligible && s.mode === 'self' && s.status === 'open');
+    var visText = s.show_all_members_to_students ? ' · ครูเปิดให้เห็นสมาชิกทุกกลุ่ม' : ' · แสดงรายชื่อเฉพาะสมาชิกกลุ่มของตนเอง';
+
+    var banner = document.getElementById('statusBanner');
+    if (!isEligible) {
+      banner.className = 'alert alert-secondary py-2 mb-3 fw-semibold';
+      banner.innerHTML = '<i class="bi bi-info-circle me-2"></i>รายชื่อของคุณไม่ได้อยู่ในชุดผู้เข้าร่วมจัดกลุ่มรอบนี้';
+    } else if (s.status === 'finalized') {
+      banner.className = 'alert alert-success py-2 mb-3 fw-semibold';
+      banner.innerHTML = '<i class="bi bi-lock-fill me-2"></i>ครูสรุปกลุ่มเรียบร้อยแล้ว — ไม่สามารถย้ายกลุ่มได้อีก' + visText;
+    } else if (s.mode === 'teacher') {
+      banner.className = 'alert alert-info py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-info-circle me-2"></i>ชุดจับกลุ่มนี้ครูเป็นผู้จัดกลุ่มให้' + visText;
+    } else {
+      banner.className = 'alert alert-warning py-2 mb-3 text-dark';
+      banner.innerHTML = '<i class="bi bi-arrows-move me-2"></i>กำลังเปิดให้จับกลุ่ม: ลากการ์ดชื่อของคุณไปวางในกลุ่ม หรือกดปุ่ม "ย้ายมากลุ่มนี้" ได้จนกว่าครูจะสรุป' + visText;
+    }
+
+    var myCard = document.getElementById('myDragCard');
+    myCard.setAttribute('draggable', canDrag ? 'true' : 'false');
+    myCard.classList.toggle('locked', !canDrag);
+
+    var myGroup = state.groups.find(function (g) { return g.id === state.my_group_id; });
+    var badge = document.getElementById('myGroupBadge');
+    if (myGroup) {
+      badge.className = 'badge fs-6 rounded-pill px-3';
+      badge.style.backgroundColor = myGroup.color;
+      badge.textContent = myGroup.name;
+    } else {
+      badge.className = 'badge bg-secondary fs-6 rounded-pill px-3';
+      badge.style.backgroundColor = '';
+      badge.textContent = 'ยังไม่มีกลุ่ม';
+    }
+    document.getElementById('btnLeaveGroup').classList.toggle('d-none', !(canDrag && myGroup));
+
+    document.getElementById('stuStatGroups').textContent = st.group_count;
+    document.getElementById('stuStatAssigned').textContent = st.assigned_count;
+    document.getElementById('stuStatUnassigned').textContent = st.unassigned_count;
+
+    var grid = document.getElementById('stuGroupsGrid');
+    grid.innerHTML = state.groups.map(function (g) {
+      var isMine = (g.id === state.my_group_id);
+      var btnHtml = '';
+      if (canDrag && !isMine) {
+        if (g.is_full) {
+          btnHtml = '<button type="button" class="btn btn-sm btn-outline-secondary" disabled>เต็มแล้ว</button>';
+        } else {
+          btnHtml = '<button type="button" class="btn btn-sm btn-primary btn-join-grp" data-group-id="' + g.id + '"><i class="bi bi-box-arrow-in-right me-1"></i>ย้ายมากลุ่มนี้</button>';
+        }
+      } else if (isMine) {
+        btnHtml = '<span class="badge rounded-pill" style="background:' + esc(g.color) + ';"><i class="bi bi-check-lg me-1"></i>กลุ่มของคุณ</span>';
+      }
+
+      var membersHtml = '';
+      if (g.members_hidden) {
+        membersHtml = '<div class="text-muted small text-center py-3"><i class="bi bi-eye-slash me-1"></i>แสดงรายชื่อเฉพาะสมาชิกกลุ่มของตนเอง (มีสมาชิก ' + g.member_count + ' คน)</div>';
+      } else if (g.members.length) {
+        membersHtml = g.members.map(function (m) {
+          var meCls = (m.id === MY_ID) ? 'bg-info-subtle border-info fw-bold' : 'bg-light';
+          return '<div class="px-2 py-1 rounded border mb-1 small d-flex justify-content-between align-items-center ' + meCls + '">' +
+            '<span><span class="code text-primary me-1">' + esc(m.code) + '</span>' + esc(m.full_name) + '</span>' +
+            '<span class="text-muted" style="font-size:0.74rem;">' + esc(m.current_level) + '</span>' +
+          '</div>';
+        }).join('');
+      } else {
+        membersHtml = '<div class="text-muted small text-center py-3">ยังไม่มีสมาชิก (ลากชื่อมาวางได้)</div>';
+      }
+
+      return '<div class="col-md-6 col-xl-4">' +
+        '<div class="grp-drop-card h-100 d-flex flex-column ' + (isMine ? 'mine' : '') + '" data-group-id="' + g.id + '" style="border-color:' + hexToRgba(g.color, isMine ? 0.85 : 0.4) + ';border-top:6px solid ' + esc(g.color) + ';">' +
+          '<div class="p-2 px-3 border-bottom d-flex justify-content-between align-items-center" style="background:' + hexToRgba(g.color, 0.12) + ';">' +
+            '<div class="fw-bold d-flex align-items-center gap-2">' +
+              '<span class="grp-num-badge" style="background:' + esc(g.color) + ';">' + g.number + '</span>' +
+              '<span>' + esc(g.name) + '</span>' +
+              '<span class="badge rounded-pill" style="background:' + esc(g.color) + ';">' + g.member_count + '/' + g.max_members + '</span>' +
+            '</div>' +
+            btnHtml +
+          '</div>' +
+          '<div class="p-2 flex-grow-1">' + membersHtml + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    document.querySelectorAll('.btn-join-grp').forEach(function (b) {
+      b.addEventListener('click', function () {
+        moveSelf(parseInt(b.getAttribute('data-group-id'), 10));
+      });
+    });
+
+    if (canDrag) {
+      document.querySelectorAll('.grp-drop-card[data-group-id]').forEach(function (card) {
+        card.addEventListener('dragover', function (e) { e.preventDefault(); card.classList.add('drag-over'); });
+        card.addEventListener('dragleave', function () { card.classList.remove('drag-over'); });
+        card.addEventListener('drop', function (e) {
+          e.preventDefault();
+          card.classList.remove('drag-over');
+          moveSelf(parseInt(card.getAttribute('data-group-id'), 10));
+        });
+      });
+    }
+  }
+
+  document.getElementById('myDragCard').addEventListener('dragstart', function (e) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(MY_ID));
+  });
+  document.getElementById('btnLeaveGroup').addEventListener('click', function () {
+    moveSelf(null);
+  });
+
+  renderState();
+
+  setInterval(function () {
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) {
+          state = d;
+          currentRev = d.revision;
+          renderState();
+        }
+      }).catch(function () {});
+  }, 2000);
+})();
+</script>
+{% endif %}
+{% endblock %}

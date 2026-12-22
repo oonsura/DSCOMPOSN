@@ -26,6 +26,7 @@ from datetime import date
 
 from django.urls import reverse
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 from PIL import Image
 from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode import qr
@@ -39,82 +40,50 @@ from reportlab.pdfgen import canvas
 from composn.models import SystemSetting, User
 from composn.templatetags.composn_tags import to_thai_num
 from food.models import (
-    Attendance, CertificateRecipient, CertificateRecord, CertificateSetting, TrainingDate,
-    absence_count, current_year, is_current_camp_student,
+    AcademicYearConfig, Attendance, CertificateRecipient, CertificateRecord, CertificateSetting, TrainingDate,
+    absence_count, current_year, is_current_camp_student, is_future_attendance_date, to_ce_date,
 )
 from food.signin_pdf import (
     _draw_logo_box, _ensure_thai_fonts, _load_logo_reader, shape_thai,
 )
 
 
-def check_certificate_eligibility(user, year=None):
-    """
-    ตรวจสอบสิทธิ์การได้รับเกียรติบัตรออนไลน์ของนักเรียนในปีการศึกษาที่ระบุ
-    คืนค่า dict รายละเอียดผลการตรวจสอบ
-    """
-    setting = SystemSetting.get()
-    year = int(year) if year else current_year()
-
-    # 1. สิทธิ์สอบท้ายค่าย: ทุกคนได้รับสิทธิ์สอบท้ายค่ายเสมอ
-    final_exam_eligible = True
-
-    # 2. ตรวจว่าเป็นนักเรียนปัจจุบันหรือไม่ (นักเรียนใช้สิทธิ์ไม่พิจารณาส่วนนี้)
-    is_current = (user.role == User.ROLE_MEMBER) and is_current_camp_student(user, year)
-    if not is_current:
-        return {
-            'is_eligible': False,
-            'is_current': False,
-            'absences': 0,
-            'max_absences': setting.max_absences,
-            'absence_passed': False,
-            'total_exam_slots': 0,
-            'attended_exam_slots': 0,
-            'exams_passed': False,
-            'final_exam_eligible': final_exam_eligible,
-            'reason': 'เป็นนักเรียนใช้สิทธิ์ (เกียรติบัตรสำหรับนักเรียนปัจจุบันเท่านั้น)',
-        }
-
-    # 3. ตรวจจำนวนครั้งที่ขาดอบรม (นับเฉพาะวันอบรม)
-    absences = absence_count(user, year)
-    max_abs = setting.max_absences
-    absence_passed = (absences <= max_abs)
-
-    # 4. ตรวจการเข้าสอบครบทุกครั้ง
-    exam_tds = list(TrainingDate.objects.filter(academic_year=year, event_type=TrainingDate.TYPE_EXAM).order_by('date'))
-    total_exam_slots = 0
-    attended_exam_slots = 0
-    missing_exam_details = []
-
+def _build_exam_slots_for_tds(exam_tds):
+    slots = []
     for td in exam_tds:
+        if is_future_attendance_date(td.date):
+            continue
+        ce_d = to_ce_date(td.date)
         if getattr(td, 'exam_period', TrainingDate.EXAM_BOTH) == TrainingDate.EXAM_MORNING:
             periods = [(Attendance.PERIOD_MORNING, 'ภาคเช้า')]
         elif getattr(td, 'exam_period', TrainingDate.EXAM_BOTH) == TrainingDate.EXAM_AFTERNOON:
             periods = [(Attendance.PERIOD_AFTERNOON, 'ภาคบ่าย')]
         else:
             periods = [(Attendance.PERIOD_MORNING, 'ภาคเช้า'), (Attendance.PERIOD_AFTERNOON, 'ภาคบ่าย')]
-
+        date_str = ce_d.strftime('%d/%m/%Y')
         for p_code, p_lbl in periods:
-            total_exam_slots += 1
-            has_attended = Attendance.objects.filter(
-                user=user, date=td.date, session_period=p_code, status=Attendance.STATUS_PRESENT
-            ).exists()
-            if has_attended:
-                attended_exam_slots += 1
-            else:
-                missing_exam_details.append(f'{td.date.strftime("%d/%m/%Y")} ({p_lbl})')
+            slots.append((ce_d, td.date, p_code, f'{date_str} ({p_lbl})'))
+    return slots
 
+
+def _evaluate_cert_eligibility_from_data(absences, max_abs, exam_slots, present_pairs):
+    absence_passed = (absences <= max_abs)
+    total_exam_slots = len(exam_slots)
+    attended_exam_slots = 0
+    missing_exam_details = []
+    for ce_d, _raw_d, p_code, detail_lbl in exam_slots:
+        if (ce_d, p_code) in present_pairs:
+            attended_exam_slots += 1
+        else:
+            missing_exam_details.append(detail_lbl)
     exams_passed = (len(missing_exam_details) == 0)
-
-    # สรุปผลความมีสิทธิ์
     is_eligible = absence_passed and exams_passed
     reasons = []
     if not absence_passed:
         reasons.append(f'ขาดอบรม {absences} ภาคเวลา (เกินเกณฑ์สูงสุด {max_abs} ภาคเวลา)')
     if not exams_passed:
         reasons.append(f'ขาดสอบ {len(missing_exam_details)} ครั้ง: ' + ', '.join(missing_exam_details[:3]))
-
     reason_str = 'ผ่านเกณฑ์ได้รับเกียรติบัตร (ขาดอบรมไม่เกินเกณฑ์และเข้าสอบครบ)' if is_eligible else ' · '.join(reasons)
-
     return {
         'is_eligible': is_eligible,
         'is_current': True,
@@ -125,19 +94,140 @@ def check_certificate_eligibility(user, year=None):
         'attended_exam_slots': attended_exam_slots,
         'missing_exams': missing_exam_details,
         'exams_passed': exams_passed,
-        'final_exam_eligible': final_exam_eligible,
+        'final_exam_eligible': True,
         'reason': reason_str,
     }
 
 
-def get_certificate_data_for_students(year=None):
-    """ดึงข้อมูลนักเรียนทุกคนในปีการศึกษา พร้อมสถานะเกียรติบัตรและสิทธิ์สอบท้ายค่าย"""
+def check_certificate_eligibility(user, year=None):
+    """
+    ตรวจสอบสิทธิ์การได้รับเกียรติบัตรออนไลน์ของนักเรียนในปีการศึกษาที่ระบุ
+    คืนค่า dict รายละเอียดผลการตรวจสอบ
+    """
     year = int(year) if year else current_year()
-    from food.models import score_members_for_year
-    members, _ = score_members_for_year(year)
+    max_abs = AcademicYearConfig.get_for_year(year).max_absences
+
+    if not user or not getattr(user, 'is_active', False):
+        return {
+            'is_eligible': False,
+            'is_current': False,
+            'absences': 0,
+            'max_absences': max_abs,
+            'absence_passed': False,
+            'total_exam_slots': 0,
+            'attended_exam_slots': 0,
+            'exams_passed': False,
+            'final_exam_eligible': False,
+            'reason': 'บัญชีนักเรียนถูกปิดการใช้งาน',
+        }
+
+    # 1. ตรวจว่าเป็นนักเรียนปัจจุบันหรือไม่ (นักเรียนใช้สิทธิ์ไม่พิจารณาส่วนนี้)
+    is_current = (user.role == User.ROLE_MEMBER) and is_current_camp_student(user, year)
+    if not is_current:
+        return {
+            'is_eligible': False,
+            'is_current': False,
+            'absences': 0,
+            'max_absences': max_abs,
+            'absence_passed': False,
+            'total_exam_slots': 0,
+            'attended_exam_slots': 0,
+            'exams_passed': False,
+            'final_exam_eligible': True,
+            'reason': 'เป็นนักเรียนใช้สิทธิ์ (เกียรติบัตรสำหรับนักเรียนปัจจุบันเท่านั้น)',
+        }
+
+    # 2. ตรวจจำนวนครั้งที่ขาดอบรม + การเข้าสอบครบทุกครั้งด้วย Batch Query
+    absences = absence_count(user, year)
+    exam_tds = list(TrainingDate.objects.filter(academic_year=year, event_type=TrainingDate.TYPE_EXAM).order_by('date'))
+    exam_slots = _build_exam_slots_for_tds(exam_tds)
+    if exam_slots:
+        exam_dates = list({d for s in exam_slots for d in (s[0], s[1])})
+        present_pairs = {
+            (to_ce_date(d_val), p_code)
+            for d_val, p_code in Attendance.objects.filter(
+                user=user, academic_year=year, date__in=exam_dates, status=Attendance.STATUS_PRESENT,
+            ).values_list('date', 'session_period')
+        }
+    else:
+        present_pairs = set()
+    return _evaluate_cert_eligibility_from_data(absences, max_abs, exam_slots, present_pairs)
+
+
+def get_certificate_data_for_students(year=None):
+    """ดึงข้อมูลนักเรียนทุกคนในปีการศึกษา พร้อมสถานะเกียรติบัตรและสิทธิ์สอบท้ายค่าย (Batch Query ป้องกัน N+1)"""
+    from django.db.models import Count
+    from food.models import non_training_dates_for_year, score_members_for_year
+
+    year = int(year) if year else current_year()
+    max_abs = AcademicYearConfig.get_for_year(year).max_absences
+    yy = f'{year % 100:02d}'
+
+    members_qs, used_ids = score_members_for_year(year)
+    members = list(members_qs)
+    if not members:
+        return []
+
+    current_ids = []
+    is_current_map = {}
+    for m in members:
+        code = (getattr(m, 'camp1_code', '') or '').upper()
+        is_curr = (
+            (m.role == User.ROLE_MEMBER)
+            and (m.pk not in used_ids)
+            and bool(code.startswith(yy) or getattr(m, 'academic_year', None) == year or getattr(m, 'base_academic_year', None) == year)
+        )
+        is_current_map[m.pk] = is_curr
+        if is_curr:
+            current_ids.append(m.pk)
+
+    abs_map = {}
+    present_by_user = {}
+    all_tds = list(TrainingDate.objects.filter(academic_year=year).order_by('date'))
+    exam_tds = [td for td in all_tds if td.event_type == TrainingDate.TYPE_EXAM]
+    exam_slots = _build_exam_slots_for_tds(exam_tds)
+
+    if current_ids:
+        excl = {
+            to_ce_date(td.date) for td in all_tds
+            if td.event_type in (TrainingDate.TYPE_EXAM, TrainingDate.TYPE_HOLIDAY)
+        }
+        abs_qs = Attendance.objects.filter(
+            user_id__in=current_ids, academic_year=year, status__in=Attendance.ABSENT_STATUSES,
+        )
+        if excl:
+            abs_qs = abs_qs.exclude(date__in=excl)
+        abs_map = dict(abs_qs.values('user_id').annotate(c=Count('id')).values_list('user_id', 'c'))
+
+        if exam_slots:
+            exam_dates = list({d for s in exam_slots for d in (s[0], s[1])})
+            for uid, d_val, p_code in Attendance.objects.filter(
+                user_id__in=current_ids, academic_year=year, date__in=exam_dates, status=Attendance.STATUS_PRESENT,
+            ).values_list('user_id', 'date', 'session_period'):
+                present_by_user.setdefault(uid, set()).add((to_ce_date(d_val), p_code))
+
     results = []
     for m in members:
-        elig = check_certificate_eligibility(m, year)
+        if not is_current_map.get(m.pk):
+            elig = {
+                'is_eligible': False,
+                'is_current': False,
+                'absences': 0,
+                'max_absences': max_abs,
+                'absence_passed': False,
+                'total_exam_slots': 0,
+                'attended_exam_slots': 0,
+                'exams_passed': False,
+                'final_exam_eligible': True,
+                'reason': 'เป็นนักเรียนใช้สิทธิ์ (เกียรติบัตรสำหรับนักเรียนปัจจุบันเท่านั้น)',
+            }
+        else:
+            elig = _evaluate_cert_eligibility_from_data(
+                abs_map.get(m.pk, 0),
+                max_abs,
+                exam_slots,
+                present_by_user.get(m.pk, set()),
+            )
         results.append({
             'user': m,
             'eligibility': elig,
@@ -529,25 +619,54 @@ _RECIPIENT_HEADER_ALIASES = {
     'ประเภท': 'recipient_type',
     'กลุ่ม': 'recipient_type',
     'บทบาท': 'recipient_type',
+    'ประเภทผู้รับ': 'recipient_type',
     'type': 'recipient_type',
     'recipient_type': 'recipient_type',
+    'group': 'recipient_type',
+    'role': 'recipient_type',
+    'category': 'recipient_type',
     'ชื่อ-นามสกุล': 'full_name',
     'ชื่อ - นามสกุล': 'full_name',
     'ชื่อ นามสกุล': 'full_name',
     'ชื่อนามสกุล': 'full_name',
+    'ชื่อ-สกุล': 'full_name',
+    'ชื่อ - สกุล': 'full_name',
+    'ชื่อ สกุล': 'full_name',
+    'ชื่อสกุล': 'full_name',
+    'ผู้รับเกียรติบัตร': 'full_name',
+    'ชื่อผู้รับ': 'full_name',
     'full_name': 'full_name',
+    'fullname': 'full_name',
     'name': 'full_name',
+    'recipient_name': 'full_name',
     'คำนำหน้า': 'prefix',
+    'คำนำหน้าชื่อ': 'prefix',
+    'ยศ/คำนำหน้า': 'prefix',
+    'prefix': 'prefix',
+    'title': 'prefix',
     'ชื่อ': 'first_name',
+    'ชื่อจริง': 'first_name',
+    'first_name': 'first_name',
+    'firstname': 'first_name',
     'นามสกุล': 'last_name',
+    'สกุล': 'last_name',
+    'last_name': 'last_name',
+    'lastname': 'last_name',
+    'surname': 'last_name',
     'โรงเรียน จังหวัด': 'school_province',
     'โรงเรียน/จังหวัด': 'school_province',
+    'โรงเรียน-จังหวัด': 'school_province',
     'โรงเรียน/หน่วยงาน': 'school_province',
+    'โรงเรียน/สังกัด': 'school_province',
     'โรงเรียน': 'school_province',
+    'ชื่อโรงเรียน': 'school_province',
     'หน่วยงาน': 'school_province',
     'สังกัด': 'school_province',
+    'สถานศึกษา': 'school_province',
     'school_province': 'school_province',
     'school': 'school_province',
+    'organization': 'school_province',
+    'affiliation': 'school_province',
     'จังหวัด': 'province',
     'province': 'province',
     'รายละเอียด': 'description',
@@ -559,7 +678,66 @@ _RECIPIENT_HEADER_ALIASES = {
     'หน้าที่': 'description',
     'ตำแหน่ง': 'description',
     'description': 'description',
+    'detail': 'description',
+    'details': 'description',
+    'position': 'description',
 }
+_COMPACT_RECIPIENT_HEADER_ALIASES = {
+    re.sub(r'[\s_\-/]+', '', k.lower()): v for k, v in _RECIPIENT_HEADER_ALIASES.items()
+}
+_RECIPIENT_FIELD_LABELS_TH = {
+    'recipient_type': 'ประเภท',
+    'full_name': 'ชื่อ-นามสกุล',
+    'prefix': 'คำนำหน้า',
+    'first_name': 'ชื่อ',
+    'last_name': 'นามสกุล',
+    'school_province': 'โรงเรียน จังหวัด',
+    'province': 'จังหวัด',
+    'description': 'รายละเอียด',
+}
+
+
+def _resolve_recipient_header(raw_header):
+    """จับคู่ชื่อหัวคอลัมน์จาก Excel/CSV สำหรับวิทยากร/คณะกรรมการ (รองรับวงเล็บ เครื่องหมาย และเว้นวรรคต่างกัน)"""
+    s = str(raw_header or '').strip()
+    if not s:
+        return None
+    norm = ' '.join(s.lower().split()).strip('*:：• ')
+    if not norm:
+        return None
+    if norm in _RECIPIENT_HEADER_ALIASES:
+        return _RECIPIENT_HEADER_ALIASES[norm]
+    stripped = re.sub(r'\s*[\(\[].*?[\)\]]', '', norm).strip('*:：• ')
+    if stripped in _RECIPIENT_HEADER_ALIASES:
+        return _RECIPIENT_HEADER_ALIASES[stripped]
+    compact = re.sub(r'[\s_\-/]+', '', stripped)
+    return _COMPACT_RECIPIENT_HEADER_ALIASES.get(compact)
+
+
+def recipients_template_workbook(lang='th'):
+    """สร้างไฟล์ Template Excel สำหรับนำเข้ารายชื่อวิทยากร / คณะกรรมการ"""
+    from composn.excel import build_workbook
+
+    if lang == 'en':
+        headers = ['recipient_type', 'full_name', 'school_province', 'description']
+    else:
+        headers = ['ประเภท', 'ชื่อ-นามสกุล', 'โรงเรียน จังหวัด', 'รายละเอียด']
+    sample_rows = [
+        ['วิทยากร', 'นายณัฏฐ์กวี ลืนภูเขียว', 'โรงเรียนไตรมิตรวิทยาลัย กรุงเทพมหานคร', ''],
+        ['คณะกรรมการ', 'นายอรรถธรรม ตั้งปริมณฑล', 'โรงเรียนเทพศิรินทร์ กรุงเทพมหานคร', ''],
+    ]
+    guide_headers = ['ลำดับคอลัมน์', 'ชื่อหัวตาราง (ภาษาไทย)', 'ชื่อหัวตาราง (ภาษาอังกฤษ)', 'คำอธิบาย', 'ตัวอย่าง']
+    guide_rows = [
+        ['A', 'ประเภท', 'recipient_type', 'ระบุ "วิทยากร" หรือ "คณะกรรมการ" (หากไม่มีคอลัมน์นี้จะใช้กลุ่มที่เลือกในหน้าต่างนำเข้า)', 'วิทยากร'],
+        ['B', 'ชื่อ-นามสกุล', 'full_name', 'ชื่อ-นามสกุล หรือแยกเป็นคอลัมน์ "คำนำหน้า", "ชื่อ", "นามสกุล" ก็ได้ (บังคับ)', 'นายณัฏฐ์กวี ลืนภูเขียว'],
+        ['C', 'โรงเรียน จังหวัด', 'school_province', 'โรงเรียน/หน่วยงานและจังหวัด หรือแยกเป็นคอลัมน์ "โรงเรียน" และ "จังหวัด" ก็ได้', 'โรงเรียนไตรมิตรวิทยาลัย กรุงเทพมหานคร'],
+        ['D', 'รายละเอียด', 'description', 'ข้อความข้อ 3 บนเกียรติบัตร (เว้นว่างไว้เพื่อใช้ข้อความเริ่มต้นจากหน้าตั้งค่าเกียรติบัตร)', ''],
+        ['-', '-', '-', 'หมายเหตุ: คอลัมน์ในไฟล์ที่นำเข้าไม่จำเป็นต้องเรียงตาม Template ระบบตรวจสอบตามชื่อหัวคอลัมน์ให้อัตโนมัติ (รองรับ .xlsx และ .csv คอลัมน์อื่นที่ไม่เกี่ยวข้องจะถูกข้าม)', '-'],
+    ]
+    return build_workbook([
+        ('รายชื่อวิทยากร_คณะกรรมการ', headers, sample_rows),
+        ('คำอธิบายการกรอกข้อมูล', guide_headers, guide_rows),
+    ])
 
 
 def _normalize_recipient_type(raw_val, default_type):
@@ -578,62 +756,102 @@ def _is_explicit_recipient_type(raw_val):
     return any(k in val for k in ('วิทยากร', 'lecturer', 'กรรมการ', 'committee'))
 
 
-def parse_recipients_upload(uploaded_file, default_type=CertificateRecipient.TYPE_LECTURER):
+def parse_recipients_upload_with_meta(uploaded_file, default_type=CertificateRecipient.TYPE_LECTURER):
     """
     อ่านรายชื่อวิทยากร / คณะกรรมการ จากไฟล์ Excel (.xlsx) หรือ CSV (.csv)
-    คืนค่า (rows_list, errors_list) โดยแต่ละแถวมี keys:
-    {'recipient_type', 'full_name', 'school_province', 'description'}
+    รองรับการสลับลำดับคอลัมน์โดยตรวจจับจากชื่อหัวคอลัมน์
+    คืนค่า (rows_list, errors_list, meta)
     """
     name = (getattr(uploaded_file, 'name', '') or '').lower()
+    if hasattr(uploaded_file, 'seek'):
+        uploaded_file.seek(0)
     raw_rows = []
     if name.endswith('.csv'):
         raw_bytes = uploaded_file.read()
-        text = None
-        for enc in ('utf-8-sig', 'cp874', 'tis-620', 'utf-8'):
-            try:
-                text = raw_bytes.decode(enc)
-                break
-            except UnicodeDecodeError:
-                continue
-        if text is None:
-            return [], ['ไม่สามารถอ่านรหัสภาษาในไฟล์ CSV ได้ กรุณาบันทึกเป็น UTF-8 หรือ Excel (.xlsx)']
+        if isinstance(raw_bytes, bytes):
+            text = None
+            for enc in ('utf-8-sig', 'cp874', 'tis-620', 'utf-8'):
+                try:
+                    text = raw_bytes.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if text is None:
+                return [], ['ไม่สามารถอ่านรหัสภาษาในไฟล์ CSV ได้ กรุณาบันทึกเป็น UTF-8 หรือ Excel (.xlsx)'], {}
+        else:
+            text = str(raw_bytes)
         reader = csv.reader(io.StringIO(text))
-        for r in reader:
-            raw_rows.append([str(c or '').strip() for c in r])
+        for idx, r in enumerate(reader, start=1):
+            cells = [str(c or '').strip() for c in r]
+            if any(cells):
+                raw_rows.append((idx, cells))
     elif name.endswith('.xlsx'):
         try:
             wb = load_workbook(uploaded_file, read_only=True, data_only=True)
-            ws = wb.active
-            for r in ws.iter_rows(values_only=True):
-                raw_rows.append([str(c).strip() if c is not None else '' for c in r])
+            ws = wb.worksheets[0]
+            for idx, r in enumerate(ws.iter_rows(values_only=True), start=1):
+                cells = [
+                    str(int(c)) if (isinstance(c, float) and c.is_integer()) else (str(c).strip() if c is not None else '')
+                    for c in r
+                ]
+                if any(cells):
+                    raw_rows.append((idx, cells))
             wb.close()
         except Exception as exc:
-            return [], [f'ไม่สามารถอ่านไฟล์ Excel ได้: {exc}']
+            return [], [f'ไม่สามารถอ่านไฟล์ Excel ได้: {exc}'], {}
     else:
-        return [], ['รองรับเฉพาะไฟล์ .xlsx หรือ .csv เท่านั้น']
+        return [], ['รองรับเฉพาะไฟล์ .xlsx หรือ .csv เท่านั้น'], {}
 
-    # กรองแถวว่างออก
-    raw_rows = [r for r in raw_rows if any(cell for cell in r)]
     if not raw_rows:
-        return [], ['ไม่พบข้อมูลในไฟล์']
+        return [], ['ไม่พบข้อมูลในไฟล์'], {}
 
-    # ตรวจแถวหัวตาราง
+    # ค้นหาแถวหัวตารางในช่วง 10 แถวแรกที่ไม่ว่าง (รองรับแถวหัวเรื่องด้านบนและคอลัมน์เรียงสลับกัน)
+    header_pos = None
+    best_resolved = []
+    best_score = -1
+    for pos, (_, cells) in enumerate(raw_rows[:10]):
+        resolved = [_resolve_recipient_header(c) for c in cells]
+        keys = {k for k in resolved if k}
+        if 'full_name' in keys or 'first_name' in keys or len(keys) >= 2:
+            score = len(keys) * 2 + (3 if ('full_name' in keys or 'first_name' in keys) else 0)
+            if score > best_score:
+                best_score = score
+                header_pos = pos
+                best_resolved = resolved
+                if 'full_name' in keys or 'first_name' in keys:
+                    break
+
     header_map = {}
-    first_row = raw_rows[0]
-    for idx, cell in enumerate(first_row):
-        key = _RECIPIENT_HEADER_ALIASES.get(cell.strip().lower())
-        if not key:
-            key = _RECIPIENT_HEADER_ALIASES.get(cell.strip())
-        if key and key not in header_map:
-            header_map[key] = idx
+    matched_columns = []
+    ignored_columns = []
+    if header_pos is not None:
+        header_cells = raw_rows[header_pos][1]
+        for idx, key in enumerate(best_resolved):
+            orig_h = header_cells[idx].strip() if idx < len(header_cells) else ''
+            if key and key not in header_map:
+                header_map[key] = idx
+                matched_columns.append({
+                    'col_letter': get_column_letter(idx + 1),
+                    'header': orig_h,
+                    'field': key,
+                    'label': _RECIPIENT_FIELD_LABELS_TH.get(key, key),
+                })
+            elif orig_h:
+                ignored_columns.append(f'{orig_h} (ข้าม)')
 
     has_header = bool(header_map)
-    data_rows = raw_rows[1:] if has_header else raw_rows
+    meta = {
+        'has_header': has_header,
+        'matched_columns': matched_columns,
+        'ignored_columns': ignored_columns,
+    }
+    if has_header and 'full_name' not in header_map and 'first_name' not in header_map:
+        return [], ['ไฟล์ขาดคอลัมน์ชื่อ-นามสกุล (รองรับหัวคอลัมน์ "ชื่อ-นามสกุล" หรือ "ชื่อ" + "นามสกุล")'], meta
+
+    data_rows = raw_rows[header_pos + 1:] if has_header else raw_rows
 
     parsed, errors = [], []
-    start_row_no = 2 if has_header else 1
-    for offset, r in enumerate(data_rows):
-        row_no = start_row_no + offset
+    for row_no, r in data_rows:
         if not any(r):
             continue
 
@@ -649,7 +867,7 @@ def parse_recipients_upload(uploaded_file, default_type=CertificateRecipient.TYP
                 ln = _get('last_name')
                 pref = _get('prefix')
                 if fn or ln:
-                    name_part = f'{pref}{fn}'.strip() if pref else fn
+                    name_part = f'{pref}{fn}'.strip() if (pref and not fn.startswith(pref)) else fn
                     full_name = f'{name_part} {ln}'.strip()
             school = _get('school_province')
             prov = _get('province')
@@ -684,4 +902,14 @@ def parse_recipients_upload(uploaded_file, default_type=CertificateRecipient.TYP
 
     if not parsed and not errors:
         errors.append('ไม่พบรายชื่อที่นำเข้าได้ในไฟล์')
+    return parsed, errors, meta
+
+
+def parse_recipients_upload(uploaded_file, default_type=CertificateRecipient.TYPE_LECTURER):
+    """
+    อ่านรายชื่อวิทยากร / คณะกรรมการ จากไฟล์ Excel (.xlsx) หรือ CSV (.csv)
+    คืนค่า (rows_list, errors_list) โดยแต่ละแถวมี keys:
+    {'recipient_type', 'full_name', 'school_province', 'description'}
+    """
+    parsed, errors, _ = parse_recipients_upload_with_meta(uploaded_file, default_type=default_type)
     return parsed, errors

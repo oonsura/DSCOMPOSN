@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ app_obj.title }}{% endblock %}
+{% block extra_css %}
+<style>
+  .cg-frame {
+    width: 100%;
+    min-height: 360px;
+    border: none;
+    display: block;
+    background: transparent;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <h4 class="mb-0"><i class="bi {{ app_obj.icon }} {{ app_obj.color_class }} me-2"></i>{{ app_obj.title }}</h4>
+</div>
+
+{% if rules_html_safe %}
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 py-2 d-flex justify-content-between align-items-center" style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#cgStuRules">
+    <span class="fw-bold small text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาเกม — {{ app_obj.title }}</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2">เปิดอ่าน / ซ่อน</span>
+  </div>
+  <div id="cgStuRules" class="collapse">
+    <div class="card-body small">{{ rules_html_safe|safe }}</div>
+  </div>
+</div>
+{% endif %}
+
+{% if sessions %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for s in sessions %}
+    <a href="?session={{ s.pk }}" class="btn btn-sm {% if active_session and s.pk == active_session.pk %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
+      {{ s.title }} <span class="badge bg-light text-dark ms-1">R{{ s.current_round }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if active_session %}
+<div id="cgStuWaitBanner" class="alert alert-warning py-2 d-none">
+  <i class="bi bi-hourglass-split me-2"></i><strong>เกมนี้เริ่มไปแล้ว</strong> คุณไม่ได้เข้าสู่ระบบตั้งแต่ต้นเกม กรุณารอเกมรอบถัดไป
+</div>
+<div id="cgStuError" class="alert alert-danger py-2 small d-none font-monospace"></div>
+<iframe id="cgStuFrame" class="cg-frame" sandbox="allow-scripts"></iframe>
+{% else %}
+<div class="alert alert-light border text-center py-4">ยังไม่มีรอบเกม {{ app_obj.title }} ที่เปิดให้เล่นในขณะนี้</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_session %}
+{{ initial_state|json_script:"cgStuInitialState" }}
+{{ student_code|json_script:"cgStuCodeData" }}
+<script src="/static/activities/dsgame_host.js"></script>
+<script>
+(function () {
+  var state = JSON.parse(document.getElementById('cgStuInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var stuCode = JSON.parse(document.getElementById('cgStuCodeData').textContent || '""');
+  var STATE_URL = "{% url 'activities:api_custom_game_state' active_session.pk %}";
+  var SUBMIT_URL = "{% url 'activities:api_custom_game_submit' active_session.pk %}";
+  var ACTION_URL = "{% url 'activities:api_custom_game_action' active_session.pk %}";
+  var CHAT_URL = "{% url 'activities:api_custom_game_chat' active_session.pk %}";
+
+  function getCookie(name) {
+    var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+    return m ? m.pop() : '';
+  }
+
+  function postJson(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data || !res.data.ok) {
+          throw new Error((res.data && res.data.error) || 'ส่งข้อมูลไม่สำเร็จ');
+        }
+        state = res.data;
+        currentRev = state.revision;
+        syncBanner();
+        host.pushState(state);
+        return state;
+      });
+  }
+
+  var waitBanner = document.getElementById('cgStuWaitBanner');
+  var frameEl = document.getElementById('cgStuFrame');
+  function syncBanner() {
+    var isWaitingLate = !!(state && state.waiting_next_game);
+    waitBanner.classList.toggle('d-none', !isWaitingLate);
+    frameEl.classList.toggle('d-none', isWaitingLate);
+  }
+  syncBanner();
+
+  var errBox = document.getElementById('cgStuError');
+  var host = DSGameHost.mountHost({
+    iframe: frameEl,
+    code: stuCode,
+    initialState: state,
+    onError: function (msg) {
+      errBox.classList.remove('d-none');
+      errBox.textContent = 'SDK Error: ' + msg;
+    },
+    onRpc: function (action, args) {
+      if (action === 'submit') return postJson(SUBMIT_URL, { payload: args.payload, round: args.round });
+      if (action === 'send_action') return postJson(ACTION_URL, { actionType: args.actionType, payload: args.payload, round: args.round });
+      if (action === 'send_chat') return postJson(CHAT_URL, { message: args.message });
+      return Promise.reject(new Error('Unsupported action: ' + action));
+    }
+  });
+
+  setInterval(function () {
+    if (document.hidden) return;
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) {
+          state = d; currentRev = d.revision;
+          syncBanner();
+          host.pushState(state);
+        }
+      }).catch(function () {});
+  }, 2200);
+})();
+</script>
+{% endif %}
+{% endblock %}

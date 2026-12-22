@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Mangoes -->
+  <path d="M44 26 C26 26, 17 45, 25 70 L59 70 C64 46, 59 26, 44 26 Z" fill="#f59e0b" stroke="#92400e" stroke-width="2.8"/>
+  <path d="M98 26 C81 26, 76 46, 81 70 L115 70 C123 45, 114 26, 98 26 Z" fill="#fbbf24" stroke="#92400e" stroke-width="2.8"/>
+  <path d="M71 14 C91 14, 99 34, 92 70 L50 70 C47 41, 51 14, 71 14 Z" fill="#fbbf24" stroke="#92400e" stroke-width="3"/>
+  <path d="M71 15 C84 16, 92 26, 91 40 C79 34, 63 35, 52 44 C53 28, 57 15, 71 15 Z" fill="#f97316" opacity="0.45"/>
+  <path d="M71 15 C80 6, 94 9, 89 18 C82 21, 75 18, 71 15 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.3"/>
+  <ellipse cx="61" cy="36" rx="5" ry="10" transform="rotate(14 61 36)" fill="#fef3c7" opacity="0.78"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

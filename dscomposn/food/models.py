@@ -93,6 +93,10 @@ class Attendance(SoftDeleteModel):
         verbose_name = 'เวลาเรียน'
         verbose_name_plural = 'เวลาเรียน'
         ordering = ['-date', 'session_period', 'user__camp1_code']
+        indexes = [
+            models.Index(fields=['academic_year', 'status'], name='idx_att_year_status'),
+            models.Index(fields=['date', 'session_period'], name='idx_att_date_period'),
+        ]
         constraints = [
             models.UniqueConstraint(fields=['user', 'date', 'session_period'], condition=models.Q(is_deleted=False),
                                     name='uniq_attendance_alive'),
@@ -144,19 +148,25 @@ def absence_count(user, academic_year=None):
     return qs.count()
 
 
-def warning_for(count):
+def warning_for(count, colors=None):
     """คืนค่า WarningColor ที่ตรงกับจำนวนครั้งที่ขาด (หรือ None)"""
     if count <= 0:
         return None
+    if colors is not None:
+        matched = [c for c in colors if c.min_absences <= count]
+        return max(matched, key=lambda c: (c.min_absences, -c.order)) if matched else None
     return WarningColor.objects.filter(min_absences__lte=count).order_by('-min_absences').first()
 
 
-def absence_status(user, academic_year=None, count=None):
-    setting = SystemSetting.get()
+def absence_status(user, academic_year=None, count=None, setting=None, colors=None):
+    yr = academic_year or current_year()
     if count is None:
-        count = absence_count(user, academic_year)
-    max_abs = setting.max_absences
-    warn = warning_for(count)
+        count = absence_count(user, yr)
+    if setting is not None:
+        max_abs = setting.max_absences
+    else:
+        max_abs = AcademicYearConfig.get_for_year(yr).max_absences
+    warn = warning_for(count, colors=colors)
     text = f'ขาดอบรม {count} จาก {max_abs} ภาคเวลา'
     near = max_abs > 1 and count == max_abs - 1
     if count >= max_abs:
@@ -167,6 +177,75 @@ def absence_status(user, academic_year=None, count=None):
         'count': count, 'max': max_abs, 'text': text, 'near_max': near, 'reached': count >= max_abs,
         'color': warn.color if warn else '', 'level': warn.name if warn else '',
     }
+
+
+class AcademicYearConfig(models.Model):
+    """การตั้งค่าเกณฑ์รายปีการศึกษา (แยกเป็นอิสระจาก SystemSetting กลาง)"""
+    academic_year = models.PositiveIntegerField('ปีการศึกษา', unique=True)
+    max_absences = models.PositiveIntegerField('ขาดอบรมสูงสุด (ภาคเวลา)', default=3)
+    passing_score = models.DecimalField('คะแนนเกณฑ์ผ่าน', max_digits=6, decimal_places=2, default=Decimal('60.00'))
+    max_qualified_count = models.PositiveIntegerField('จำนวนผู้ผ่านสูงสุด (0 = ไม่จำกัด)', default=0)
+    updated_at = models.DateTimeField('อัปเดตล่าสุด', auto_now=True)
+
+    class Meta:
+        verbose_name = 'เกณฑ์รายปีการศึกษา'
+        verbose_name_plural = 'เกณฑ์รายปีการศึกษา'
+        ordering = ['-academic_year']
+
+    def __str__(self):
+        return f'เกณฑ์ปี {self.academic_year}: ขาดสูงสุด {self.max_absences}, ผ่าน {self.passing_score}, รับ {self.max_qualified_count}'
+
+    @classmethod
+    def get_for_year(cls, year):
+        """คืนค่าเกณฑ์สำหรับปีการศึกษา (ให้สิทธิ์ค่า ScoreApproval เมื่ออนุมัติแล้ว -> AcademicYearConfig -> SystemSetting)"""
+        from types import SimpleNamespace
+        setting = SystemSetting.get()
+        try:
+            y = int(year or setting.current_academic_year)
+        except (TypeError, ValueError):
+            y = int(setting.current_academic_year)
+        cfg = cls.objects.filter(academic_year=y).first()
+        max_abs = cfg.max_absences if cfg else setting.max_absences
+        ps = cfg.passing_score if cfg else setting.passing_score
+        mq = cfg.max_qualified_count if cfg else setting.max_qualified_count
+        appr = ScoreApproval.objects.filter(academic_year=y, is_approved=True).first()
+        if appr:
+            ps = appr.passing_score
+            mq = appr.max_qualified_count
+        return SimpleNamespace(
+            academic_year=y,
+            max_absences=max_abs,
+            passing_score=ps,
+            max_qualified_count=mq,
+        )
+
+    @classmethod
+    def sync_for_year(cls, year, *, max_absences=None, passing_score=None, max_qualified_count=None):
+        """สร้างหรืออัปเดตเกณฑ์รายปีการศึกษา"""
+        setting = SystemSetting.get()
+        y = int(year)
+        cfg, created = cls.objects.get_or_create(
+            academic_year=y,
+            defaults={
+                'max_absences': setting.max_absences if max_absences is None else max_absences,
+                'passing_score': setting.passing_score if passing_score is None else passing_score,
+                'max_qualified_count': setting.max_qualified_count if max_qualified_count is None else max_qualified_count,
+            },
+        )
+        if not created:
+            changed = []
+            if max_absences is not None and cfg.max_absences != max_absences:
+                cfg.max_absences = max_absences
+                changed.append('max_absences')
+            if passing_score is not None and cfg.passing_score != passing_score:
+                cfg.passing_score = passing_score
+                changed.append('passing_score')
+            if max_qualified_count is not None and cfg.max_qualified_count != max_qualified_count:
+                cfg.max_qualified_count = max_qualified_count
+                changed.append('max_qualified_count')
+            if changed:
+                cfg.save(update_fields=changed + ['updated_at'])
+        return cfg
 
 
 # =============================================================================
@@ -258,9 +337,61 @@ class TrainingDate(models.Model):
         verbose_name = 'วันที่อบรม/วันสอบ'
         verbose_name_plural = 'วันที่อบรม/วันสอบ'
         ordering = ['date', 'id']
+        indexes = [
+            models.Index(fields=['academic_year', 'event_type', 'date'], name='idx_td_year_type_date'),
+        ]
 
     def __str__(self):
         return f'{self.date} ({self.get_event_type_display()}) {self.title}'
+
+
+class TrainingScheduleSlot(models.Model):
+    """ช่วงเวลาและรายละเอียดการอบรมในแต่ละวัน พร้อมวิทยากร (เลือกจาก DB ได้มากกว่า 1 คน)"""
+    training_date = models.ForeignKey(
+        TrainingDate, on_delete=models.CASCADE, related_name='schedule_slots', verbose_name='วันที่อบรม',
+    )
+    start_time = models.TimeField('เวลาเริ่ม')
+    end_time = models.TimeField('เวลาสิ้นสุด')
+    detail = models.CharField('รายละเอียด / หัวข้อการอบรม', max_length=255)
+    lecturers = models.ManyToManyField(
+        'CertificateRecipient', blank=True, related_name='training_schedule_slots',
+        verbose_name='วิทยากร (จากฐานข้อมูล)',
+    )
+    custom_lecturers = models.CharField('วิทยากรเพิ่มเติม (ระบุเอง)', max_length=255, blank=True, default='')
+    room_or_note = models.CharField('สถานที่ / หมายเหตุ', max_length=150, blank=True, default='')
+    sort_order = models.PositiveIntegerField('ลำดับ', default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ช่วงเวลาการอบรม'
+        verbose_name_plural = 'ช่วงเวลาการอบรม'
+        ordering = ['start_time', 'end_time', 'sort_order', 'id']
+
+    def __str__(self):
+        return f'{self.training_date.date} {self.time_range_display} - {self.detail}'
+
+    @property
+    def time_range_display(self):
+        st = self.start_time.strftime('%H:%M') if self.start_time else '--:--'
+        et = self.end_time.strftime('%H:%M') if self.end_time else '--:--'
+        return f'{st} - {et} น.'
+
+    @property
+    def lecturer_names_list(self):
+        names = []
+        seen = set()
+        for lec in self.lecturers.all():
+            nm = (lec.full_name or '').strip()
+            if nm and nm not in seen:
+                seen.add(nm)
+                names.append(nm)
+        for part in re.split(r'[,;\n]+', self.custom_lecturers or ''):
+            nm = part.strip()
+            if nm and nm not in seen:
+                seen.add(nm)
+                names.append(nm)
+        return names
 
 
 class ScoreCategory(models.Model):
@@ -362,6 +493,9 @@ class Score(SoftDeleteModel):
         verbose_name = 'คะแนน'
         verbose_name_plural = 'คะแนน'
         ordering = ['category__order', 'exam_no']
+        indexes = [
+            models.Index(fields=['category', 'exam_no'], name='idx_score_cat_exam'),
+        ]
         constraints = [
             models.UniqueConstraint(fields=['user', 'category', 'exam_no'], condition=models.Q(is_deleted=False),
                                     name='uniq_score_alive'),
@@ -371,26 +505,41 @@ class Score(SoftDeleteModel):
         return f'{self.user} {self.category.name} #{self.exam_no}: {self.score}/{self.max_score}'
 
 
-def total_score(user, academic_year=None, only_visible=False):
-    """คะแนนรวม = ผลรวมของ (score/max_score * weight) ของแต่ละหัวข้อใหญ่ (หรือหัวข้อที่ไม่มีหัวข้อใหญ่)
-    - กรณีหัวข้อใหญ่มีหัวข้อย่อย (subcategories):
-      - ถ้าหัวข้อย่อยมีน้ำหนัก (weight > 0) จะรวมตามน้ำหนักของแต่ละหัวข้อย่อย
-      - ถ้าหัวข้อย่อยทุกอันมี weight == 0 จะคิดจาก ผลรวมคะแนนที่ได้ของทุกหัวข้อย่อย / ผลรวมคะแนนเต็ม * น้ำหนักหัวข้อใหญ่
-    - กรณีไม่มีหัวข้อย่อย: คิดจากค่าเฉลี่ยของ (score/max_score) ในหมวดนั้น * weight
-    - หาก only_visible=True จะคำนวณและแสดงเฉพาะหมวดคะแนนที่เปิดแสดงผล (is_visible=True)"""
-    year = academic_year or current_year()
-    total = Decimal('0')
-    breakdown = []
+def _load_year_score_maps(year, user_ids=None, only_visible=False):
+    """โหลดหมวดคะแนนหลัก หมวดย่อย และคะแนนทั้งหมดของผู้ใช้ในปีการศึกษานั้นแบบ Batch (สูงสุด 3 Queries)"""
     main_qs = ScoreCategory.objects.filter(academic_year=year, parent__isnull=True).order_by('order', 'id')
     if only_visible:
         main_qs = main_qs.filter(is_visible=True)
+    main_cats = list(main_qs)
+    if not main_cats:
+        return [], {}, {}
 
-    for cat in main_qs:
-        sub_qs = cat.subcategories.all().order_by('order', 'id')
-        if only_visible:
-            sub_qs = sub_qs.filter(is_visible=True)
-        subs = list(sub_qs)
+    main_ids = [c.pk for c in main_cats]
+    sub_qs = ScoreCategory.objects.filter(parent_id__in=main_ids).order_by('order', 'id')
+    if only_visible:
+        sub_qs = sub_qs.filter(is_visible=True)
+    subs_by_parent = {}
+    all_cat_ids = set(main_ids)
+    for sc in sub_qs:
+        subs_by_parent.setdefault(sc.parent_id, []).append(sc)
+        all_cat_ids.add(sc.pk)
 
+    scores_by_user_cat = {}
+    if user_ids is None or len(user_ids) > 0:
+        score_qs = Score.objects.filter(category_id__in=all_cat_ids)
+        if user_ids is not None:
+            score_qs = score_qs.filter(user_id__in=user_ids)
+        for s in score_qs:
+            scores_by_user_cat.setdefault((s.user_id, s.category_id), []).append(s)
+
+    return main_cats, subs_by_parent, scores_by_user_cat
+
+
+def _compute_total_score_from_maps(user_id, main_cats, subs_by_parent, scores_by_user_cat):
+    total = Decimal('0')
+    breakdown = []
+    for cat in main_cats:
+        subs = subs_by_parent.get(cat.pk, [])
         if subs:
             sub_items = []
             earned_sum = Decimal('0')
@@ -398,7 +547,7 @@ def total_score(user, academic_year=None, only_visible=False):
             has_any_score = False
 
             for idx_sub, sc in enumerate(subs, 1):
-                sc_scores = list(Score.objects.filter(user=user, category=sc))
+                sc_scores = list(scores_by_user_cat.get((user_id, sc.pk), []))
                 sub_max = sc.default_max_score or sc.weight or Decimal('100')
                 if sc_scores:
                     has_any_score = True
@@ -437,7 +586,7 @@ def total_score(user, academic_year=None, only_visible=False):
                 'weighted': weighted.quantize(Decimal('0.01')) if weighted is not None else None,
             })
         else:
-            scores = list(Score.objects.filter(user=user, category=cat))
+            scores = list(scores_by_user_cat.get((user_id, cat.pk), []))
             if scores:
                 ratios = [(s.score / s.max_score) if s.max_score else Decimal('0') for s in scores]
                 ratio = sum(ratios) / len(ratios)
@@ -454,6 +603,19 @@ def total_score(user, academic_year=None, only_visible=False):
                 'weighted': weighted.quantize(Decimal('0.01')) if weighted is not None else None,
             })
     return total.quantize(Decimal('0.01')), breakdown
+
+
+def total_score(user, academic_year=None, only_visible=False):
+    """คะแนนรวม = ผลรวมของ (score/max_score * weight) ของแต่ละหัวข้อใหญ่ (หรือหัวข้อที่ไม่มีหัวข้อใหญ่)
+    - กรณีหัวข้อใหญ่มีหัวข้อย่อย (subcategories):
+      - คิดจาก ผลรวมคะแนนที่ได้ของทุกหัวข้อย่อย / ผลรวมคะแนนเต็ม * น้ำหนักหัวข้อใหญ่
+    - กรณีไม่มีหัวข้อย่อย: คิดจากค่าเฉลี่ยของ (score/max_score) ในหมวดนั้น * weight
+    - หาก only_visible=True จะคำนวณและแสดงเฉพาะหมวดคะแนนที่เปิดแสดงผล (is_visible=True)"""
+    year = academic_year or current_year()
+    main_cats, subs_by_parent, scores_by_user_cat = _load_year_score_maps(
+        year, user_ids=[user.pk], only_visible=only_visible,
+    )
+    return _compute_total_score_from_maps(user.pk, main_cats, subs_by_parent, scores_by_user_cat)
 
 
 # =============================================================================
@@ -503,7 +665,7 @@ def approved_years_set():
 
 def camp2_code_year(code):
     """ดึงปีการศึกษา (พ.ศ.) จากรหัสค่าย 2 เช่น '69KM01' -> 2569 (หรือ None หากไม่ตรงรูปแบบ)"""
-    m = re.match(r'^(\d{2})KM', str(code or '').strip(), re.IGNORECASE)
+    m = re.match(r'^(\d{2})(?:KM|DS)', str(code or '').strip(), re.IGNORECASE)
     return (2500 + int(m.group(1))) if m else None
 
 
@@ -526,6 +688,48 @@ def user_approved_years(user):
     candidate_years.update(UseRecord.objects.filter(user=user, is_used=True).values_list('academic_year', flat=True))
     candidate_years.update(QualificationResult.objects.filter(user=user).values_list('academic_year', flat=True))
     return sorted(candidate_years & appr_years)
+
+
+def locked_user_ids_for(users):
+    """ตรวจแบบ Bulk ว่าผู้ใช้ในรายการใดบ้างที่ผูกกับปีการศึกษาที่อนุมัติประกาศผลแล้ว (คืน set of user_id)"""
+    from composn.models import UseRecord, User
+    appr_years = approved_years_set()
+    if not appr_years:
+        return set()
+    member_list = [u for u in users if u and getattr(u, 'role', '') == User.ROLE_MEMBER]
+    if not member_list:
+        return set()
+    locked_ids = set()
+    remaining_ids = []
+    for u in member_list:
+        hit = False
+        for y in (getattr(u, 'academic_year', None), getattr(u, 'base_academic_year', None),
+                  camp2_code_year(getattr(u, 'camp2_code', None))):
+            if y:
+                try:
+                    if int(y) in appr_years:
+                        hit = True
+                        break
+                except (TypeError, ValueError):
+                    pass
+        if hit:
+            locked_ids.add(u.pk)
+        else:
+            remaining_ids.append(u.pk)
+    if remaining_ids:
+        locked_ids.update(
+            UseRecord.objects.filter(
+                user_id__in=remaining_ids, is_used=True, academic_year__in=appr_years
+            ).values_list('user_id', flat=True)
+        )
+        still_ids = [uid for uid in remaining_ids if uid not in locked_ids]
+        if still_ids:
+            locked_ids.update(
+                QualificationResult.objects.filter(
+                    user_id__in=still_ids, academic_year__in=appr_years
+                ).values_list('user_id', flat=True)
+            )
+    return locked_ids
 
 
 class QualificationResult(models.Model):
@@ -552,48 +756,33 @@ class QualificationResult(models.Model):
 
 def is_current_camp_student(user, year):
     """ตรวจสอบว่าเป็นนักเรียนปัจจุบันของปีการศึกษานั้นหรือไม่ (ไม่ใช่นักเรียนใช้สิทธิ์)"""
-    from composn.models import UseRecord, User
-    if not user or getattr(user, 'role', '') != User.ROLE_MEMBER:
-        return False
-    year_int = int(year)
-    # ถ้ามีประวัติการใช้สิทธิ์ในปีนี้ = เป็นนักเรียนใช้สิทธิ์
-    if UseRecord.objects.filter(user=user, academic_year=year_int, is_used=True).exists():
-        return False
-    # ตรวจสอบว่าเป็นรุ่นปีนั้น
-    yy = f'{year_int % 100:02d}'
-    code = (getattr(user, 'camp1_code', '') or '').upper()
-    return bool(code.startswith(yy) or (getattr(user, 'academic_year', None) == year_int) or (getattr(user, 'base_academic_year', None) == year_int))
+    from composn.roster import is_current_cohort_user
+    return is_current_cohort_user(user, year, exclude_rights=True)
 
 
 def score_members_for_year(year):
-    """นักเรียนที่อยู่ในการคิดคะแนนของปีการศึกษา: นักเรียนรุ่นปีนั้น + ผู้ใช้สิทธิ์ปีนั้น (เรียงนักเรียนปัจจุบันก่อน ตามด้วยนักเรียนใช้สิทธิ์)"""
-    from composn.models import UseRecord, User
-    year_int = int(year)
-    yy = f'{year_int % 100:02d}'
-    used_ids = set(UseRecord.objects.filter(academic_year=year_int, is_used=True).values_list('user_id', flat=True))
-    is_current_q = ~models.Q(pk__in=used_ids) & (models.Q(camp1_code__istartswith=yy) | models.Q(academic_year=year_int))
-    qs = User.objects.filter(role=User.ROLE_MEMBER, is_active=True).filter(
-        (models.Q(camp1_code__istartswith=yy) | models.Q(academic_year=year_int)) | models.Q(pk__in=used_ids)
-    ).annotate(
-        cohort_order=models.Case(
-            models.When(is_current_q, then=models.Value(0)),
-            default=models.Value(1),
-            output_field=models.IntegerField(),
-        )
-    ).order_by('cohort_order', 'camp1_code')
-    return qs, used_ids
+    """นักเรียนที่อยู่ในการคิดคะแนนของปีการศึกษา: นักเรียนรุ่นปีนั้น + ผู้ใช้สิทธิ์ค่าย 1 ปีนั้น (เรียงนักเรียนปัจจุบันก่อน ตามด้วยนักเรียนใช้สิทธิ์)"""
+    from composn.roster import camp_members_for_year
+    return camp_members_for_year(year, camp_level=1, require_active=True)
 
 
 def compute_year_ranking(year, members=None, passing_score=None, max_qualified_count=None, only_visible=True):
-    """คำนวณคะแนนรวม อันดับ และผลผ่านการคัดเลือกของปีการศึกษา"""
-    setting = SystemSetting.get()
+    """คำนวณคะแนนรวม อันดับ และผลผ่านการคัดเลือกของปีการศึกษา (Batch Query ป้องกัน N+1)"""
+    cfg = AcademicYearConfig.get_for_year(year)
     if members is None:
-        members, _ = score_members_for_year(year)
-    ps = setting.passing_score if passing_score is None else passing_score
-    mq = setting.max_qualified_count if max_qualified_count is None else max_qualified_count
+        members_qs, _ = score_members_for_year(year)
+        members_list = list(members_qs)
+    else:
+        members_list = list(members)
+    ps = cfg.passing_score if passing_score is None else passing_score
+    mq = cfg.max_qualified_count if max_qualified_count is None else max_qualified_count
+    member_ids = [m.pk for m in members_list]
+    main_cats, subs_by_parent, scores_by_user_cat = _load_year_score_maps(
+        year, user_ids=member_ids, only_visible=only_visible,
+    )
     rows = []
-    for m in members:
-        total, breakdown = total_score(m, year, only_visible=only_visible)
+    for m in members_list:
+        total, breakdown = _compute_total_score_from_maps(m.pk, main_cats, subs_by_parent, scores_by_user_cat)
         rows.append({'user': m, 'total': total, 'breakdown': breakdown})
     rows.sort(key=lambda r: (-r['total'], r['user'].camp1_code))
     for rank, r in enumerate(rows, start=1):
@@ -620,7 +809,7 @@ def sort_announcement_rows(rows, year, used_records=None):
     if used_records is None:
         used_records = {
             ur.user_id: ur.rights_code
-            for ur in UseRecord.objects.filter(academic_year=year_int, is_used=True)
+            for ur in UseRecord.objects.filter(academic_year=year_int, camp_level=1, is_used=True)
         }
     yy = f'{year_int % 100:02d}'
 
@@ -641,19 +830,17 @@ def sort_announcement_rows(rows, year, used_records=None):
 
 def approve_year_scores(year, admin):
     """Admin อนุมัติประกาศผลคะแนนปีการศึกษา: บันทึกผลคะแนนรวม/อันดับ/ผลการคัดเลือกเข้าค่าย 2 ของทุกคน
-    และกำหนดรหัสค่าย 2 ให้กับนักเรียนที่ผ่านการคัดเลือกเข้าค่าย 2 ตามที่ระบบทำประกาศ (เช่น 69KM01, 69KM02, ...)
+    (ยังไม่กำหนดเลขประจำตัวค่าย 2 — ไปกำหนดในเมนูจัดการค่าย 2 หลังยืนยันสิทธิ์เสร็จสิ้น)
     """
     from django.db import transaction
-    from composn.models import User
-    setting = SystemSetting.get()
     year = int(year)
-    rows = compute_year_ranking(year)
-    prefix = f'{str(year)[-2:]}KM'
+    cfg = AcademicYearConfig.get_for_year(year)
+    rows = compute_year_ranking(year, passing_score=cfg.passing_score, max_qualified_count=cfg.max_qualified_count)
     with transaction.atomic():
         appr, _ = ScoreApproval.objects.get_or_create(academic_year=year)
         appr.is_approved = True
-        appr.passing_score = setting.passing_score
-        appr.max_qualified_count = setting.max_qualified_count
+        appr.passing_score = cfg.passing_score
+        appr.max_qualified_count = cfg.max_qualified_count
         appr.approved_by = admin
         appr.approved_at = timezone.now()
         appr.save()
@@ -663,30 +850,118 @@ def approve_year_scores(year, admin):
                                 passed=r['passed'])
             for r in rows
         ])
-
-        # เคลียร์รหัสค่าย 2 ของปีนี้ก่อน เพื่อป้องกัน unique constraint ชนกันกรณีสลับอันดับ
-        User.objects.filter(camp2_code__startswith=prefix).update(camp2_code=None)
-
-        # มอบรหัสค่าย 2 ให้กับนักเรียนที่ผ่านการคัดเลือกเข้าค่าย 2 ตามลำดับประกาศผล
-        passed_rows = sort_announcement_rows([r for r in rows if r['passed']], year)
-        for idx, r in enumerate(passed_rows, start=1):
-            km_code = f'{prefix}{idx:02d}'
-            u = r['user']
-            u.camp2_code = km_code
-            u.save(update_fields=['camp2_code'])
-            r['camp2_code'] = km_code
-
     return appr, rows
 
 
 def unapprove_year_scores(year):
     from django.db import transaction
-    from composn.models import User
+    from .services import FoodError
     year_int = int(year)
-    prefix = f'{str(year_int)[-2:]}KM'
     with transaction.atomic():
-        User.objects.filter(camp2_code__startswith=prefix).update(camp2_code=None)
+        wf = Camp2Workflow.objects.select_for_update().filter(academic_year=year_int).first()
+        if wf and wf.codes_assigned:
+            raise FoodError(
+                'ไม่สามารถยกเลิกประกาศผลได้ กรุณายกเลิกขั้นตอนในเมนู "จัดการค่าย 2" ตามลำดับ: '
+                '1.3 (กำหนดเลขประจำตัวค่าย 2) → 1.2 (พิจารณาเพิ่มเติม) → 1.1 (ยืนยันสิทธิ์) ก่อน'
+            )
+        has_extra = bool(
+            (wf and wf.extra_opened)
+            or Camp2Candidate.objects.filter(academic_year=year_int, source=Camp2Candidate.SOURCE_EXTRA).exists()
+        )
+        if has_extra:
+            raise FoodError(
+                'ไม่สามารถยกเลิกประกาศผลได้ กรุณายกเลิกขั้นตอนในเมนู "จัดการค่าย 2" ตามลำดับ: '
+                '1.2 (พิจารณาเพิ่มเติม) → 1.1 (ยืนยันสิทธิ์) ก่อน'
+            )
+        if (wf and wf.confirmation_opened) or Camp2Candidate.objects.filter(academic_year=year_int).exists():
+            raise FoodError(
+                'ไม่สามารถยกเลิกประกาศผลได้ กรุณายกเลิกขั้นตอน 1.1 (ยืนยันสิทธิ์) ในเมนู "จัดการค่าย 2" ก่อน'
+            )
         ScoreApproval.objects.filter(academic_year=year_int).update(is_approved=False)
+
+
+class Camp2Workflow(models.Model):
+    """สถานะขั้นตอนการจัดการค่าย 2 ประจำปีการศึกษา (1.1 ยืนยันสิทธิ์ -> 1.2 เพิ่มเติม -> 1.3 กำหนดรหัสค่าย 2)"""
+    academic_year = models.IntegerField('ปีการศึกษา', unique=True, db_index=True)
+    confirmation_opened = models.BooleanField('เปิดยืนยันสิทธิ์ (1.1)', default=False)
+    confirmation_opened_at = models.DateTimeField('เปิดยืนยันสิทธิ์เมื่อ', null=True, blank=True)
+    confirmation_opened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='เปิดยืนยันสิทธิ์โดย',
+    )
+    extra_opened = models.BooleanField('พิจารณาเข้าค่าย 2 เพิ่มเติม (1.2)', default=False)
+    extra_opened_at = models.DateTimeField('พิจารณาเพิ่มเติมเมื่อ', null=True, blank=True)
+    extra_opened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='พิจารณาเพิ่มเติมโดย',
+    )
+    codes_assigned = models.BooleanField('กำหนดเลขประจำตัวค่าย 2 แล้ว (1.3)', default=False)
+    codes_assigned_at = models.DateTimeField('กำหนดรหัสเมื่อ', null=True, blank=True)
+    codes_assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='กำหนดรหัสโดย',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ขั้นตอนจัดการค่าย 2'
+        verbose_name_plural = 'ขั้นตอนจัดการค่าย 2'
+        ordering = ['-academic_year']
+
+    def __str__(self):
+        return f'จัดการค่าย 2 ปี {self.academic_year}'
+
+
+class Camp2Candidate(models.Model):
+    """รายชื่อนักเรียนที่ผ่านคัดเลือก/พิจารณาเพิ่มเติมเข้าค่าย 2 พร้อมสถานะยืนยันสิทธิ์และเลขประจำตัวค่าย 2"""
+    SOURCE_INITIAL = 'initial'
+    SOURCE_EXTRA = 'extra'
+    SOURCE_CHOICES = [
+        (SOURCE_INITIAL, 'ประกาศผลรอบแรก'),
+        (SOURCE_EXTRA, 'พิจารณาเพิ่มเติม'),
+    ]
+    STATUS_PENDING = 'pending'
+    STATUS_CONFIRMED = 'confirmed'
+    STATUS_WAIVED = 'waived'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'ยังไม่ยืนยันสิทธิ์'),
+        (STATUS_CONFIRMED, 'ยืนยันเข้าอบรม'),
+        (STATUS_WAIVED, 'ขอสละสิทธิ์'),
+    ]
+
+    academic_year = models.IntegerField('ปีการศึกษา', db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='camp2_candidates', verbose_name='นักเรียน',
+    )
+    source = models.CharField('ที่มา', max_length=15, choices=SOURCE_CHOICES, default=SOURCE_INITIAL)
+    status = models.CharField('สถานะยืนยันสิทธิ์', max_length=15, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    assigned_camp2_code = models.CharField('เลขประจำตัวค่าย 2', max_length=10, blank=True, default='')
+    note = models.CharField('หมายเหตุ', max_length=255, blank=True, default='')
+    responded_at = models.DateTimeField('ยืนยันเมื่อ', null=True, blank=True)
+    responded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='ดำเนินการโดย',
+    )
+    added_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='เพิ่มโดย',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ผู้มีสิทธิ์ยืนยันเข้าค่าย 2'
+        verbose_name_plural = 'ผู้มีสิทธิ์ยืนยันเข้าค่าย 2'
+        ordering = ['academic_year', 'user__camp1_code']
+        indexes = [
+            models.Index(fields=['academic_year', 'status'], name='idx_camp2_cand_yr_status'),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['academic_year', 'user'], name='uniq_camp2_cand_year_user'),
+        ]
+
+    def __str__(self):
+        return f'{self.user} ปี {self.academic_year} ({self.get_source_display()} - {self.get_status_display()})'
 
 
 def member_year_results(user):
@@ -726,6 +1001,8 @@ def member_year_results(user):
             'total': None,
             'breakdown': [],
             'result': None,
+            'camp2_workflow': None,
+            'camp2_candidate': None,
             'absence': None,
             'attendances': [],
             'att_days': [],
@@ -828,6 +1105,8 @@ def member_year_results(user):
                 b['pct'] = min(100.0, round(float(b['weighted']) * 100.0 / w_val, 1)) if (b['weighted'] is not None and w_val > 0) else 0.0
         if approved and item['show_scores']:
             item['result'] = QualificationResult.objects.filter(academic_year=year, user=user).first()
+            item['camp2_workflow'] = Camp2Workflow.objects.filter(academic_year=year).first()
+            item['camp2_candidate'] = Camp2Candidate.objects.filter(academic_year=year, user=user).first()
             item['show_result'] = True
         if item['show_result']:
             item['show_exam_status'] = True
@@ -883,6 +1162,9 @@ class FoodOrder(models.Model):
         verbose_name = 'รายการสั่งอาหาร'
         verbose_name_plural = 'รายการสั่งอาหาร'
         ordering = ['-food_date', '-created_at']
+        indexes = [
+            models.Index(fields=['academic_year', 'edit_toggle_open', 'food_date'], name='idx_foodord_yr_open_dt'),
+        ]
 
     def __str__(self):
         return f'{self.food_date} - {self.restaurant_name}'
@@ -919,16 +1201,18 @@ class FoodOrder(models.Model):
         if self.scope != self.SCOPE_ALL and self.scope != (user.camp_center or ''):
             return False
         if user.role == 'member':
+            from composn.models import UseRecord
+            from composn.roster import is_current_cohort_user
             cur_y = int(year if year is not None else current_year())
             if self.academic_year != cur_y:
                 return False
-            yy = f'{cur_y % 100:02d}'
-            is_current = user.camp1_code.upper().startswith(yy) or (user.academic_year == cur_y)
             if is_rights_user is None:
-                from composn.models import UseRecord
                 is_rights_user = UseRecord.objects.filter(
                     user=user, academic_year=cur_y, is_used=True
                 ).exists()
+            is_current = is_current_cohort_user(
+                user, cur_y, exclude_rights=True, is_rights_user=is_rights_user,
+            )
             allowed = (self.allow_current_students and is_current) or (self.allow_rights_students and is_rights_user)
             if not allowed:
                 return False
@@ -977,6 +1261,9 @@ class FoodSelection(models.Model):
         verbose_name = 'การเลือกอาหาร'
         verbose_name_plural = 'การเลือกอาหาร'
         unique_together = [['food_order', 'food_menu', 'user']]
+        indexes = [
+            models.Index(fields=['user', 'food_order'], name='idx_foodsel_user_order'),
+        ]
 
     def save(self, *args, **kwargs):
         if self.user and not self.camp_code_snapshot:
@@ -1019,16 +1306,18 @@ class CampSurvey(models.Model):
 
     def is_visible_to(self, user, year=None, is_rights_user=None):
         if user.role == 'member':
+            from composn.models import UseRecord
+            from composn.roster import is_current_cohort_user
             cur_y = int(year if year is not None else current_year())
             if self.academic_year != cur_y:
                 return False
-            yy = f'{cur_y % 100:02d}'
-            is_current = user.camp1_code.upper().startswith(yy) or (user.academic_year == cur_y)
             if is_rights_user is None:
-                from composn.models import UseRecord
                 is_rights_user = UseRecord.objects.filter(
                     user=user, academic_year=cur_y, is_used=True
                 ).exists()
+            is_current = is_current_cohort_user(
+                user, cur_y, exclude_rights=True, is_rights_user=is_rights_user,
+            )
             allowed = (self.allow_current_students and is_current) or (self.allow_rights_students and is_rights_user)
             if not allowed:
                 return False
@@ -1089,8 +1378,8 @@ class CampSurveyAnswer(models.Model):
 
 def build_survey_summary(survey):
     """สรุปผลคำตอบของแบบสอบถามเพื่อแสดงบน Dashboard และหน้าสรุปภาพรวมการสั่งอาหาร"""
-    questions = list(survey.questions.all().order_by('sort_order', 'id'))
-    all_answers = list(survey.answers.select_related('user').all())
+    questions = sorted(survey.questions.all(), key=lambda q: (q.sort_order, q.id))
+    all_answers = list(survey.answers.all())
     respondents = {a.user_id for a in all_answers if (a.answer_text or '').strip()}
     total_respondents = len(respondents)
 
@@ -1413,6 +1702,7 @@ class CertificateRecord(models.Model):
     description = models.TextField('รายละเอียดเกียรติบัตร', blank=True)
     issued_date_text = models.CharField('ให้ไว้ ณ วันที่', max_length=255, blank=True)
     is_revoked = models.BooleanField('ยกเลิกแล้ว', default=False)
+    pdf_opened_at = models.DateTimeField('เปิดไฟล์ PDF ครั้งล่าสุด', null=True, blank=True)
     issued_at = models.DateTimeField('ออกเมื่อ', auto_now_add=True)
     updated_at = models.DateTimeField('อัปเดตล่าสุด', auto_now=True)
 
@@ -1420,15 +1710,44 @@ class CertificateRecord(models.Model):
         verbose_name = 'ทะเบียนเกียรติบัตรตรวจสอบได้'
         verbose_name_plural = 'ทะเบียนเกียรติบัตรตรวจสอบได้'
         ordering = ['-academic_year', '-issued_at', 'ref_code']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['academic_year', 'recipient_type', 'user'],
+                condition=models.Q(user__isnull=False),
+                name='uniq_cert_year_type_user',
+            ),
+            models.UniqueConstraint(
+                fields=['academic_year', 'recipient'],
+                condition=models.Q(recipient__isnull=False),
+                name='uniq_cert_year_recipient',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.ref_code} - {self.full_name} ({self.academic_year})'
 
     @classmethod
+    def mark_opened(cls, year, user=None, recipient=None):
+        """บันทึกว่ามีการเปิดไฟล์ PDF แล้ว (ไอคอน PDF เปลี่ยนจากสีแดงเป็นเทาเข้ม)"""
+        qs = cls.objects.filter(academic_year=year)
+        if user is not None:
+            qs = qs.filter(user=user)
+        elif recipient is not None:
+            qs = qs.filter(recipient=recipient)
+        else:
+            return 0
+        return qs.update(pdf_opened_at=timezone.now())
+
+    @classmethod
+    def reset_opened(cls, year):
+        """รีเซ็ตสถานะ 'เปิดแล้ว' ของทุกใบในปีการศึกษา (ใช้เมื่อปิดการแสดงเกียรติบัตร)"""
+        return cls.objects.filter(academic_year=year).update(pdf_opened_at=None)
+
+    @classmethod
     def _generate_ref_code(cls, year, prefix_letter, ident):
         ident_clean = re.sub(r'[^A-Z0-9]', '', str(ident).upper())[:12] or '0000'
         while True:
-            tok = secrets.token_hex(3).upper()
+            tok = secrets.token_hex(6).upper()
             code = f'DSPOSN-{year}-{prefix_letter}-{ident_clean}-{tok}'
             if not cls.objects.filter(ref_code=code).exists():
                 return code
@@ -1436,6 +1755,7 @@ class CertificateRecord(models.Model):
     @classmethod
     def issue_for_student(cls, user, year, cert_setting=None):
         """ออกหรืออัปเดตทะเบียนเกียรติบัตรนักเรียนโดยคง ref_code เดิมไว้เสมอ"""
+        from django.db import transaction
         cs = cert_setting or CertificateSetting.get()
         full_name = (user.get_full_name() or '')[:200]
         school_province = (cs.format_student_school(user.school_name) or '')[:255]
@@ -1443,41 +1763,43 @@ class CertificateRecord(models.Model):
         issued_date_text = (cs.render_text(cs.line4_text, year) or '')[:255]
         camp_code = (getattr(user, 'camp1_code', '') or '')[:50]
 
-        existing = cls.objects.filter(
-            academic_year=year, recipient_type=cls.TYPE_STUDENT, user=user
-        ).first()
-        if existing:
-            changed = []
-            for fld, val in (
-                ('camp_code', camp_code),
-                ('full_name', full_name),
-                ('school_province', school_province),
-                ('description', description),
-                ('issued_date_text', issued_date_text),
-            ):
-                if getattr(existing, fld) != val:
-                    setattr(existing, fld, val)
-                    changed.append(fld)
-            if changed:
-                existing.save(update_fields=changed + ['updated_at'])
-            return existing
+        with transaction.atomic():
+            existing = cls.objects.select_for_update().filter(
+                academic_year=year, recipient_type=cls.TYPE_STUDENT, user=user
+            ).first()
+            if existing:
+                changed = []
+                for fld, val in (
+                    ('camp_code', camp_code),
+                    ('full_name', full_name),
+                    ('school_province', school_province),
+                    ('description', description),
+                    ('issued_date_text', issued_date_text),
+                ):
+                    if getattr(existing, fld) != val:
+                        setattr(existing, fld, val)
+                        changed.append(fld)
+                if changed:
+                    existing.save(update_fields=changed + ['updated_at'])
+                return existing
 
-        ref_code = cls._generate_ref_code(year, 'S', camp_code or f'{user.pk:04d}')
-        return cls.objects.create(
-            ref_code=ref_code,
-            academic_year=year,
-            recipient_type=cls.TYPE_STUDENT,
-            user=user,
-            camp_code=camp_code,
-            full_name=full_name,
-            school_province=school_province,
-            description=description,
-            issued_date_text=issued_date_text,
-        )
+            ref_code = cls._generate_ref_code(year, 'S', camp_code or f'{user.pk:04d}')
+            return cls.objects.create(
+                ref_code=ref_code,
+                academic_year=year,
+                recipient_type=cls.TYPE_STUDENT,
+                user=user,
+                camp_code=camp_code,
+                full_name=full_name,
+                school_province=school_province,
+                description=description,
+                issued_date_text=issued_date_text,
+            )
 
     @classmethod
     def issue_for_recipient(cls, recipient, cert_setting=None):
         """ออกหรืออัปเดตทะเบียนเกียรติบัตรวิทยากร/คณะกรรมการโดยคง ref_code เดิมไว้เสมอ"""
+        from django.db import transaction
         cs = cert_setting or CertificateSetting.get()
         year = recipient.academic_year
         prefix = 'L' if recipient.recipient_type == CertificateRecipient.TYPE_LECTURER else 'C'
@@ -1486,34 +1808,35 @@ class CertificateRecord(models.Model):
         description = cs.render_text(recipient.resolved_description(cs), year)
         issued_date_text = (cs.render_text(cs.line4_text, year) or '')[:255]
 
-        existing = cls.objects.filter(academic_year=year, recipient=recipient).first()
-        if existing:
-            changed = []
-            for fld, val in (
-                ('recipient_type', recipient.recipient_type),
-                ('full_name', full_name),
-                ('school_province', school_province),
-                ('description', description),
-                ('issued_date_text', issued_date_text),
-            ):
-                if getattr(existing, fld) != val:
-                    setattr(existing, fld, val)
-                    changed.append(fld)
-            if changed:
-                existing.save(update_fields=changed + ['updated_at'])
-            return existing
+        with transaction.atomic():
+            existing = cls.objects.select_for_update().filter(academic_year=year, recipient=recipient).first()
+            if existing:
+                changed = []
+                for fld, val in (
+                    ('recipient_type', recipient.recipient_type),
+                    ('full_name', full_name),
+                    ('school_province', school_province),
+                    ('description', description),
+                    ('issued_date_text', issued_date_text),
+                ):
+                    if getattr(existing, fld) != val:
+                        setattr(existing, fld, val)
+                        changed.append(fld)
+                if changed:
+                    existing.save(update_fields=changed + ['updated_at'])
+                return existing
 
-        ref_code = cls._generate_ref_code(year, prefix, f'{recipient.pk:04d}')
-        return cls.objects.create(
-            ref_code=ref_code,
-            academic_year=year,
-            recipient_type=recipient.recipient_type,
-            recipient=recipient,
-            full_name=full_name,
-            school_province=school_province,
-            description=description,
-            issued_date_text=issued_date_text,
-        )
+            ref_code = cls._generate_ref_code(year, prefix, f'{recipient.pk:04d}')
+            return cls.objects.create(
+                ref_code=ref_code,
+                academic_year=year,
+                recipient_type=recipient.recipient_type,
+                recipient=recipient,
+                full_name=full_name,
+                school_province=school_province,
+                description=description,
+                issued_date_text=issued_date_text,
+            )
 
 
 # =============================================================================
@@ -1667,7 +1990,9 @@ class ExamSeatingPlan(models.Model):
 
     @property
     def effective_period_display(self):
-        if self.training_date_id:
+        if self.training_date_id and (
+            not self.session_period or self.session_period == self.training_date.exam_period
+        ):
             return self.training_date.get_exam_period_display()
         return self.get_session_period_display()
 
@@ -1769,6 +2094,10 @@ class ExamSeatAssignment(models.Model):
         verbose_name = 'การจัดที่นั่งสอบ'
         verbose_name_plural = 'การจัดที่นั่งสอบ'
         ordering = ['plan_room', 'seat__block_index', 'seat__row_index', 'seat__col_index']
+        indexes = [
+            models.Index(fields=['user', 'status'], name='idx_examseat_user_status'),
+            models.Index(fields=['plan', 'status'], name='idx_examseat_plan_status'),
+        ]
         constraints = [
             models.UniqueConstraint(fields=['plan_room', 'seat'], name='uniq_exam_plan_room_seat'),
             models.UniqueConstraint(

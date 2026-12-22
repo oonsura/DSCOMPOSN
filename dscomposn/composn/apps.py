@@ -15,6 +15,8 @@ def _configure_sqlite_wal(sender, connection, **kwargs):
         cursor.execute('PRAGMA synchronous=NORMAL;')
         cursor.execute('PRAGMA busy_timeout=30000;')
         cursor.execute('PRAGMA cache_size=-16000;')
+        cursor.execute('PRAGMA temp_store=MEMORY;')
+        cursor.execute('PRAGMA mmap_size=134217728;')
         cursor.execute('PRAGMA foreign_keys=ON;')
 
 

@@ -1,0 +1,35 @@
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#mlRulesCollapse" aria-expanded="{% if rules_open %}true{% else %}false{% endif %}">
+    <span class="fw-bold text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาและคู่มือการใช้งาน — เกม MasterLogic</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"><i class="bi bi-chevron-down me-1"></i>เปิดอ่านกติกา / ซ่อน</span>
+  </div>
+  <div id="mlRulesCollapse" class="collapse {% if rules_open %}show{% endif %}">
+    <div class="card-body small lh-lg">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'staff' %}border-primary bg-primary bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-person-workspace me-1"></i>สำหรับครูผู้สอน</h6>
+            <ul class="mb-0 ps-3">
+              <li>ออกโจทย์รหัสหมุดสีลับความยาว <strong>4 – 6 ช่อง</strong> จากหมุดสี <strong>8 สี</strong> (แดง, น้ำเงิน, เหลือง, เขียว, ม่วง, ชมพู, ขาว, ส้ม) โดยเลือก<strong>วางสีซ้ำได้</strong>หรือสุ่มโจทย์อัตโนมัติ</li>
+              <li>เลือกได้ทั้ง<strong>โหมดเดี่ยว</strong> (แข่งขันรายคน) หรือ<strong>โหมดกลุ่ม</strong> (อิงจากชุดจับกลุ่ม) และกำหนดจำนวนรอบทายสูงสุด</li>
+              <li>กดปุ่ม <strong>เริ่มเล่น</strong> เพื่อจับเวลาจริง กดข้ามคิวในโหมดกลุ่มได้ และควบคุมการแสดง/ซ่อนตารางคะแนน (Scoreboard) ให้นักเรียน</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'student' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-success mb-2"><i class="bi bi-mortarboard-fill me-1"></i>กติกาและวิธีเล่นสำหรับนักเรียน</h6>
+            <ul class="mb-2 ps-3">
+              <li>เลือกสีหมุดวางให้ครบทุกช่องแล้วส่งคำทาย (ถ้าเป็น<strong>โหมดกลุ่ม</strong> ต้องรอให้ถึงคิว Turn ของตนเองจึงจะวางได้)</li>
+              <li><span class="badge bg-dark">หมุดดำ</span> = สีถูกต้อง<strong>และตรงตำแหน่ง</strong> · <span class="badge bg-light text-dark border border-secondary">หมุดขาว</span> = สีถูกต้อง<strong>แต่ผิดตำแหน่ง</strong></li>
+            </ul>
+            <div class="p-2 rounded bg-white border small">
+              <strong><i class="bi bi-trophy-fill text-warning me-1"></i>การคิดคะแนน:</strong> ผู้ทายถูกใน<strong>จำนวนรอบน้อยกว่า</strong>ได้คะแนนสูงกว่าเสมอ (เริ่ม 1,000 หักรอบละ 70 คะแนน) หากจำนวนรอบเท่ากันตัดสินด้วย<strong>เวลาที่น้อยกว่า</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Oranges -->
+  <circle cx="40" cy="52" r="23" fill="#f97316" stroke="#9a3412" stroke-width="2.8"/>
+  <circle cx="100" cy="52" r="23" fill="#fb923c" stroke="#9a3412" stroke-width="2.8"/>
+  <circle cx="70" cy="42" r="25" fill="#fb923c" stroke="#9a3412" stroke-width="3"/>
+  <path d="M70 18 C79 8, 95 11, 89 22 C81 26, 74 22, 70 18 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.4"/>
+  <ellipse cx="58" cy="31" rx="7" ry="4" transform="rotate(-25 58 31)" fill="#fed7aa" opacity="0.82"/>
+  <ellipse cx="30" cy="43" rx="5" ry="3" transform="rotate(-25 30 43)" fill="#fed7aa" opacity="0.68"/>
+  <circle cx="80" cy="46" r="1.7" fill="#c2410c"/><circle cx="84" cy="39" r="1.5" fill="#c2410c"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

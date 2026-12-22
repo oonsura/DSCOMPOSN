@@ -1,0 +1,193 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}คลังข้อมูลรายปี{% endblock %}
+{% block content %}
+{% include "admin/_backup_tabs.html" %}
+{% if has_active %}<meta http-equiv="refresh" content="6">{% endif %}
+<h4 class="mb-3">
+  คลังข้อมูลรายปี &amp; Google Drive
+  {% info_tip "ไฟล์สำรองรายปีเก็บข้อมูลทั้งหมดของปีการศึกษานั้น (ข้อมูลส่วนตัว เวลาเรียน คะแนน ผลคัดเลือก เกียรติบัตร ที่นั่งสอบ อาหาร แบบสอบถาม กิจกรรม + ไฟล์แนบ) นำกลับมากู้คืนได้ และอัปโหลดขึ้น Google Drive อัตโนมัติ" %}
+</h4>
+
+<div class="card border-primary-subtle mb-4">
+  <div class="card-header bg-primary bg-opacity-10 fw-bold">
+    <i class="bi bi-google me-2 text-primary"></i>ปลายทาง Google Drive
+  </div>
+  <div class="card-body">
+    <form method="post" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save_drive">
+      <div class="col-lg-9">
+        <label class="form-label small fw-semibold mb-1">ลิงก์โฟลเดอร์ Google Drive</label>
+        <input type="url" name="folder_url" class="form-control" value="{{ drive.folder_url }}"
+               placeholder="https://drive.google.com/drive/folders/xxxxxxxxxxxxxxxx">
+      </div>
+      <div class="col-lg-3">
+        <button type="submit" class="btn btn-primary w-100 fw-semibold"><i class="bi bi-save me-1"></i>บันทึกลิงก์</button>
+      </div>
+    </form>
+    <div class="small mt-3 d-flex flex-column gap-1">
+      <div>
+        โฟลเดอร์ปลายทาง:
+        {% if drive.is_configured %}
+          <span class="badge bg-success">ตั้งค่าแล้ว</span> <code>{{ drive.folder_id }}</code>
+        {% else %}
+          <span class="badge bg-secondary">ยังไม่ได้ระบุ</span>
+        {% endif %}
+      </div>
+      <div>
+        การเชื่อมต่อ (Service Account):
+        {% if cred_ok %}
+          <span class="badge bg-success">พร้อมอัปโหลด</span>
+          แชร์โฟลเดอร์ Drive ให้อีเมล <code>{{ cred_email }}</code> เป็น <b>Editor</b>
+        {% else %}
+          <span class="badge bg-warning text-dark">ยังไม่พร้อม</span>
+          <span class="text-muted">{{ cred_error }}</span>
+        {% endif %}
+      </div>
+      {% if not cred_ok %}
+      <div class="text-muted">
+        ระหว่างนี้ระบบยังสร้างไฟล์สำรองเก็บบนเซิร์ฟเวอร์ได้ — กด "ดาวน์โหลด" แล้วนำไปวางในโฟลเดอร์ Drive ด้วยตนเองได้
+        (วิธีตั้งค่า: ดูหัวข้อ Google Drive ใน README)
+      </div>
+      {% endif %}
+      <div class="text-muted">เมื่อบันทึกลิงก์ ระบบจะสร้างไฟล์สำรองข้อมูลปีเก่า <b>2566, 2567, 2568</b> ให้อัตโนมัติ</div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-archive me-2 text-primary"></i>ไฟล์สำรองรายปี
+      {% if has_active %}<span class="badge bg-info text-dark ms-2"><span class="spinner-border spinner-border-sm me-1"></span>กำลังดำเนินการ (รีเฟรชอัตโนมัติ)</span>{% endif %}
+    </span>
+    <form method="post" class="d-inline">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="build_all">
+      <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>สร้าง/อัปโหลดทุกปี</button>
+    </form>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>ปีการศึกษา</th>
+          <th>สถานะ</th>
+          <th>สรุปข้อมูลในไฟล์</th>
+          <th class="text-end">ขนาด</th>
+          <th>สร้างเมื่อ</th>
+          <th>Google Drive</th>
+          <th class="text-end">จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="fw-bold">{{ r.year }}
+            {% if r.year == current_year %}<span class="badge bg-success ms-1">ปีปัจจุบัน</span>{% endif %}
+            {% if r.is_legacy %}<span class="badge bg-secondary ms-1">ปีเก่า</span>{% endif %}
+          </td>
+          <td>
+            {% if not r.arch %}
+              <span class="badge bg-light text-muted border">ยังไม่สร้าง</span>
+            {% else %}
+              <span class="badge
+                {% if r.arch.status == 'uploaded' %}bg-success
+                {% elif r.arch.status == 'ready' %}bg-primary
+                {% elif r.arch.status == 'failed' %}bg-danger
+                {% else %}bg-info text-dark{% endif %}">
+                {% if r.arch.is_active %}<span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>{% endif %}
+                {{ r.arch.get_status_display }}
+              </span>
+              {% if r.arch.message %}<div class="small text-muted" style="max-width:320px">{{ r.arch.message }}</div>{% endif %}
+            {% endif %}
+          </td>
+          <td class="small">
+            {% if r.arch and r.arch.counts %}
+              {% for label, n in r.arch.counts.items %}{% if n %}<span class="me-2">{{ label }} <b>{{ n }}</b></span>{% endif %}{% endfor %}
+            {% else %}-{% endif %}
+          </td>
+          <td class="text-end small">{% if r.arch and r.arch.size_bytes %}{{ r.arch.size_bytes|filesizeformat }}{% else %}-{% endif %}</td>
+          <td class="small">{% if r.arch and r.arch.built_at %}{{ r.arch.built_at|date:"d/m/Y H:i" }}{% else %}-{% endif %}</td>
+          <td class="small">
+            {% if r.arch and r.arch.drive_url %}
+              <a href="{{ r.arch.drive_url }}" target="_blank" rel="noopener" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>เปิดไฟล์บน Drive</a>
+              <div class="text-muted">{{ r.arch.uploaded_at|date:"d/m/Y H:i" }}</div>
+            {% else %}-{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <form method="post" class="d-inline">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="build">
+              <input type="hidden" name="year" value="{{ r.year }}">
+              <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2" {% if r.arch and r.arch.is_active %}disabled{% endif %}
+                      title="สร้างไฟล์ใหม่{% if drive.is_configured %} และอัปโหลดขึ้น Drive{% endif %}">
+                <i class="bi bi-arrow-repeat"></i> {% if r.arch.file_name %}สร้างใหม่{% else %}สร้าง{% endif %}
+              </button>
+            </form>
+            {% if r.arch.file_name and not r.arch.is_active %}
+            <a href="{% url 'composn:admin_year_archive_download' r.year %}" class="btn btn-outline-success btn-sm py-0 px-2"><i class="bi bi-download"></i> ดาวน์โหลด</a>
+            <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark"
+                    data-bs-toggle="modal" data-bs-target="#restoreModal" data-year="{{ r.year }}">
+              <i class="bi bi-arrow-counterclockwise"></i> กู้คืน
+            </button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card border-warning-subtle mb-4">
+  <div class="card-header bg-warning bg-opacity-10 fw-bold"><i class="bi bi-upload me-2 text-warning"></i>กู้คืนจากไฟล์ที่อัปโหลด (.zip รายปี)</div>
+  <div class="card-body">
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end"
+          onsubmit="return confirm('ยืนยันกู้คืนข้อมูลจากไฟล์นี้? ข้อมูลที่มี pk ตรงกันจะถูกเขียนทับ');">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="restore_upload">
+      <div class="col-lg-4"><input type="file" name="archive_file" accept=".zip" class="form-control form-control-sm" required></div>
+      <div class="col-lg-3"><input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="รหัสผ่าน Admin เพื่อยืนยัน" required autocomplete="current-password"></div>
+      <div class="col-lg-3">
+        <div class="form-check small"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="cr1" required>
+          <label class="form-check-label" for="cr1">ยืนยันการกู้คืน</label></div>
+      </div>
+      <div class="col-lg-2"><button class="btn btn-warning btn-sm w-100 fw-semibold" type="submit">กู้คืน</button></div>
+    </form>
+    <div class="small text-muted mt-2">
+      กู้คืนแบบ <b>upsert</b> ตามรหัสข้อมูลเดิม (ภายใน transaction เดียว — ผิดพลาดจะย้อนกลับทั้งหมด) ไม่ลบข้อมูลอื่นที่ไม่อยู่ในไฟล์
+      และไม่เขียนทับบัญชี Admin/Staff ที่มีอยู่ · ระบบสำรองฐานข้อมูลปัจจุบันอัตโนมัติ (<code>pre_year_restore_*.zip</code>) ก่อนกู้คืนทุกครั้ง
+    </div>
+    <div class="alert alert-secondary small mt-2 mb-0 py-2">
+      <i class="bi bi-shield-lock me-1"></i>ไฟล์สำรองมีข้อมูลส่วนบุคคลของนักเรียนและรหัสผ่านที่เข้ารหัสแล้ว — โปรดตั้งโฟลเดอร์ Drive เป็นส่วนตัว (ไม่แชร์สาธารณะ)
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="restoreModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="restore_existing">
+      <input type="hidden" name="year" id="restoreYear">
+      <div class="modal-header"><h5 class="modal-title">กู้คืนข้อมูลปีการศึกษา <span id="restoreYearLabel"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted">กู้คืนจากไฟล์สำรองล่าสุดของปีนี้ที่เก็บบนเซิร์ฟเวอร์ (upsert — ไม่ลบข้อมูลอื่น)</p>
+        <input type="password" name="confirm_password" class="form-control mb-2" placeholder="รหัสผ่าน Admin เพื่อยืนยัน" required autocomplete="current-password">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="cr2" required>
+          <label class="form-check-label" for="cr2">ยืนยันการกู้คืน</label></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-warning fw-semibold" type="submit">กู้คืน</button></div>
+    </form>
+  </div>
+</div>
+<script>
+document.getElementById('restoreModal').addEventListener('show.bs.modal', function (ev) {
+  var y = ev.relatedTarget.getAttribute('data-year');
+  document.getElementById('restoreYear').value = y;
+  document.getElementById('restoreYearLabel').textContent = y;
+});
+</script>
+{% endblock %}

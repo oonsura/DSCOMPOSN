@@ -52,6 +52,16 @@
     </a>
   </div>
 </div>
+{% if unassigned_camp1_count %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3">
+  <span><i class="bi bi-exclamation-triangle-fill me-2"></i>มีนักเรียนปีการศึกษา {{ year }} จำนวน <strong>{{ unassigned_camp1_count }}</strong> คน ที่ยังใช้รหัสสอบ (รอกำหนดรหัสค่าย 1)</span>
+  {% if user.is_admin_role %}
+  <a href="{% url 'composn:admin_assign_camp1' %}?year={{ year }}" class="btn btn-sm btn-warning fw-semibold text-dark">
+    <i class="bi bi-hash me-1"></i>ไปหน้ากำหนดรหัสค่าย 1
+  </a>
+  {% endif %}
+</div>
+{% endif %}
 
 {% if not main_categories %}
   <div class="alert alert-warning">
@@ -121,11 +131,21 @@
 <div class="row g-3 mb-3">
   <div class="col-md-5">
     <div class="card h-100">
-      <div class="card-header py-2">
-        <i class="bi bi-file-earmark-excel me-2 text-success"></i>นำเข้าคะแนนด้วยไฟล์ Excel (.xlsx)
-        <span class="fw-bold text-primary">— คะแนน{{ selected_main.name }}</span>
-        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle ms-1">หัวข้อ {{ selected_main.main_no }}</span>
-        {% info_tip "คะแนนในไฟล์จะถูกบันทึกเป็น " selected_main.main_no ". " selected_main.name " · จับคู่นักเรียนด้วย รหัสค่าย 1 หรือ ชื่อ-นามสกุล\nไฟล์มีหัวตารางหรือไม่มีก็ได้ (ถ้าไม่มีจะจับคู่ตามลำดับคอลัมน์)\nดาวน์โหลดแบบฟอร์มได้จากปุ่ม Export คะแนนหัวข้อนี้" %}
+      <div class="card-header py-2 d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <div>
+          <i class="bi bi-file-earmark-excel me-2 text-success"></i>นำเข้าคะแนนด้วยไฟล์ Excel (.xlsx) / CSV
+          <span class="fw-bold text-primary">— คะแนน{{ selected_main.name }}</span>
+          <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle ms-1">หัวข้อ {{ selected_main.main_no }}</span>
+          {% info_tip "คะแนนในไฟล์จะถูกบันทึกเป็น " selected_main.main_no ". " selected_main.name " · จับคู่นักเรียนด้วย รหัสค่าย 1 หรือ ชื่อ-นามสกุล\nคอลัมน์ในไฟล์ไม่จำเป็นต้องเรียงตาม Template ระบบตรวจสอบและจับคู่ตามชื่อหัวคอลัมน์ให้อัตโนมัติ (รองรับ .xlsx และ .csv)\nหากไม่มีแถวหัวตารางจะจับคู่ตามลำดับคอลัมน์" %}
+        </div>
+        <div class="btn-group btn-group-sm">
+          <a class="btn btn-outline-success py-0 px-2" href="{% url 'food:staff_scores_template' %}?year={{ year }}&main_id={{ selected_main.pk }}&center={{ center|urlencode }}">
+            <i class="bi bi-file-earmark-arrow-down me-1"></i>ดาวน์โหลด Template (.xlsx)
+          </a>
+          <a class="btn btn-outline-secondary py-0 px-2" href="{% url 'food:staff_scores_template' %}?year={{ year }}&main_id={{ selected_main.pk }}&center={{ center|urlencode }}&lang=en" title="Template หัวตารางภาษาอังกฤษ">
+            EN
+          </a>
+        </div>
       </div>
       <div class="card-body py-2">
         {% if pending_import %}
@@ -141,15 +161,18 @@
           <input type="hidden" name="year" value="{{ year }}">
           <input type="hidden" name="main_id" value="{{ selected_main.pk }}">
           <div class="col">
-            <input type="file" name="excel_file" class="form-control form-control-sm" accept=".xlsx" required>
+            <input type="file" name="excel_file" class="form-control form-control-sm" accept=".xlsx,.csv" required>
           </div>
           <div class="col-auto">
-            <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-shield-check me-1"></i>ตรวจสอบและ Preview ไฟล์ Excel</button>
+            <button type="submit" class="btn btn-success btn-sm"><i class="bi bi-shield-check me-1"></i>ตรวจสอบและ Preview ไฟล์</button>
           </div>
         </form>
         <div class="mt-2 d-flex flex-wrap gap-1 align-items-center small">
-          <span class="text-muted">คอลัมน์ ({{ sub_cols|length }}):</span>
+          <span class="text-muted">หัวตารางที่รองรับ ({{ sub_cols|length }}):</span>
           {% for sc in sub_cols %}<span class="badge bg-light text-dark border">{{ sc.display_label }} ({{ sc.default_max_score|floatformat:"-2" }})</span>{% endfor %}
+        </div>
+        <div class="text-muted mt-1" style="font-size:0.75rem;">
+          <i class="bi bi-info-circle me-1"></i>เรียงคอลัมน์สลับกันได้ ระบบจับคู่ตามชื่อหัวคอลัมน์ (ไม่จำเป็นต้องเรียงตาม Template)
         </div>
       </div>
     </div>
@@ -189,7 +212,7 @@
           </div>
           <div class="mb-2">
             <textarea name="paste_data" id="box-paste-data" class="form-control form-control-sm code" rows="2"
-                      placeholder="วางคะแนนที่คัดลอกมาจาก Excel ได้ทั้งแนวตั้ง (คอลัมน์) หรือแนวนอน (แถว) เช่น 10 9 8.5 7 หรือพร้อมรหัส 69DS01 [Tab] 10" required></textarea>
+                      placeholder="วางคะแนนที่คัดลอกมาจาก Excel ได้ทั้งแนวตั้ง (คอลัมน์) หรือแนวนอน (แถว) เช่น 10 9 8.5 7 หรือวางรหัส [Tab] คะแนน" required></textarea>
           </div>
           <div class="d-flex gap-2 flex-wrap justify-content-end">
             <button type="button" class="btn btn-outline-primary btn-sm" onclick="pasteFromBoxToGrid()">
@@ -240,7 +263,7 @@
         {% if score_import_preview.identity_info.code_col %}รหัสค่าย = <strong>{{ score_import_preview.identity_info.code_col }}</strong>{% endif %}
         {% if score_import_preview.identity_info.name_col %}{% if score_import_preview.identity_info.code_col %} · {% endif %}ชื่อ-นามสกุล = <strong>{{ score_import_preview.identity_info.name_col }}</strong>{% endif %}
         {% if not score_import_preview.identity_info.code_col and not score_import_preview.identity_info.name_col %}<strong class="text-danger">ไม่พบ</strong>{% endif %}
-        · แถวหัวตาราง: <strong>{% if score_import_preview.has_header %}มี{% else %}ไม่มี (จับคู่ตามลำดับคอลัมน์){% endif %}</strong>
+        · แถวหัวตาราง: <strong>{% if score_import_preview.has_header %}มี (ตรวจสอบและจับคู่ตามชื่อหัวคอลัมน์){% else %}ไม่มี (จับคู่ตามลำดับคอลัมน์){% endif %}</strong>
       </div>
       {% endif %}
       <div class="d-flex flex-wrap gap-2 mb-2">
@@ -473,7 +496,7 @@
               <div id="st-detail-{{ r.user.pk }}" class="d-none mt-1 p-2 rounded bg-light border small text-muted">
                 <div><strong>โรงเรียน:</strong> {{ r.user.school_name|default:"-" }} · <strong>ระดับชั้น:</strong> {{ r.user.display_level|default:r.user.current_level|default:"-" }}</div>
                 <div><strong>เบอร์โทรนักเรียน:</strong> {{ r.user.student_phone|default:"-" }} · <strong>เบอร์โทรผู้ปกครอง:</strong> {{ r.user.parent_phone|default:"-" }}</div>
-                <div><strong>อีเมล:</strong> {{ r.user.email|default:"-" }} · <strong>วันเกิด:</strong> {{ r.user.birth_date|date:"d/m/Y"|default:"-" }}</div>
+                <div><strong>อีเมล:</strong> {{ r.user.email|default:"-" }} · <strong>วันเกิด:</strong> {{ r.user.birth_date|date_thai_short|default:"-" }}</div>
                 {% if r.user.chronic_disease or r.user.food_allergy %}
                 <div class="mt-1">
                   {% if r.user.chronic_disease %}<span class="badge bg-danger bg-opacity-10 text-danger border border-danger-subtle me-1">โรคประจำตัว: {{ r.user.chronic_disease }}</span>{% endif %}

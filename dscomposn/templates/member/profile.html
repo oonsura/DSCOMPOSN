@@ -255,7 +255,7 @@
       <h6 class="mt-3">ประวัติการใช้สิทธิ์</h6>
       <div class="table-responsive">
       <table class="table table-sm"><thead><tr><th>ปีการศึกษา</th><th>ค่าย</th><th>สถานะ</th><th>รหัสใช้สิทธิ์</th><th>เมื่อ</th></tr></thead>
-        {% for r in summary.year_records %}<tr><td>{{ r.academic_year }}</td><td>{{ r.camp_level }}</td><td>{{ r.status_text }}</td><td class="code">{{ r.rights_code|default:"-" }}</td><td>{{ r.confirmed_at|date:"d/m/Y H:i"|default:"-" }}</td></tr>
+        {% for r in summary.year_records %}<tr><td>{{ r.academic_year }}</td><td>{{ r.camp_level }}</td><td>{{ r.status_text }}</td><td class="code">{{ r.rights_code|default:"-" }}</td><td>{{ r.confirmed_at|datetime_thai|default:"-" }}</td></tr>
         {% empty %}<tr><td colspan="5" class="text-muted">ยังไม่มีประวัติ</td></tr>{% endfor %}
       </table>
       </div>
@@ -331,13 +331,13 @@
               <th>วันเกิด</th>
               <td>
                 {% if 'birth_date' in editable_field_names %}
-                  <span class="pf-view {% if edit_mode_open %}d-none{% endif %}">{{ user.birth_date|date:"j N Y"|default:"-" }}</span>
+                  <span class="pf-view {% if edit_mode_open %}d-none{% endif %}">{{ user.birth_date|date_thai_short|default:"-" }}</span>
                   <div class="pf-edit {% if not edit_mode_open %}d-none{% endif %}">
                     {{ form.birth_date }}
                     {% for er in form.birth_date.errors %}<div class="text-danger small">{{ er }}</div>{% endfor %}
                   </div>
                 {% else %}
-                  {{ user.birth_date|date:"j N Y"|default:"-" }}
+                  {{ user.birth_date|date_thai_short|default:"-" }}
                 {% endif %}
               </td>
             </tr>

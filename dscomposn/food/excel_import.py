@@ -8,7 +8,9 @@
 3. ตรวจสอบความถูกต้องของคะแนน (ตัวเลข, ไม่ติดลบ, ไม่เกินคะแนนเต็ม)
 4. สรุปปัญหาและแสดงตาราง Preview ก่อนกดยืนยันนำเข้า
 """
+import csv
 import difflib
+import io
 import re
 from collections import Counter
 from decimal import Decimal, InvalidOperation
@@ -17,6 +19,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
 from composn.audit import log_action
+from composn.excel import build_workbook
 from .services import FoodError, save_score, to_decimal
 
 CAMP_CODE_RE = re.compile(r'^\d{2}(DS|KM)\d{2}$', re.IGNORECASE)
@@ -31,6 +34,63 @@ NON_SCORE_CONTAINS = ['รวม', 'total', 'sum', 'หมายเหตุ', '
 NAME_PREFIXES = ['เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ช', 'ด.ญ.', 'ด.ญ', 'นางสาว', 'น.ส.', 'น.ส', 'นาย', 'นาง',
                  'mr.', 'mrs.', 'miss', 'ms.']
 BANNER_KEYWORDS = ['รายงาน', 'ตารางคะแนน', 'สรุปคะแนน', 'ผลการสอบ', 'ปีการศึกษา', 'ค่าย', 'ศูนย์อบรม', 'สอวน']
+
+_SCORE_ID_HEADER_ALIASES = {
+    'รหัสค่าย 1': 'code',
+    'รหัสค่าย1': 'code',
+    'รหัสค่าย': 'code',
+    'รหัสค่าย 2': 'code',
+    'รหัสค่าย2': 'code',
+    'รหัสประจำตัว': 'code',
+    'รหัสประจำตัวค่าย 1': 'code',
+    'รหัสประจำตัวค่าย1': 'code',
+    'รหัสนักเรียน': 'code',
+    'เลขประจำตัว': 'code',
+    'เลขประจำตัวค่าย 1': 'code',
+    'เลขประจำตัวค่าย1': 'code',
+    'รหัสใช้สิทธิ์': 'code',
+    'รหัสสอบ': 'code',
+    'รหัส': 'code',
+    'camp1_code': 'code',
+    'camp2_code': 'code',
+    'camp_code': 'code',
+    'exam_code': 'code',
+    'student_code': 'code',
+    'student_id': 'code',
+    'code': 'code',
+    'id': 'code',
+    'username': 'code',
+    'ชื่อ-นามสกุล': 'full_name',
+    'ชื่อ - นามสกุล': 'full_name',
+    'ชื่อ นามสกุล': 'full_name',
+    'ชื่อนามสกุล': 'full_name',
+    'ชื่อ-สกุล': 'full_name',
+    'ชื่อ - สกุล': 'full_name',
+    'ชื่อ สกุล': 'full_name',
+    'ชื่อสกุล': 'full_name',
+    'ชื่อ-นามสกุลนักเรียน': 'full_name',
+    'ชื่อนักเรียน': 'full_name',
+    'full_name': 'full_name',
+    'fullname': 'full_name',
+    'student_name': 'full_name',
+    'name': 'full_name',
+    'ชื่อ': 'first_name',
+    'ชื่อจริง': 'first_name',
+    'first_name': 'first_name',
+    'firstname': 'first_name',
+    'นามสกุล': 'last_name',
+    'สกุล': 'last_name',
+    'last_name': 'last_name',
+    'lastname': 'last_name',
+    'surname': 'last_name',
+    'คำนำหน้า': 'prefix',
+    'คำนำหน้าชื่อ': 'prefix',
+    'prefix': 'prefix',
+    'title': 'prefix',
+}
+_COMPACT_SCORE_ID_HEADER_ALIASES = {
+    re.sub(r'[\s_\-:：]+', '', k.lower()): v for k, v in _SCORE_ID_HEADER_ALIASES.items()
+}
 
 
 def norm_thai_name(s):
@@ -57,13 +117,25 @@ def clean_col_header(h):
     """ลบส่วนวงเล็บคะแนนเต็มหรือข้อความขยายออก เช่น 'Lab 1 (เต็ม 10.00)' -> 'Lab 1'"""
     if not h:
         return ''
-    s = str(h).strip()
-    s = re.sub(r'\s*[\(\[].*?[\)\]]', '', s).strip()
+    s = str(h).strip().strip('*:：• ')
+    s = re.sub(r'\s*[\(\[].*?[\)\]]', '', s).strip().strip('*:：• ')
     return s
 
 
 def _norm_key(s):
-    return re.sub(r'[\s_]+', '', str(s or '')).lower()
+    return re.sub(r'[\s_\-:：]+', '', str(s or '')).lower()
+
+
+def _resolve_score_identity_header(h):
+    """จับคู่หัวคอลัมน์ระบุตัวนักเรียน (รหัส/ชื่อ-นามสกุล/ชื่อ/นามสกุล/คำนำหน้า) แบบแม่นยำ"""
+    cleaned = clean_col_header(h)
+    if not cleaned:
+        return None
+    low = ' '.join(cleaned.lower().split())
+    if low in _SCORE_ID_HEADER_ALIASES:
+        return _SCORE_ID_HEADER_ALIASES[low]
+    compact = _norm_key(cleaned)
+    return _COMPACT_SCORE_ID_HEADER_ALIASES.get(compact)
 
 
 def _is_number(v):
@@ -86,6 +158,8 @@ def _sub_col_keys(sc):
     if code:
         keys.add(_norm_key(f'{code}{sc.name}'))
         keys.add(_norm_key(f'{code}.{sc.name}'))
+        if '.' in str(code):
+            keys.add(_norm_key(code))
     keys.discard('')
     return keys
 
@@ -110,37 +184,67 @@ def _looks_like_banner_row(cells):
     return any(kw in joined for kw in BANNER_KEYWORDS) or len(non_empty) == 1
 
 
+def _clean_tabular_row(r):
+    cells = []
+    for v in r:
+        if v is None:
+            cells.append('')
+        elif isinstance(v, float) and v.is_integer():
+            cells.append(str(int(v)))
+        else:
+            cells.append(str(v).strip())
+    return cells
+
+
 def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=None):
     """
-    ตรวจสอบไฟล์ Excel คะแนน คืนค่า dict (บันทึกลง Session ได้ ทุกค่าเป็น JSON):
+    ตรวจสอบไฟล์ Excel (.xlsx) หรือ CSV (.csv) คะแนน คืนค่า dict (บันทึกลง Session ได้ ทุกค่าเป็น JSON):
       success, error_message, matched_cols, missing_sub_cols, ignored_cols, column_issues,
       rows, valid_count, invalid_count, skipped_count, warning_count, total_rows, has_problems,
       has_header, has_resolvable_unmatched, exam_no
     """
-    try:
-        wb = load_workbook(file_obj, read_only=True, data_only=True)
-        ws = wb.worksheets[0]
-        all_rows = []
-        for excel_rownum, r in enumerate(ws.iter_rows(values_only=True), start=1):
-            if r and any(v not in (None, '') and str(v).strip() != '' for v in r):
-                cells = []
-                for v in r:
-                    if v is None:
-                        cells.append('')
-                    elif isinstance(v, float) and v.is_integer():
-                        cells.append(str(int(v)))
-                    else:
-                        cells.append(str(v).strip())
-                all_rows.append((excel_rownum, cells))
-        wb.close()
-    except Exception as e:
-        return {
-            'success': False,
-            'error_message': f'ไม่สามารถเปิดอ่านไฟล์ Excel ได้ ({str(e)}) กรุณาใช้ไฟล์ .xlsx',
-        }
+    fname = (getattr(file_obj, 'name', '') or '').lower()
+    if hasattr(file_obj, 'seek'):
+        file_obj.seek(0)
+    all_rows = []
+    if fname.endswith('.csv'):
+        try:
+            raw = file_obj.read()
+            if isinstance(raw, bytes):
+                for enc in ('utf-8-sig', 'utf-8', 'cp874', 'tis-620'):
+                    try:
+                        text = raw.decode(enc)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+                else:
+                    text = raw.decode('utf-8', errors='replace')
+            else:
+                text = str(raw)
+            for excel_rownum, r in enumerate(csv.reader(io.StringIO(text)), start=1):
+                if r and any(str(v or '').strip() != '' for v in r):
+                    all_rows.append((excel_rownum, _clean_tabular_row(r)))
+        except Exception as e:
+            return {
+                'success': False,
+                'error_message': f'ไม่สามารถเปิดอ่านไฟล์ CSV ได้ ({str(e)}) กรุณาใช้ไฟล์ .xlsx หรือ .csv',
+            }
+    else:
+        try:
+            wb = load_workbook(file_obj, read_only=True, data_only=True)
+            ws = wb.worksheets[0]
+            for excel_rownum, r in enumerate(ws.iter_rows(values_only=True), start=1):
+                if r and any(v not in (None, '') and str(v).strip() != '' for v in r):
+                    all_rows.append((excel_rownum, _clean_tabular_row(r)))
+            wb.close()
+        except Exception as e:
+            return {
+                'success': False,
+                'error_message': f'ไม่สามารถเปิดอ่านไฟล์ Excel ได้ ({str(e)}) กรุณาใช้ไฟล์ .xlsx หรือ .csv',
+            }
 
     if not all_rows:
-        return {'success': False, 'error_message': 'ไฟล์ Excel ว่างเปล่า ไม่มีข้อมูล'}
+        return {'success': False, 'error_message': 'ไฟล์ว่างเปล่า ไม่มีข้อมูล'}
 
     max_cols = max(len(c) for _, c in all_rows)
     all_rows = [(n, c + [''] * (max_cols - len(c))) for n, c in all_rows]
@@ -155,6 +259,8 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             user_by_code[m.camp1_code.strip().upper()] = m
         if getattr(m, 'camp2_code', None):
             user_by_code[m.camp2_code.strip().upper()] = m
+        if getattr(m, 'exam_code', None):
+            user_by_code.setdefault(m.exam_code.strip().upper(), m)
         for n in {norm_thai_name(m.get_full_name()), norm_thai_name(f'{m.first_name}{m.last_name}')}:
             if n:
                 name_owners.setdefault(n, set()).add(m.pk)
@@ -173,6 +279,8 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             other_by_code[u.camp1_code.strip().upper()] = u
         if u.camp2_code:
             other_by_code[u.camp2_code.strip().upper()] = u
+        if getattr(u, 'exam_code', None):
+            other_by_code.setdefault(u.exam_code.strip().upper(), u)
         for n in {norm_thai_name(u.get_full_name()), norm_thai_name(f'{u.first_name}{u.last_name}')}:
             if n and n not in other_by_name:
                 other_by_name[n] = u
@@ -210,24 +318,22 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             return 0
         if len(non_empty) == 1 and max_cols > 1:
             return 0
-        # ถ้าส่วนใหญ่เป็นตัวเลข (ยกเว้นกรณีหัวคอลัมน์เป็นคำว่า รหัส/ชื่อ นำหน้า) มักเป็นแถวข้อมูลไม่ใช่หัวตาราง
         score = 0
         for v in non_empty:
-            vl = v.lower().strip()
             if _is_number(v):
                 continue
-            if any(kw in vl for kw in ['รหัส', 'code', 'ชื่อ', 'นามสกุล', 'name']):
-                score += 3
-            elif _norm_key(clean_col_header(v)) in all_sub_keys:
+            if _norm_key(clean_col_header(v)) in all_sub_keys:
                 score += 4
+            elif _resolve_score_identity_header(v) is not None:
+                score += 3
             elif _is_non_score_header(v):
                 score += 1
         return score
 
-    # 2. ค้นหาแถวหัวตาราง (Header) ในช่วง 5 แถวแรก หยุดทันทีเมื่อเจอแถวข้อมูลนักเรียน
+    # 2. ค้นหาแถวหัวตาราง (Header) ในช่วง 10 แถวแรก หยุดทันทีเมื่อเจอแถวข้อมูลนักเรียน
     header_pos = None
     best_hscore = 0
-    for pos, (_, cells) in enumerate(all_rows[:5]):
+    for pos, (_, cells) in enumerate(all_rows[:10]):
         if row_has_identity(cells):
             break
         hs = header_score(cells)
@@ -242,82 +348,13 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
         while data_rows and not row_has_identity(data_rows[0][1]) and _looks_like_banner_row(data_rows[0][1]):
             data_rows = data_rows[1:]
 
-    # 3. ระบุคอลัมน์รหัส / ชื่อ / นามสกุล
-    code_col_idx = name_col_idx = lname_col_idx = None
-    extra_name_cols = []
-    if has_header:
-        for col_i, h in enumerate(header_cells):
-            hl = h.lower().strip()
-            if not hl:
-                continue
-            if code_col_idx is None and ('รหัส' in hl or 'code' in hl or hl in ('id', 'student id')):
-                code_col_idx = col_i
-            elif ('นามสกุล' in hl and 'ชื่อ' not in hl) or 'surname' in hl or 'last name' in hl:
-                if lname_col_idx is None:
-                    lname_col_idx = col_i
-            elif 'ชื่อ' in hl or 'name' in hl:
-                if name_col_idx is None:
-                    name_col_idx = col_i
-
-    sample = [c for _, c in data_rows[:30]]
-    if code_col_idx is None:
-        counts = Counter(i for c in sample for i, v in enumerate(c) if CAMP_CODE_RE.match(v.strip()))
-        if counts:
-            code_col_idx = counts.most_common(1)[0][0]
-    if name_col_idx is None:
-        thai_cols = Counter(
-            i for c in sample for i, v in enumerate(c)
-            if i not in (code_col_idx, lname_col_idx) and THAI_TEXT_RE.search(v) and not _is_number(v)
-            and not CAMP_CODE_RE.match(v.strip())
-        )
-        if thai_cols:
-            # ลองเช็กว่ามีคอลัมน์เดี่ยวที่จับคู่ชื่อในระบบได้หรือไม่
-            best_single = None
-            best_single_hits = 0
-            for ci in thai_cols:
-                hits = sum(1 for c in sample if norm_thai_name(c[ci]) in user_by_name or norm_thai_name(c[ci]) in other_by_name)
-                if hits > best_single_hits:
-                    best_single_hits = hits
-                    best_single = ci
-            if best_single is not None and best_single_hits > 0:
-                name_col_idx = best_single
-            else:
-                # ลองตรวจกรณีแยกคอลัมน์ ชื่อ + นามสกุล (หรือ คำนำหน้า + ชื่อ + นามสกุล) ติดกัน
-                sorted_tcols = sorted(thai_cols.keys())
-                best_pair = None
-                best_pair_hits = 0
-                for idx_t in range(len(sorted_tcols) - 1):
-                    c1, c2 = sorted_tcols[idx_t], sorted_tcols[idx_t + 1]
-                    if c2 == c1 + 1:
-                        hits = sum(
-                            1 for c in sample
-                            if norm_thai_name(f'{c[c1]} {c[c2]}') in user_by_name
-                            or norm_thai_name(f'{c[c1]} {c[c2]}') in other_by_name
-                        )
-                        if hits > best_pair_hits:
-                            best_pair_hits = hits
-                            best_pair = (c1, c2)
-                if best_pair and best_pair_hits > 0:
-                    name_col_idx, lname_col_idx = best_pair
-                    # ถ้าคอลัมน์ก่อนหน้าเป็นคำนำหน้า ให้ข้ามไว้ใน identity_cols ด้วย
-                    if best_pair[0] - 1 in thai_cols:
-                        if all(_starts_with_person_prefix(c[best_pair[0] - 1]) or not c[best_pair[0] - 1] for c in sample[:10]):
-                            extra_name_cols.append(best_pair[0] - 1)
-                else:
-                    name_col_idx = thai_cols.most_common(1)[0][0]
-
-    identity_cols = {i for i in (code_col_idx, name_col_idx, lname_col_idx, *extra_name_cols) if i is not None}
-
-    # 4. จับคู่คอลัมน์ Excel -> หัวข้อย่อย
+    # 3. จับคู่คอลัมน์: กรณีมีแถวหัวตาราง ให้จับคู่หัวข้อย่อยคะแนนก่อน เพื่อไม่ให้ชื่อคอลัมน์คะแนนชนกับหัวข้อระบุตัวตน
     matched_cols = []
-    used_col_indices = set(identity_cols)
+    used_col_indices = set()
     unmatched_sub_cols = list(sub_cols)
 
-    # รอบที่ 1: ชื่อหัวคอลัมน์ตรงกับชื่อหัวข้อย่อยแบบตรงตัว
     if has_header:
         for col_i, h in enumerate(header_cells):
-            if col_i in used_col_indices:
-                continue
             norm_h = _norm_key(clean_col_header(h))
             if not norm_h:
                 continue
@@ -335,7 +372,81 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
                 used_col_indices.add(col_i)
                 unmatched_sub_cols.remove(best)
 
-    # รอบที่ 2: คอลัมน์คะแนนที่เหลือ จับคู่ตามลำดับ (ข้ามคอลัมน์ที่เป็นข้อความ/ลำดับที่/รวม)
+    # 4. ระบุคอลัมน์รหัส / ชื่อ / นามสกุล / คำนำหน้า (จากคอลัมน์ที่ไม่ได้ถูกจับคู่เป็นคะแนน)
+    code_col_idx = name_col_idx = lname_col_idx = prefix_col_idx = None
+    extra_name_cols = []
+    if has_header:
+        full_name_idx = first_name_idx = None
+        for col_i, h in enumerate(header_cells):
+            if col_i in used_col_indices:
+                continue
+            id_kind = _resolve_score_identity_header(h)
+            if id_kind == 'code' and code_col_idx is None:
+                code_col_idx = col_i
+            elif id_kind == 'full_name' and full_name_idx is None:
+                full_name_idx = col_i
+            elif id_kind == 'first_name' and first_name_idx is None:
+                first_name_idx = col_i
+            elif id_kind == 'last_name' and lname_col_idx is None:
+                lname_col_idx = col_i
+            elif id_kind == 'prefix' and prefix_col_idx is None:
+                prefix_col_idx = col_i
+        if full_name_idx is not None:
+            name_col_idx = full_name_idx
+            lname_col_idx = None
+            prefix_col_idx = None
+        elif first_name_idx is not None:
+            name_col_idx = first_name_idx
+
+    sample = [c for _, c in data_rows[:30]]
+    if not has_header:
+        if code_col_idx is None:
+            counts = Counter(i for c in sample for i, v in enumerate(c) if CAMP_CODE_RE.match(v.strip()))
+            if counts:
+                code_col_idx = counts.most_common(1)[0][0]
+        if name_col_idx is None:
+            thai_cols = Counter(
+                i for c in sample for i, v in enumerate(c)
+                if i not in (code_col_idx, lname_col_idx) and THAI_TEXT_RE.search(v) and not _is_number(v)
+                and not CAMP_CODE_RE.match(v.strip())
+            )
+            if thai_cols:
+                best_single = None
+                best_single_hits = 0
+                for ci in thai_cols:
+                    hits = sum(1 for c in sample if norm_thai_name(c[ci]) in user_by_name or norm_thai_name(c[ci]) in other_by_name)
+                    if hits > best_single_hits:
+                        best_single_hits = hits
+                        best_single = ci
+                if best_single is not None and best_single_hits > 0:
+                    name_col_idx = best_single
+                else:
+                    sorted_tcols = sorted(thai_cols.keys())
+                    best_pair = None
+                    best_pair_hits = 0
+                    for idx_t in range(len(sorted_tcols) - 1):
+                        c1, c2 = sorted_tcols[idx_t], sorted_tcols[idx_t + 1]
+                        if c2 == c1 + 1:
+                            hits = sum(
+                                1 for c in sample
+                                if norm_thai_name(f'{c[c1]} {c[c2]}') in user_by_name
+                                or norm_thai_name(f'{c[c1]} {c[c2]}') in other_by_name
+                            )
+                            if hits > best_pair_hits:
+                                best_pair_hits = hits
+                                best_pair = (c1, c2)
+                    if best_pair and best_pair_hits > 0:
+                        name_col_idx, lname_col_idx = best_pair
+                        if best_pair[0] - 1 in thai_cols:
+                            if all(_starts_with_person_prefix(c[best_pair[0] - 1]) or not c[best_pair[0] - 1] for c in sample[:10]):
+                                extra_name_cols.append(best_pair[0] - 1)
+                    else:
+                        name_col_idx = thai_cols.most_common(1)[0][0]
+
+    identity_cols = {i for i in (code_col_idx, name_col_idx, lname_col_idx, prefix_col_idx, *extra_name_cols) if i is not None}
+    used_col_indices |= identity_cols
+
+    # รอบที่ 2 (เฉพาะไฟล์ที่ไม่มีแถวหัวตารางเท่านั้น): จับคู่คอลัมน์คะแนนตามลำดับจากซ้ายไปขวา
     def col_is_text_only(col_i):
         vals = [c[col_i] for c in sample if col_i < len(c) and c[col_i] != '']
         if not vals:
@@ -355,36 +466,37 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             return False
         return nums == list(range(nums[0], nums[0] + len(nums)))
 
-    candidate_cols = [
-        col_i for col_i in range(max_cols)
-        if col_i not in used_col_indices
-        and not _is_non_score_header(header_cells[col_i])
-        and not col_is_text_only(col_i)
-        and not col_is_running_number(col_i)
-    ]
-    # ตัดคอลัมน์ว่างท้ายตาราง
-    while candidate_cols and all(c[candidate_cols[-1]] == '' for _, c in data_rows) \
-            and not header_cells[candidate_cols[-1]]:
-        candidate_cols.pop()
+    extra_score_cols = []
+    if not has_header:
+        candidate_cols = [
+            col_i for col_i in range(max_cols)
+            if col_i not in used_col_indices
+            and not _is_non_score_header(header_cells[col_i])
+            and not col_is_text_only(col_i)
+            and not col_is_running_number(col_i)
+        ]
+        while candidate_cols and all(c[candidate_cols[-1]] == '' for _, c in data_rows) \
+                and not header_cells[candidate_cols[-1]]:
+            candidate_cols.pop()
 
-    if unmatched_sub_cols:
-        for sc in list(unmatched_sub_cols):
-            if not candidate_cols:
-                break
-            col_i = candidate_cols.pop(0)
-            matched_cols.append({
-                'col_idx': col_i,
-                'col_letter': get_column_letter(col_i + 1),
-                'header': header_cells[col_i] or _col_label(col_i),
-                'sub_col_pk': sc.pk,
-                'sub_col_name': getattr(sc, 'display_label', sc.name),
-                'max_score': float(sc.default_max_score),
-                'method': 'order',
-            })
-            used_col_indices.add(col_i)
-            unmatched_sub_cols.remove(sc)
-    extra_score_cols = [c for c in candidate_cols
-                        if any(_is_number(r[c]) for _, r in data_rows)]
+        if unmatched_sub_cols:
+            for sc in list(unmatched_sub_cols):
+                if not candidate_cols:
+                    break
+                col_i = candidate_cols.pop(0)
+                matched_cols.append({
+                    'col_idx': col_i,
+                    'col_letter': get_column_letter(col_i + 1),
+                    'header': header_cells[col_i] or _col_label(col_i),
+                    'sub_col_pk': sc.pk,
+                    'sub_col_name': getattr(sc, 'display_label', sc.name),
+                    'max_score': float(sc.default_max_score),
+                    'method': 'order',
+                })
+                used_col_indices.add(col_i)
+                unmatched_sub_cols.remove(sc)
+        extra_score_cols = [c for c in candidate_cols
+                            if any(_is_number(r[c]) for _, r in data_rows)]
 
     sub_col_order = {sc.pk: i for i, sc in enumerate(sub_cols)}
     sub_col_by_pk = {sc.pk: sc for sc in sub_cols}
@@ -396,13 +508,16 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
     if not has_header:
         column_issues.append('ไฟล์นี้ไม่มีแถวหัวตาราง ระบบจึงจับคู่คอลัมน์คะแนนกับหัวข้อย่อยตามลำดับจากซ้ายไปขวา '
                              'กรุณาตรวจสอบว่าลำดับคอลัมน์ตรงกับหัวข้อย่อยในระบบ')
-    elif any(mc['method'] == 'order' for mc in matched_cols):
-        names = ', '.join(f'{mc["col_letter"]} ➔ {mc["sub_col_name"]}' for mc in matched_cols if mc['method'] == 'order')
-        column_issues.append(f'ชื่อหัวคอลัมน์ไม่ตรงกับหัวข้อย่อย ระบบจับคู่ตามลำดับ: {names}')
+    elif not matched_cols:
+        expected_names = ', '.join(getattr(sc, 'display_label', sc.name) for sc in sub_cols)
+        column_issues.append(
+            f'ไม่พบหัวคอลัมน์คะแนนที่ตรงกับหัวข้อย่อยในระบบ ({expected_names}) — '
+            f'แนะนำให้ดาวน์โหลดไฟล์ Template หรือตรวจสอบชื่อหัวคอลัมน์ในไฟล์ให้ตรงกัน'
+        )
     if code_col_idx is None and name_col_idx is None:
         column_issues.append('ไม่พบคอลัมน์รหัสค่าย 1 หรือชื่อ-นามสกุล จึงไม่สามารถระบุตัวนักเรียนได้')
     if missing_sub_cols:
-        column_issues.append(f'ไฟล์มีคอลัมน์คะแนนน้อยกว่าหัวข้อย่อย ไม่พบคอลัมน์สำหรับ: '
+        column_issues.append(f'ไม่พบคอลัมน์หัวข้อย่อยในไฟล์สำหรับ: '
                              f'{", ".join(sc["name"] for sc in missing_sub_cols)}')
     if extra_score_cols:
         column_issues.append(
@@ -415,6 +530,8 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
                     if i not in used_col_indices and (h or any(r[i] != '' for _, r in data_rows))]
 
     name_col_desc = _col_label(name_col_idx, header_cells[name_col_idx]) if name_col_idx is not None else ''
+    if prefix_col_idx is not None and name_col_desc:
+        name_col_desc = _col_label(prefix_col_idx, header_cells[prefix_col_idx]) + ' + ' + name_col_desc
     if name_col_desc and lname_col_idx is not None:
         name_col_desc += ' + ' + _col_label(lname_col_idx, header_cells[lname_col_idx])
     identity_info = {
@@ -430,7 +547,10 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
 
     for row_idx, r in data_rows:
         raw_code = r[code_col_idx].strip() if code_col_idx is not None else ''
+        raw_prefix = r[prefix_col_idx].strip() if prefix_col_idx is not None else ''
         raw_name = r[name_col_idx].strip() if name_col_idx is not None else ''
+        if raw_prefix and raw_name and not raw_name.startswith(raw_prefix):
+            raw_name = f'{raw_prefix}{raw_name}'
         if lname_col_idx is not None and r[lname_col_idx].strip():
             raw_name = f'{raw_name} {r[lname_col_idx].strip()}'.strip()
 
@@ -645,3 +765,111 @@ def execute_score_import(preview_data, admin_user, exam_no, selected_sub_cols, r
                new_value={'saved_count': saved_count, 'exam_no': exam_no}, request=request)
 
     return saved_count, errors
+
+
+def build_score_template_workbook(selected_main, sub_cols, members, year=None, lang='th'):
+    """สร้างไฟล์ Template Excel สำหรับนำเข้าคะแนนของหัวข้อที่เลือก (รองรับทั้งภาษาไทยและภาษาอังกฤษ)"""
+    if lang == 'en':
+        headers = ['camp1_code', 'full_name'] + [sc.name for sc in sub_cols]
+    else:
+        headers = ['รหัสค่าย 1', 'ชื่อ-นามสกุล'] + [
+            f'{getattr(sc, "display_label", sc.name)} (เต็ม {sc.default_max_score})' for sc in sub_cols
+        ]
+
+    members_list = list(members)
+    if members_list:
+        rows = [
+            [m.camp1_code, m.get_full_name()] + [''] * len(sub_cols)
+            for m in members_list
+        ]
+    else:
+        rows = [
+            ['69DS01', 'ด.ช.สมชาย ใจดี'] + [min(sc.default_max_score, Decimal('8')) for sc in sub_cols],
+            ['69DS02', 'น.ส.สมหญิง รักเรียน'] + [min(sc.default_max_score, Decimal('9')) for sc in sub_cols],
+        ]
+
+    guide_headers = ['ลำดับคอลัมน์', 'ชื่อหัวตาราง (ภาษาไทย)', 'ชื่อหัวตาราง (ภาษาอังกฤษ)', 'คะแนนเต็ม', 'คำอธิบาย']
+    guide_rows = [
+        ['A', 'รหัสค่าย 1', 'camp1_code', '-', 'รหัสค่าย 1 หรือรหัสค่าย 2 / รหัสสอบ ของนักเรียน (ใช้จับคู่นักเรียนอัตโนมัติ)'],
+        ['B', 'ชื่อ-นามสกุล', 'full_name', '-', 'ชื่อ-นามสกุล (หรือแยกคอลัมน์ ชื่อ / นามสกุล) ใช้จับคู่สำรองกรณีไม่ระบุรหัส'],
+    ]
+    for idx, sc in enumerate(sub_cols, start=3):
+        guide_rows.append([
+            get_column_letter(idx),
+            getattr(sc, 'display_label', sc.name),
+            sc.name,
+            float(sc.default_max_score),
+            f'คะแนนหัวข้อ "{sc.name}" (รองรับหัวคอลัมน์ทั้งแบบมีเลขข้อหรือชื่อล้วน และมี/ไม่มีวงเล็บคะแนนเต็ม)',
+        ])
+    guide_rows.append([
+        '-', '-', '-', '-',
+        'หมายเหตุ: คอลัมน์ในไฟล์ที่นำเข้าไม่จำเป็นต้องเรียงตาม Template ระบบตรวจสอบและจับคู่ตามชื่อหัวคอลัมน์ให้อัตโนมัติ '
+        'รองรับทั้ง .xlsx และ .csv คอลัมน์อื่นที่ไม่ตรงหัวข้อคะแนนจะถูกข้าม และช่องคะแนนที่เว้นว่างไว้จะไม่ทับค่าเดิม',
+    ])
+
+    sheet_title = f'แบบฟอร์ม_{selected_main.name}'[:31]
+    return build_workbook([
+        (sheet_title, headers, rows),
+        ('คำอธิบายการกรอกข้อมูล', guide_headers, guide_rows),
+    ])
+
+
+def parse_pasted_scores_with_headers(raw_rows, sub_cols):
+    """ตรวจสอบว่าข้อมูลที่วางมามีแถวหัวตารางหรือไม่ หากมีให้คืนค่า dict สำหรับจับคู่ตามชื่อหัวคอลัมน์"""
+    if not raw_rows or len(raw_rows) < 2:
+        return None
+    header = raw_rows[0]
+    if any(CAMP_CODE_RE.match(str(c or '').strip()) for c in header):
+        return None
+
+    matched_sub_pairs = []
+    used_indices = set()
+    remaining_subs = list(sub_cols)
+    for col_i, h in enumerate(header):
+        norm_h = _norm_key(clean_col_header(h))
+        if not norm_h:
+            continue
+        best = next((sc for sc in remaining_subs if norm_h in _sub_col_keys(sc)), None)
+        if best:
+            matched_sub_pairs.append((col_i, best))
+            used_indices.add(col_i)
+            remaining_subs.remove(best)
+
+    if not matched_sub_pairs:
+        return None
+
+    code_col_idx = name_col_idx = lname_col_idx = prefix_col_idx = None
+    full_name_idx = first_name_idx = None
+    for col_i, h in enumerate(header):
+        if col_i in used_indices:
+            continue
+        id_kind = _resolve_score_identity_header(h)
+        if id_kind == 'code' and code_col_idx is None:
+            code_col_idx = col_i
+        elif id_kind == 'full_name' and full_name_idx is None:
+            full_name_idx = col_i
+        elif id_kind == 'first_name' and first_name_idx is None:
+            first_name_idx = col_i
+        elif id_kind == 'last_name' and lname_col_idx is None:
+            lname_col_idx = col_i
+        elif id_kind == 'prefix' and prefix_col_idx is None:
+            prefix_col_idx = col_i
+
+    if full_name_idx is not None:
+        name_col_idx = full_name_idx
+        lname_col_idx = None
+        prefix_col_idx = None
+    elif first_name_idx is not None:
+        name_col_idx = first_name_idx
+
+    if code_col_idx is None and name_col_idx is None:
+        return None
+
+    return {
+        'code_col_idx': code_col_idx,
+        'name_col_idx': name_col_idx,
+        'lname_col_idx': lname_col_idx,
+        'prefix_col_idx': prefix_col_idx,
+        'matched_sub_pairs': matched_sub_pairs,
+        'data_rows': raw_rows[1:],
+    }

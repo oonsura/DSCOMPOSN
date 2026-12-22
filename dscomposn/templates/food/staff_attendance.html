@@ -302,6 +302,16 @@
     {% endif %}
   </div>
 </div>
+{% if unassigned_camp1_count %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3">
+  <span><i class="bi bi-exclamation-triangle-fill me-2"></i>มีนักเรียนปีการศึกษา {{ year }} จำนวน <strong>{{ unassigned_camp1_count }}</strong> คน ที่ยังใช้รหัสสอบ (รอกำหนดรหัสค่าย 1)</span>
+  {% if user.is_admin_role %}
+  <a href="{% url 'composn:admin_assign_camp1' %}?year={{ year }}" class="btn btn-sm btn-warning fw-semibold text-dark">
+    <i class="bi bi-hash me-1"></i>ไปหน้ากำหนดรหัสค่าย 1
+  </a>
+  {% endif %}
+</div>
+{% endif %}
 
 <!-- ตัวกรองและเลือกคอลัมน์วันที่ที่ต้องการแสดง -->
 <div class="card mb-3">

@@ -20,5 +20,10 @@
       <i class="bi bi-trash3 me-1 text-danger"></i>ถังขยะ
     </a>
   </li>
+  <li class="nav-item">
+    <a class="nav-link fw-semibold {% if cur_url == 'admin_year_archives' %}active{% endif %}" href="{% url 'composn:admin_year_archives' %}">
+      <i class="bi bi-google me-1 text-primary"></i>คลังข้อมูลรายปี / Google Drive
+    </a>
+  </li>
 </ul>
 {% endwith %}

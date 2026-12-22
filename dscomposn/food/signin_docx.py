@@ -21,20 +21,9 @@ try:
 except ImportError:
     HAS_DOCX = False
 
-# ฟอนต์ที่ต้องการ (ผู้ใช้สามารถแก้ไขได้)
-THAI_FONT = 'TH Sarabun New'
+from .docx_utils import THAI_FONT, add_cell_text as _add_cell_text, set_cell_bg as _set_cell_bg
+
 THAI_FONT_FALLBACK = 'Cordia New'
-
-
-def _set_cell_bg(cell, hex_color):
-    """ตั้งสีพื้นหลัง cell"""
-    tc = cell._tc
-    tcPr = tc.get_or_add_tcPr()
-    shd = OxmlElement('w:shd')
-    shd.set(qn('w:fill'), hex_color)
-    shd.set(qn('w:color'), 'auto')
-    shd.set(qn('w:val'), 'clear')
-    tcPr.append(shd)
 
 
 def _set_cell_border(cell, **kwargs):
@@ -79,34 +68,6 @@ def _para_font(para, text, size_pt, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER)
     return run
 
 
-def _add_cell_text(cell, text, size_pt, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER):
-    """เพิ่มข้อความใน table cell"""
-    for para in cell.paragraphs:
-        for run in para.runs:
-            run.text = ''
-        para.text = ''
-    if cell.paragraphs:
-        para = cell.paragraphs[0]
-    else:
-        para = cell.add_paragraph()
-    para.alignment = align
-    run = para.add_run(str(text) if text is not None else '')
-    run.font.name = THAI_FONT
-    try:
-        rPr = run._element.get_or_add_rPr()
-        rFonts = OxmlElement('w:rFonts')
-        rFonts.set(qn('w:ascii'), THAI_FONT)
-        rFonts.set(qn('w:hAnsi'), THAI_FONT)
-        rFonts.set(qn('w:eastAsia'), THAI_FONT)
-        rFonts.set(qn('w:cs'), THAI_FONT)
-        rPr.insert(0, rFonts)
-    except Exception:
-        pass
-    run.font.size = Pt(size_pt)
-    run.font.bold = bold
-    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-
-
 def _set_col_width(table, col_idx, width_cm):
     """ตั้งความกว้างคอลัมน์"""
     for row in table.rows:
@@ -133,10 +94,11 @@ def build_signin_docx(sheets, setting, camp=1):
     section.right_margin = Cm(0.8)
     section.orientation = 1  # WD_ORIENT.LANDSCAPE
 
-    # ความกว้างคอลัมน์ 2 ฝั่ง (ซ้าย + ขวา) รวม 28.1 cm
+    # ความกว้างคอลัมน์ 2 ฝั่ง (ซ้าย + ขวา) รวม 28.1 cm (14.05 cm x 2)
     # ลำดับ | รหัส | ชื่อ-นามสกุล | ชั้น | โรงเรียน | ลงชื่อ
-    col_widths = [1.0, 2.1, 5.0, 1.3, 4.3, 0.95]  # half (cm)
+    col_widths = [0.9, 2.0, 4.4, 1.1, 3.6, 2.05]  # half (cm)
     all_col_w = col_widths + col_widths  # 12 columns
+    center_name = (getattr(setting, 'announcement_center_name', '') or '').strip() or 'ศูนย์โรงเรียนเทพศิรินทร์'
 
     # โลโก้
     logo_school_path = None
@@ -175,7 +137,7 @@ def build_signin_docx(sheets, setting, camp=1):
             )
 
         logo_cell_w = Cm(2.0)
-        text_cell_w = Cm(25.1)
+        text_cell_w = Cm(24.1)
         logo_left_cell = header_table.rows[0].cells[0]
         logo_left_cell.width = logo_cell_w
         title_cell = header_table.rows[0].cells[1]
@@ -204,7 +166,7 @@ def build_signin_docx(sheets, setting, camp=1):
         p2.paragraph_format.space_before = Pt(0)
         p2.paragraph_format.space_after = Pt(1)
 
-        camp_line = f'สาขาวิชาคอมพิวเตอร์ ค่าย {camp} ศูนย์โรงเรียนเทพศิรินทร์   {sheet.get("date_thai_header", "")}'
+        camp_line = f'สาขาวิชาคอมพิวเตอร์ ค่าย {camp} {center_name}   {sheet.get("date_thai_header", "")}'
         p3 = title_cell.add_paragraph()
         _para_font(p3, camp_line, 13.5, bold=True)
         p3.paragraph_format.space_before = Pt(0)
@@ -293,26 +255,36 @@ def build_signin_docx(sheets, setting, camp=1):
             cell = row.cells[0]
             cell.merge(row.cells[11])
             _add_cell_text(cell, 'ไม่พบรายชื่อนักเรียนในกลุ่มนี้', 12, bold=False)
+        else:
+            # เส้นแบ่งกึ่งกลางซ้าย-ขวา (คอลัมน์ 5 -> 6) แบบเส้นหนาชัดเจน
+            for row in tbl.rows:
+                _set_cell_border(row.cells[5], right={'val': 'single', 'sz': '14', 'color': '000000'})
+                _set_cell_border(row.cells[6], left={'val': 'single', 'sz': '14', 'color': '000000'})
 
-        # ท้ายหน้า
-        footer_p = doc.add_paragraph()
-        footer_p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-        run_fl = footer_p.add_run(
-            f'กลุ่มรายชื่อ: {sheet.get("group_label", "นักเรียนปัจจุบัน")} · จำนวน {sheet.get("count", 0)} คน'
-            f'{"":>50}แผ่นที่ {s_idx + 1} / {total_sheets}'
+        # ท้ายหน้า (ตาราง 2 ช่องซ้าย-ขวา ไร้เส้นขอบ)
+        ft_tbl = doc.add_table(rows=1, cols=2)
+        ft_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        ft_tbl.autofit = False
+        for c_ft in ft_tbl.rows[0].cells:
+            _set_cell_border(
+                c_ft,
+                top={'val': 'none', 'sz': '0', 'color': 'FFFFFF'},
+                bottom={'val': 'none', 'sz': '0', 'color': 'FFFFFF'},
+                left={'val': 'none', 'sz': '0', 'color': 'FFFFFF'},
+                right={'val': 'none', 'sz': '0', 'color': 'FFFFFF'},
+            )
+        ft_tbl.rows[0].cells[0].width = Cm(21.1)
+        ft_tbl.rows[0].cells[1].width = Cm(7.0)
+        _add_cell_text(
+            ft_tbl.rows[0].cells[0],
+            f'กลุ่มรายชื่อ: {sheet.get("group_label", "นักเรียนปัจจุบัน")} · จำนวน {sheet.get("count", 0)} คน',
+            9.0, bold=False, align=WD_ALIGN_PARAGRAPH.LEFT,
         )
-        run_fl.font.name = THAI_FONT
-        run_fl.font.size = Pt(9)
-        try:
-            rPr = run_fl._element.get_or_add_rPr()
-            rFonts = OxmlElement('w:rFonts')
-            rFonts.set(qn('w:ascii'), THAI_FONT)
-            rFonts.set(qn('w:hAnsi'), THAI_FONT)
-            rFonts.set(qn('w:eastAsia'), THAI_FONT)
-            rFonts.set(qn('w:cs'), THAI_FONT)
-            rPr.insert(0, rFonts)
-        except Exception:
-            pass
+        _add_cell_text(
+            ft_tbl.rows[0].cells[1],
+            f'แผ่นที่ {s_idx + 1} / {total_sheets}',
+            9.0, bold=False, align=WD_ALIGN_PARAGRAPH.RIGHT,
+        )
 
     buf = io.BytesIO()
     doc.save(buf)

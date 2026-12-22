@@ -120,7 +120,7 @@
             {% if r.closed_at %}<div class="text-muted">ปิด: {{ r.closed_at|datetime_thai }}</div>{% endif %}
             {% if r.scheduled_open_at or r.scheduled_close_at %}
               <div class="text-primary">
-                ตั้งเวลา: {{ r.scheduled_open_at|date:"d/m/Y H:i"|default:"ทันที" }} ถึง {{ r.scheduled_close_at|date:"d/m/Y H:i"|default:"ไม่กำหนด" }}
+                ตั้งเวลา: {{ r.scheduled_open_at|datetime_thai|default:"ทันที" }} ถึง {{ r.scheduled_close_at|datetime_thai|default:"ไม่กำหนด" }}
               </div>
             {% endif %}
           </td>
@@ -159,6 +159,16 @@
       </tbody>
     </table>
   </div>
+  {% if page.paginator.num_pages > 1 %}
+  <div class="card-footer d-flex justify-content-between align-items-center py-2">
+    <span class="text-muted small">ทั้งหมด {{ page.paginator.count }} รอบ</span>
+    <div>
+      {% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>{% endif %}
+      <span class="mx-2 small">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="?page={{ page.next_page_number }}">ถัดไป ›</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
 </div>
 
 <!-- 3. ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย) -->

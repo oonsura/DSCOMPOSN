@@ -1,0 +1,239 @@
+"""ทดสอบ: ไอคอน PDF เกียรติบัตร (เปิดแล้ว/รีเซ็ต/hover), ซ่อนเมนูนักเรียน, คลังข้อมูลรายปี + Google Drive"""
+import tempfile
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from composn import drive_upload, year_archive
+from composn.context_processors import member_event_menus_hidden
+from composn.models import DriveBackupSetting, SystemSetting, User, YearArchive
+from composn.system_backup import SystemBackupError
+from food.models import CertificateRecipient, CertificateRecord, CertificateYearStatus
+
+
+class CertificateOpenedIconTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('1234')
+        self.admin.is_first_login = False
+        self.admin.save()
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.stu = User.objects.create_user('69DS01', role=User.ROLE_MEMBER, first_name='ดูกร', last_name='ทดสอบ',
+                                            academic_year=2569)
+        self.rec = CertificateRecord.objects.create(
+            ref_code='DSPOSN-2569-S-69DS01-AAAAAAAAAAAA', academic_year=2569,
+            recipient_type=CertificateRecord.TYPE_STUDENT, user=self.stu, full_name='x')
+        self.client.login(username='admin', password='1234')
+
+    def test_mark_opened_and_reset(self):
+        self.assertIsNone(CertificateRecord.objects.get(pk=self.rec.pk).pdf_opened_at)
+        CertificateRecord.mark_opened(2569, user=self.stu)
+        self.assertIsNotNone(CertificateRecord.objects.get(pk=self.rec.pk).pdf_opened_at)
+        self.assertEqual(CertificateRecord.reset_opened(2569), 1)
+        self.assertIsNone(CertificateRecord.objects.get(pk=self.rec.pk).pdf_opened_at)
+
+    def test_unpublish_resets_all_icons(self):
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        CertificateRecord.mark_opened(2569, user=self.stu)
+        resp = self.client.post(reverse('food:admin_certificates') + '?year=2569',
+                                {'action': 'toggle_cert_publish', 'year': 2569, 'tab': 'students'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(CertificateYearStatus.is_year_published(2569))
+        self.assertIsNone(CertificateRecord.objects.get(pk=self.rec.pk).pdf_opened_at)
+
+    def test_publish_does_not_reset(self):
+        CertificateRecord.mark_opened(2569, user=self.stu)
+        self.client.post(reverse('food:admin_certificates') + '?year=2569',
+                         {'action': 'toggle_cert_publish', 'year': 2569, 'tab': 'students'})
+        self.assertTrue(CertificateYearStatus.is_year_published(2569))
+        self.assertIsNotNone(CertificateRecord.objects.get(pk=self.rec.pk).pdf_opened_at)
+
+
+class MemberMenuHidingTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.stu = User.objects.create_user('69DS02', role=User.ROLE_MEMBER, academic_year=2569)
+
+    def test_visible_until_year_published(self):
+        self.assertFalse(member_event_menus_hidden(self.stu, 2569, {}))
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        self.assertTrue(member_event_menus_hidden(self.stu, 2569, {}))
+        CertificateYearStatus.objects.filter(academic_year=2569).update(is_published=False)
+        self.assertFalse(member_event_menus_hidden(self.stu, 2569, {}))
+
+    def test_past_year_is_hidden(self):
+        old = User.objects.create_user('68DS01', role=User.ROLE_MEMBER, academic_year=2568)
+        self.assertTrue(member_event_menus_hidden(old, 2569, {}))
+
+    def test_rights_in_current_year_follows_current_year(self):
+        old = User.objects.create_user('67DS01', role=User.ROLE_MEMBER, academic_year=2567)
+        self.assertFalse(member_event_menus_hidden(old, 2569, {2569: 2}))
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        self.assertTrue(member_event_menus_hidden(old, 2569, {2569: 2}))
+
+    def test_sidebar_rendered(self):
+        self.stu.set_password('x1234567')
+        self.stu.is_first_login = False
+        self.stu.save()
+        self.client.login(username='69DS02', password='x1234567')
+        html = self.client.get(reverse('composn:profile')).content.decode()
+        self.assertIn(reverse('food:member_exam_seating'), html)
+        self.assertIn('bi-cup-hot-fill', html)
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        html = self.client.get(reverse('composn:profile')).content.decode()
+        self.assertNotIn(reverse('food:member_exam_seating'), html)
+        self.assertNotIn('bi-cup-hot-fill', html)
+        self.assertNotIn(reverse('food:member_training_schedule'), html)
+        self.assertNotIn(reverse('composn:member_camp1_rules'), html)
+
+
+class DriveHelperTests(TestCase):
+    def test_parse_folder_id(self):
+        fid = '1AbCdEfGhIjKlMnOpQrStUvWxYz'
+        self.assertEqual(drive_upload.parse_folder_id(f'https://drive.google.com/drive/folders/{fid}?usp=sharing'), fid)
+        self.assertEqual(drive_upload.parse_folder_id(f'https://drive.google.com/drive/u/0/folders/{fid}'), fid)
+        self.assertEqual(drive_upload.parse_folder_id(f'https://drive.google.com/open?id={fid}'), fid)
+        self.assertEqual(drive_upload.parse_folder_id(fid), fid)
+        self.assertEqual(drive_upload.parse_folder_id('https://example.com/x'), '')
+        self.assertEqual(drive_upload.parse_folder_id(''), '')
+
+    @override_settings(GOOGLE_SERVICE_ACCOUNT_JSON='')
+    def test_credentials_missing(self):
+        ok, _email, err = drive_upload.credentials_status()
+        self.assertFalse(ok)
+        self.assertIn('GOOGLE_SERVICE_ACCOUNT_JSON', err)
+
+
+class YearArchiveTests(TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.adir = Path(self.tmp.name) / 'archives'
+        self.media = Path(self.tmp.name) / 'media'
+        self.media.mkdir()
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('1234')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.stu = User.objects.create_user('69DS03', role=User.ROLE_MEMBER, first_name='เด็ก', last_name='ทดสอบ',
+                                            academic_year=2569)
+        other = User.objects.create_user('68DS03', role=User.ROLE_MEMBER, academic_year=2568)
+        self.other_pk = other.pk
+        self.rec = CertificateRecord.objects.create(
+            ref_code='DSPOSN-2569-S-69DS03-BBBBBBBBBBBB', academic_year=2569,
+            recipient_type=CertificateRecord.TYPE_STUDENT, user=self.stu, full_name='เด็ก ทดสอบ')
+        self.lec = CertificateRecipient.objects.create(academic_year=2569, full_name='วิทยากร')
+
+    def test_build_contains_only_that_year(self):
+        path, manifest = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+        self.assertEqual(manifest['academic_year'], 2569)
+        self.assertEqual(manifest['counts'].get('food.CertificateRecord'), 1)
+        self.assertEqual(manifest['counts'].get('composn.User'), 1)
+        with zipfile.ZipFile(path) as zf:
+            self.assertEqual({'manifest.json', 'data.json'}, set(zf.namelist()))
+            self.assertNotIn('68DS03', zf.read('data.json').decode())
+
+    def test_restore_roundtrip(self):
+        path, _ = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+        CertificateRecord.objects.all().delete()
+        CertificateRecipient.objects.all().delete()
+        User.objects.filter(pk=self.stu.pk).delete()
+        res = year_archive.restore_year_archive(path, media_root=self.media, make_safety_backup=False,
+                                                expected_year=2569)
+        self.assertEqual(res['academic_year'], 2569)
+        restored = CertificateRecord.objects.get(ref_code='DSPOSN-2569-S-69DS03-BBBBBBBBBBBB')
+        self.assertEqual(restored.user.camp1_code, '69DS03')
+        self.assertTrue(CertificateRecipient.objects.filter(full_name='วิทยากร').exists())
+        self.assertTrue(User.objects.filter(pk=self.other_pk).exists())
+
+    def test_restore_wrong_year_and_garbage_rejected(self):
+        path, _ = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+        with self.assertRaises(SystemBackupError):
+            year_archive.restore_year_archive(path, media_root=self.media, make_safety_backup=False,
+                                              expected_year=2568)
+        bad = Path(self.tmp.name) / 'bad.zip'
+        with zipfile.ZipFile(bad, 'w') as zf:
+            zf.writestr('db.sqlite3', b'x')
+        with self.assertRaises(SystemBackupError):
+            year_archive.restore_year_archive(bad, media_root=self.media, make_safety_backup=False)
+
+    def test_restore_never_overwrites_admin_account(self):
+        path, _ = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+        # ทำให้ pk ของนักเรียนในไฟล์ชนกับบัญชี admin ปัจจุบัน
+        import json
+        with zipfile.ZipFile(path) as zf:
+            data = json.loads(zf.read('data.json'))
+            manifest = zf.read('manifest.json')
+        for item in data:
+            if item['model'] == 'composn.user':
+                item['pk'] = self.admin.pk
+        tampered = Path(self.tmp.name) / 'tampered.zip'
+        with zipfile.ZipFile(tampered, 'w') as zf:
+            zf.writestr('manifest.json', manifest)
+            zf.writestr('data.json', json.dumps(data))
+        with mock.patch.object(year_archive.connection, 'check_constraints'):
+            res = year_archive.restore_year_archive(tampered, media_root=self.media, make_safety_backup=False)
+        self.assertEqual(res['skipped_staff_accounts'], 1)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, User.ROLE_ADMIN)
+
+    def test_queue_and_status_without_drive(self):
+        with override_settings(BACKUP_DIR=Path(self.tmp.name) / 'bk'):
+            q = year_archive.queue_years([2569], self.admin, run_async=False)
+            self.assertEqual(q, [2569])
+            arch = YearArchive.objects.get(academic_year=2569)
+            self.assertEqual(arch.status, YearArchive.STATUS_READY)
+            self.assertIn('ยังไม่ได้ระบุลิงก์', arch.message)
+            self.assertTrue(arch.size_bytes > 0)
+            self.assertEqual(arch.counts.get('เกียรติบัตร'), 1)
+
+    def test_queue_upload_status_uploaded_and_failed(self):
+        drive = DriveBackupSetting.get()
+        drive.folder_id = 'FOLDERID1234567890'
+        drive.save()
+        with override_settings(BACKUP_DIR=Path(self.tmp.name) / 'bk'):
+            with mock.patch.object(drive_upload, 'credentials_status', return_value=(True, 'sa@x', '')), \
+                    mock.patch.object(drive_upload, 'upload_file',
+                                      return_value={'id': 'FILE1', 'webViewLink': 'https://drive.google.com/file/d/FILE1/view'}):
+                year_archive.queue_years([2569], self.admin, run_async=False)
+            arch = YearArchive.objects.get(academic_year=2569)
+            self.assertEqual(arch.status, YearArchive.STATUS_UPLOADED)
+            self.assertEqual(arch.drive_file_id, 'FILE1')
+            with mock.patch.object(drive_upload, 'credentials_status', return_value=(True, 'sa@x', '')), \
+                    mock.patch.object(drive_upload, 'upload_file', side_effect=drive_upload.DriveUploadError('boom')):
+                year_archive.queue_years([2569], self.admin, run_async=False)
+            arch.refresh_from_db()
+            self.assertEqual(arch.status, YearArchive.STATUS_FAILED)
+            self.assertIn('boom', arch.message)
+
+    def test_view_saving_drive_link_seeds_legacy_years(self):
+        self.client.login(username='admin', password='1234')
+        fid = '1AbCdEfGhIjKlMnOpQrStUvWxYz'
+        with override_settings(BACKUP_DIR=Path(self.tmp.name) / 'bk'):
+            resp = self.client.post(reverse('composn:admin_year_archives'), {
+                'action': 'save_drive', 'folder_url': f'https://drive.google.com/drive/folders/{fid}'})
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(DriveBackupSetting.get().folder_id, fid)
+            self.assertEqual(
+                set(YearArchive.objects.values_list('academic_year', flat=True)), set(year_archive.LEGACY_YEARS))
+            page = self.client.get(reverse('composn:admin_year_archives'))
+            self.assertEqual(page.status_code, 200)
+            self.assertContains(page, '2566')
+            bad = self.client.post(reverse('composn:admin_year_archives'),
+                                   {'action': 'save_drive', 'folder_url': 'https://example.com/nope'})
+            self.assertEqual(bad.status_code, 302)
+            self.assertEqual(DriveBackupSetting.get().folder_id, fid)
+
+    def test_view_requires_admin(self):
+        resp = self.client.get(reverse('composn:admin_year_archives'))
+        self.assertNotEqual(resp.status_code, 200)

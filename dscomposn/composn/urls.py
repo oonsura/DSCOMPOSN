@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_admin as va
+from . import views, views_admin as va, views_archive
 
 app_name = 'composn'
 
@@ -13,6 +13,8 @@ urlpatterns = [
 
     # Member
     path('profile/', views.profile, name='profile'),
+    path('camp1-rules/', views.member_camp1_rules, name='member_camp1_rules'),
+    path('camp1-rules/ack/', views.member_camp1_rules_ack, name='member_camp1_rules_ack'),
     path('training/', views.training_scores, name='training_scores'),
     path('training/<int:year>/', views.training_scores, name='training_scores_year'),
     path('confirm-rights/', views.confirm_rights, name='confirm_rights'),
@@ -28,7 +30,7 @@ urlpatterns = [
     # Admin - 1. แดชบอร์ด
     path('admin/', va.dashboard, name='admin_dashboard'),
 
-    # Admin - 2. ผู้ใช้
+    # Admin - 2. ผู้ใช้ / นักเรียน
     path('admin/users/settings/', va.users_settings, name='admin_users_settings'),
     path('admin/admins/', va.admins_list, name='admin_admins'),
     path('admin/admins/new/', va.admin_create, name='admin_admin_create'),
@@ -41,11 +43,10 @@ urlpatterns = [
     path('admin/users/<int:pk>/toggle/', va.user_toggle, name='admin_user_toggle'),
     path('admin/users/<int:pk>/reset-password/', va.user_reset_password, name='admin_user_reset_password'),
     path('admin/users/<int:pk>/set-password/', va.user_set_password, name='admin_user_set_password'),
+    path('admin/users/<int:pk>/view-as/', va.user_view_as, name='admin_user_view_as'),
     path('admin/import-students/', va.import_students_view, name='admin_import_students'),
-    path('admin/import-camp2/', va.import_camp2_view, name='admin_import_camp2'),
-    path('admin/delete-camp2/', va.delete_camp2_view, name='admin_delete_camp2'),
+    path('admin/assign-camp1/', va.assign_camp1_codes_view, name='admin_assign_camp1'),
     path('admin/templates/students.xlsx', va.template_students, name='admin_template_students'),
-    path('admin/templates/camp2.xlsx', va.template_camp2, name='admin_template_camp2'),
     path('admin/calculate-level/', va.calculate_level, name='admin_calculate_level'),
     path('admin/school-requests/', va.school_requests, name='admin_school_requests'),
 
@@ -66,7 +67,12 @@ urlpatterns = [
 
     # Admin - 6. ตั้งค่าระบบ & Backup / Audit
     path('admin/settings/', va.system_settings, name='admin_settings'),
+    path('admin/announcements/', va.announcements_manage, name='admin_announcements'),
+    path('admin/announcements/upload-image/', va.announcement_upload_image, name='admin_announcement_upload_image'),
     path('admin/backups/', va.backups, name='admin_backups'),
+    path('admin/year-archives/', views_archive.year_archives, name='admin_year_archives'),
+    path('admin/year-archives/download/<int:year>/', views_archive.year_archive_download,
+         name='admin_year_archive_download'),
     path('admin/backups/download/<str:name>', va.backup_download, name='admin_backup_download'),
     path('admin/exports/', va.exports, name='admin_exports'),
     path('admin/audit-logs/', va.audit_logs, name='admin_audit_logs'),

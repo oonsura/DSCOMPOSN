@@ -1,0 +1,41 @@
+<div class="card border-success mb-3 shadow-sm">
+  <div class="card-header bg-success bg-opacity-10 d-flex justify-content-between align-items-center py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#fbRulesCollapse" aria-expanded="{% if rules_open %}true{% else %}false{% endif %}">
+    <span class="fw-bold text-dark"><i class="bi bi-basket2-fill me-2 text-success"></i>กติกาและคู่มือการใช้งาน — เกม Fruit Basket (ตะกร้าผลไม้)</span>
+    <span class="btn btn-sm btn-outline-success py-0 px-2 fw-semibold"><i class="bi bi-chevron-down me-1"></i>เปิดอ่านกติกา / ซ่อน</span>
+  </div>
+  <div id="fbRulesCollapse" class="collapse {% if rules_open %}show{% endif %}">
+    <div class="card-body small lh-lg">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'staff' %}border-primary bg-primary bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-person-workspace me-1"></i>สำหรับครูผู้สอน</h6>
+            <ul class="mb-0 ps-3">
+              <li>เลือกเล่นได้ <strong>3 โหมด</strong>: (1) <strong>เดี่ยวทั้งห้อง</strong> (คนละ 10 ใบ, ลง 1 ใบ/รอบ), (2) <strong>กลุ่ม — แข่งกันเองในแต่ละกลุ่ม</strong> (แยกกระดานและคิวตะกร้าตามกลุ่ม), (3) <strong>กลุ่ม — ทีมแข่งทีมทั้งห้อง</strong> (ทีมละ 20 ใบ ชนิดละ 2 ใบ, ลง 2 ใบ/รอบ พร้อมโหวตเสียงข้างมากอัตโนมัติ)</li>
+              <li>เริ่มเกมระบบจะสุ่มเรียง <strong>ตะกร้าผลไม้ 10 ชนิดแบบวนรอบ</strong> ในแต่ละรอบเปิดใช้ <strong>4 ตะกร้าหน้าสุด</strong> (คะแนนตำแหน่ง <code>1, 2, 3, 4</code>) และเมื่อปิดรอบจะ<strong>เลื่อน 2 ตะกร้าหน้าสุดไปต่อท้ายแถว</strong>เสมอ</li>
+              <li>สามารถกด <strong>จับเวลานับถอยหลัง</strong> (ค่าเริ่มต้น 30 วินาที) หรือกดปิดรอบเองได้ตลอด เมื่อจบรอบจะแสดงผลตะกร้าและ <strong>TOP 20 (4 คอลัมน์ × 5 คน)</strong> ทันที</li>
+              <li>เล่นต่อเนื่องจนกว่าการ์ดจะหมดมือทุกคน แล้วระบบจะประกาศสรุปผู้ชนะอัตโนมัติ</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'student' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-success mb-2"><i class="bi bi-mortarboard-fill me-1"></i>กติกาและวิธีเล่นสำหรับนักเรียน</h6>
+            <ul class="mb-2 ps-3">
+              <li><strong>การลงการ์ด:</strong> เลือกการ์ดผลไม้จากมือให้ตรงกับ <strong>4 ตะกร้าที่เปิดในรอบนั้น</strong> (หากไม่มีผลไม้ใน 4 ตะกร้าบนมือเลย ให้เลือกทิ้งการ์ดอื่นในมือได้โดยได้ 0 คะแนน และไม่นับรวมแข่งยอดตะกร้า)</li>
+              <li><strong>การคัดออก:</strong> ตะกร้าที่มีจำนวนใบลง <strong>มากที่สุด (เดี่ยว)</strong> จะถูกนำออกและไม่ได้คะแนน</li>
+              <li><strong>กรณีเสมอที่ยอดสูงสุด:</strong> หากยอดสูงสุดมีจำนวนเท่ากันตั้งแต่ 2 ตะกร้าขึ้นไป ระบบจะ<strong>คืนการ์ดรอบนั้นกลับเข้ามือทุกคน (0 คะแนน)</strong> และเลื่อน 2 ตะกร้าไปต่อท้ายเพื่อเล่นรอบถัดไปทันที</li>
+              <li><strong>การคิดคะแนน:</strong> ตะกร้าที่เหลือและไม่ถูกคัดออก นำ <code>จำนวนใบในตะกร้า × คะแนนตำแหน่ง (1–4)</code> มอบให้ทุกคนที่ลงผลไม้นั้น</li>
+              <li><strong>โหมดทีมแข่งทีม (20 ใบ ลงรอบละ 2 ใบ):</strong> สมาชิกทุกคนกดโหวตบนหน้าจอได้คนละ 2 ใบ (ลงซ้ำผลไม้เดียวกัน 2 ใบได้!) พร้อมปุ่มสัญญาณด่วนและแชทเฉพาะทีม เมื่อปิดรอบระบบส่ง <strong>2 ใบคะแนนโหวตสูงสุด</strong> ให้อัตโนมัติ</li>
+              <li><strong>หมดเวลานับถอยหลัง &amp; ผู้มาทีหลัง:</strong> ระบบจะสุ่มลงการ์ดให้อัตโนมัติ (เฉพาะผู้ที่เข้าสู่ระบบตั้งแต่ต้นเกม ผู้ที่มาทีหลังต้องรอเล่นรอบถัดไป) และจะสรุปจำนวนใบในแต่ละตะกร้าหลังปิดรอบเท่านั้น</li>
+              <li><strong>ห้องแชทปั่น/พูดคุย:</strong> มีแชทสำหรับปั่นหรือพูดคุยระหว่างเล่น (โหมดเดี่ยวคุยทั้งห้อง · โหมดกลุ่มคุยแยกเฉพาะกลุ่ม/ทีมของตนเอง)</li>
+            </ul>
+            <div class="p-2 rounded bg-white border small">
+              <strong><i class="bi bi-grid-fill text-success me-1"></i>สรุปผลทุกจบรอบ:</strong> แสดงตาราง <strong>TOP 20</strong> แบบ 4 คอลัมน์ (อันดับ 1–5, 6–10, 11–15, 16–20) ทันทีทุกจบรอบ
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,226 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}ตั้งค่ากิจกรรม / เกม{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-controller me-2 text-primary"></i>ตั้งค่ากิจกรรม / เกม
+      {% info_tip "จัดการเกมทั้งหมดในเมนู กิจกรรม: แก้ไขโค้ด เพิ่มเกมใหม่ด้วย DSGame SDK สลับโหมด Built-in/Custom เปิด/ปิด จัดลำดับ ทำสำเนา หรือ Export/Import เป็นไฟล์ JSON" %}
+    </h4>
+    <div class="text-muted small mt-1">เกมที่เปิดใช้งานจะแสดงในเมนู "กิจกรรม" ของทั้งครูและนักเรียนโดยอัตโนมัติ</div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if is_admin_viewer %}
+      {% if missing_builtins %}
+      <form method="post" class="m-0">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="restore_builtins">
+        <button type="submit" class="btn btn-outline-warning btn-sm fw-semibold text-dark">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>คืนค่าเกมเริ่มต้น ({{ missing_builtins }})
+        </button>
+      </form>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#importGameCollapse">
+        <i class="bi bi-upload me-1"></i>Import JSON
+      </button>
+      <a href="{% url 'activities:staff_game_settings_new' %}" class="btn btn-primary btn-sm fw-semibold">
+        <i class="bi bi-plus-circle me-1"></i>+ เพิ่มเกมใหม่ (วางโค้ด)
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+{% if is_admin_viewer %}
+<!-- กล่อง Import JSON -->
+<div class="collapse mb-3" id="importGameCollapse">
+  <div class="card border-secondary">
+    <div class="card-header bg-light fw-bold small"><i class="bi bi-file-earmark-code me-1"></i>นำเข้าเกมจากไฟล์ .dsgame.json หรือวางโค้ด JSON</div>
+    <div class="card-body">
+      <form method="post" enctype="multipart/form-data" class="row g-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="import_json">
+        <div class="col-md-5">
+          <label class="form-label small fw-semibold">เลือกไฟล์ JSON (ถ้ามี)</label>
+          <input type="file" name="json_file" accept=".json,application/json" class="form-control form-control-sm">
+        </div>
+        <div class="col-12">
+          <label class="form-label small fw-semibold">หรือวางเนื้อหา JSON</label>
+          <textarea name="json_text" rows="4" class="form-control form-control-sm font-monospace" placeholder='{"title": "เกมใหม่", "slug": "my-game", "staff_code": "...", "student_code": "..."}'></textarea>
+        </div>
+        <div class="col-12">
+          <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-download me-1"></i>นำเข้าเกม</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- คู่มือ & AI Prompt -->
+{% else %}
+<div class="alert alert-info py-2 small mb-3">
+  <i class="bi bi-info-circle me-1"></i>เจ้าหน้าที่สามารถเปิด/ปิดการแสดงผลและจัดลำดับเมนูเกมได้ (การเพิ่ม/แก้ไขโค้ดเกมและนำเข้า JSON สงวนสิทธิ์เฉพาะผู้ดูแลระบบ)
+</div>
+{% endif %}
+{% if is_admin_viewer %}
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2 py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#aiGuideCollapse">
+    <span class="fw-bold text-dark"><i class="bi bi-stars text-primary me-2"></i>คำแนะนำการเขียนโค้ด &amp; Prompt ต้นแบบสำหรับให้ AI สร้างเกมมาวาง</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold">เปิดอ่านคู่มือ / Copy Prompt</span>
+  </div>
+  <div id="aiGuideCollapse" class="collapse">
+    <div class="card-body">
+      <p class="small mb-2">
+        โค้ดของทุกเกมทำงานใน <code>&lt;iframe sandbox="allow-scripts"&gt;</code> และเชื่อมต่อกับฐานข้อมูลจริงผ่าน <code>window.DSGame</code> (ไม่ต้องเขียนหลังบ้าน/CSRF เอง)
+        สามารถกด <strong>แก้ไขโค้ด</strong> ที่เกมเดิมทั้ง 4 เกมเพื่อศึกษา หรือ Copy Prompt ด้านล่างไปสั่ง AI สร้างโค้ดมาวางในเมนู <strong>+ เพิ่มเกมใหม่</strong> แล้วทดสอบจำลองเล่นก่อนเปิดใช้งานจริงได้ทันทีครับ
+      </p>
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="small fw-bold text-primary">AI Prompt ต้นแบบ (แก้ไขบรรทัดกติกาด้านล่างแล้วนำไปวางใน AI)</span>
+        <button type="button" class="btn btn-sm btn-primary py-0 px-2" id="btnCopyAiPrompt">
+          <i class="bi bi-clipboard me-1"></i>Copy Prompt
+        </button>
+      </div>
+      <textarea id="aiPromptArea" class="form-control form-control-sm font-monospace bg-light" rows="8" readonly>{{ ai_prompt_text }}</textarea>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ตารางรายการเกมทั้งหมด -->
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-list-ul me-2 text-primary"></i>รายการเกมทั้งหมดในระบบ ({{ apps|length }} เกม)</span>
+    <span class="small text-muted fw-normal">แต่ละเกมเดิมมีโค้ด DSGame SDK ต้นแบบใส่ไว้ให้แก้ไข/สลับโหมดได้</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th style="width:88px;">ลำดับ</th>
+            <th>ชื่อเกม / คำอธิบาย</th>
+            <th style="width:155px;">โหมดการทำงาน</th>
+            <th style="width:130px;">ตัวเลือก</th>
+            <th style="width:105px;">เมนู</th>
+            <th style="width:270px;" class="text-end">จัดการ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for app in apps %}
+          <tr class="{% if not app.is_enabled %}table-secondary opacity-75{% endif %}">
+            <td>
+              <div class="d-flex align-items-center gap-1">
+                <form method="post" class="m-0">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="move_up">
+                  <input type="hidden" name="app_id" value="{{ app.pk }}">
+                  <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-1" title="เลื่อนขึ้น" {% if forloop.first %}disabled{% endif %}><i class="bi bi-caret-up-fill"></i></button>
+                </form>
+                <form method="post" class="m-0">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="move_down">
+                  <input type="hidden" name="app_id" value="{{ app.pk }}">
+                  <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-1" title="เลื่อนลง" {% if forloop.last %}disabled{% endif %}><i class="bi bi-caret-down-fill"></i></button>
+                </form>
+              </div>
+            </td>
+            <td>
+              <div class="fw-bold">
+                <i class="bi {{ app.icon }} {{ app.color_class }} me-1"></i>{{ app.title }}
+                <code class="small text-muted ms-1">/{{ app.slug }}/</code>
+              </div>
+              {% if app.description %}
+                <div class="small text-muted">{{ app.description }}</div>
+              {% endif %}
+            </td>
+            <td>
+              {% if app.engine_mode == 'builtin' %}
+                <span class="badge bg-primary">Built-in (ระบบหลัก)</span>
+              {% else %}
+                <span class="badge bg-success">Custom SDK (ใช้โค้ดที่วาง)</span>
+              {% endif %}
+              {% if app.builtin_key %}
+                <div class="text-muted" style="font-size:0.7rem;">โมดูล: {{ app.builtin_key }}</div>
+              {% endif %}
+            </td>
+            <td class="small">
+              {% if app.lock_latecomers %}<span class="badge bg-warning-subtle text-dark border mb-1">ล็อก Login ต้นเกม</span><br>{% else %}<span class="badge bg-info-subtle text-dark border mb-1">เข้าทีหลังได้</span><br>{% endif %}
+              {% if app.supports_groups %}<span class="badge bg-light text-dark border">รองรับกลุ่ม</span>{% endif %}
+              {% if app.enable_chat %}<span class="badge bg-light text-dark border">แชท</span>{% endif %}
+            </td>
+            <td>
+              <form method="post" class="m-0">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="toggle">
+                <input type="hidden" name="app_id" value="{{ app.pk }}">
+                <button type="submit" class="btn btn-sm {% if app.is_enabled %}btn-success{% else %}btn-outline-secondary{% endif %} py-0 px-2">
+                  {% if app.is_enabled %}<i class="bi bi-eye-fill me-1"></i>เปิด{% else %}<i class="bi bi-eye-slash me-1"></i>ซ่อน{% endif %}
+                </button>
+              </form>
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                <a href="{% if app.engine_mode == 'builtin' and app.builtin_key %}{% if app.builtin_key == 'masterlogic' %}{% url 'activities:staff_masterlogic' %}{% elif app.builtin_key == 'positionx' %}{% url 'activities:staff_positionx' %}{% elif app.builtin_key == 'trophyline' %}{% url 'activities:staff_trophyline' %}{% else %}{% url 'activities:staff_fruitbasket' %}{% endif %}{% else %}{% url 'activities:staff_custom_game' app.slug %}{% endif %}"
+                   class="btn btn-sm btn-outline-success py-0 px-2" title="เปิดหน้าจัดกิจกรรม">
+                  <i class="bi bi-play-fill"></i>
+                </a>
+                {% if is_admin_viewer %}
+                <a href="{% url 'activities:staff_game_settings_edit' app.pk %}" class="btn btn-sm btn-primary py-0 px-2">
+                  <i class="bi bi-code-slash me-1"></i>แก้ไขโค้ด
+                </a>
+                <form method="post" class="m-0">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="duplicate">
+                  <input type="hidden" name="app_id" value="{{ app.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-info py-0 px-2" title="ทำสำเนาเป็นเกม Custom ใหม่">
+                    <i class="bi bi-copy"></i>
+                  </button>
+                </form>
+                <a href="{% url 'activities:staff_game_settings_export' app.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2" title="Export JSON">
+                  <i class="bi bi-download"></i>
+                </a>
+                <form method="post" class="m-0" onsubmit="return confirm('ยืนยันลบเกม {{ app.title|escapejs }}? (หากเป็นเกม Built-in สามารถกดคืนค่าได้ภายหลัง)');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="app_id" value="{{ app.pk }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบเกม">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="text-center py-4 text-muted">ยังไม่มีเกมในระบบตั้งค่า กด "+ เพิ่มเกมใหม่" หรือ "คืนค่าเกมเริ่มต้น" ด้านบน</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var btn = document.getElementById('btnCopyAiPrompt');
+  var area = document.getElementById('aiPromptArea');
+  if (btn && area) {
+    btn.addEventListener('click', function () {
+      area.select();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(area.value).then(function () {
+          btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Copy แล้ว!';
+          setTimeout(function () { btn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy Prompt'; }, 1800);
+        });
+      } else {
+        document.execCommand('copy');
+        btn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Copy แล้ว!';
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

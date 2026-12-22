@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}ยืนยันสิทธิ์เข้าค่าย 2 (ปีการศึกษา {{ year }}){% endblock %}
+{% block breadcrumb %}ยืนยันสิทธิ์เข้าค่าย 2 (ปีการศึกษา {{ year }}){% endblock %}
+
+{% block content %}
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-check2-square me-2 text-primary"></i>ยืนยันสิทธิ์เข้าอบรม สอวน. คอมพิวเตอร์ ค่าย 2 (ปีการศึกษา {{ year }})
+    </h4>
+    <small class="text-muted">กรุณาอ่านรายละเอียดและเงื่อนไขให้ครบถ้วนก่อนกดบันทึก (ระบบจะบันทึกและล็อกคำตอบทันที)</small>
+  </div>
+  <a href="{% url 'composn:training_scores_year' year %}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i>กลับหน้าข้อมูลการอบรม ปี {{ year }}
+  </a>
+</div>
+
+<div class="card shadow-sm border-0 mb-4 overflow-hidden">
+  <div class="card-header py-3 text-white"
+       style="{% if is_extra %}background:linear-gradient(135deg,#0d6efd,#4f46e5);{% else %}background:linear-gradient(135deg,#0f766e,#0d9488);{% endif %}">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h5 class="mb-1 fw-bold">
+          <i class="bi bi-award-fill me-2 text-warning"></i>
+          {% if is_extra %}
+            นักเรียนได้รับการพิจารณาเข้าค่าย 2 (กรณีพิเศษ / เพิ่มเติม)
+          {% else %}
+            นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2
+          {% endif %}
+        </h5>
+        <div class="small opacity-90">
+          รหัสประจำตัวค่าย 1: <strong>{{ user.camp1_code }}</strong>
+          {% if used_record %} · รหัสใช้สิทธิ์: <strong>{{ used_record.rights_code }}</strong>{% endif %}
+          · {{ user.get_full_name }} · {{ grade_display }}
+        </div>
+      </div>
+      <div>
+        {% if cand.status == 'confirmed' %}
+          <span class="badge bg-light text-success fs-6 px-3 py-2">
+            <i class="bi bi-check-circle-fill me-1"></i>{% if is_extra %}ยอมรับตามเงื่อนไขแล้ว{% else %}ยืนยันเข้าอบรมแล้ว{% endif %}
+          </span>
+        {% elif cand.status == 'waived' %}
+          <span class="badge bg-danger fs-6 px-3 py-2">
+            <i class="bi bi-x-circle-fill me-1"></i>ขอสละสิทธิ์แล้ว
+          </span>
+        {% else %}
+          <span class="badge bg-warning text-dark fs-6 px-3 py-2">
+            <i class="bi bi-hourglass-split me-1"></i>รอยืนยันสิทธิ์
+          </span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card-body p-4">
+    {% if is_extra %}
+    <div class="alert alert-warning border-warning border-2 shadow-sm mb-4">
+      <div class="fw-bold text-dark mb-1"><i class="bi bi-exclamation-diamond-fill text-warning me-2"></i>เงื่อนไขเพิ่มเติม</div>
+      <div class="text-dark">
+        เงื่อนไขเพิ่มเติม นักเรียนได้รับการพิจารณาเข้าค่าย 2 กรณีพิเศษ จะไม่มีการประกาศรายชื่อนักเรียนเป็นทางการทุกกรณี
+      </div>
+    </div>
+    {% endif %}
+
+    {% if is_locked %}
+      <div class="alert {% if cand.status == 'confirmed' %}alert-success border-success{% else %}alert-danger border-danger{% endif %} py-3 mb-4">
+        <div class="d-flex align-items-start gap-2">
+          <i class="bi {% if cand.status == 'confirmed' %}bi-check-circle-fill{% else %}bi-info-circle-fill{% endif %} fs-4"></i>
+          <div>
+            <div class="fw-bold fs-6">
+              ท่านได้บันทึกการเลือกเรียบร้อยแล้ว:
+              {% if cand.status == 'confirmed' %}
+                {% if is_extra %}ยอมรับตามเงื่อนไข{% else %}ยืนยันเข้าอบรม{% endif %}
+              {% else %}
+                ขอสละสิทธิ์{% if not is_extra %}เข้าอบรม{% endif %}
+              {% endif %}
+            </div>
+            {% if cand.responded_at %}
+              <div class="small text-muted mt-1">บันทึกเมื่อ: {{ cand.responded_at|datetime_thai }}</div>
+            {% endif %}
+            <div class="small mt-2">
+              ระบบล็อกคำตอบทันทีหลังยืนยัน หากมีความจำเป็นต้องแก้ไขหรือเปลี่ยนใจ กรุณาติดต่อผู้ดูแลระบบ
+            </div>
+          </div>
+        </div>
+      </div>
+    {% else %}
+      <div class="row g-3 mb-4">
+        <div class="col-md-6">
+          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก \"ยอมรับตามเงื่อนไข\" เข้าอบรมค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก \"ยืนยันเข้าอบรม\" ค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
+            {% csrf_token %}
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="decision" value="confirmed">
+            <button type="submit" class="btn btn-success btn-lg w-100 fw-bold py-3 shadow-sm">
+              <i class="bi bi-check-circle-fill me-2"></i>
+              {% if is_extra %}ยอมรับตามเงื่อนไข{% else %}ยืนยันเข้าอบรม{% endif %}
+            </button>
+          </form>
+        </div>
+        <div class="col-md-6">
+          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก \"ขอสละสิทธิ์\" เข้าค่าย 2 กรณีพิเศษ? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก \"ขอสละสิทธิ์เข้าอบรม\"? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
+            {% csrf_token %}
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="decision" value="waived">
+            <button type="submit" class="btn btn-outline-danger btn-lg w-100 fw-bold py-3 shadow-sm">
+              <i class="bi bi-x-circle-fill me-2"></i>
+              {% if is_extra %}ขอสละสิทธิ์{% else %}ขอสละสิทธิ์เข้าอบรม{% endif %}
+            </button>
+          </form>
+        </div>
+      </div>
+    {% endif %}
+
+    <!-- คำอธิบายรายละเอียดใต้ปุ่ม (ตรงตามข้อกำหนด) -->
+    <div class="p-3 rounded border bg-light">
+      <div class="fw-bold text-dark mb-2"><i class="bi bi-info-circle-fill text-primary me-2"></i>คำอธิบายรายละเอียด</div>
+      {% if is_extra %}
+        <ul class="mb-0 ps-3 d-flex flex-column gap-2 small text-dark">
+          <li><strong>ยอมรับตามเงื่อนไข</strong> หมายถึง พร้อมเข้าอบรม และยอมรับเงื่อนไขดังกล่าว โดยจะไม่เรียกร้องใดๆ เกี่ยวกับการประกาศ ภายหลังทุกกรณี</li>
+          <li><strong>ขอสละสิทธิ์</strong> หมายถึง ขอสละสิทธิ์เข้าค่าย 2 กรณีพิเศษ และขอกลับไปใช้สิทธิ์สอบท้ายค่าย 1 ในปีถัดไป</li>
+        </ul>
+      {% else %}
+        <ul class="mb-0 ps-3 d-flex flex-column gap-2 small text-dark">
+          <li><strong>ยืนยันเข้าอบรม</strong> หมายถึง นักเรียนจะสามารถเข้าอบรม และเข้าสอบได้ตามกำหนดการที่ ทาง สจล.ประกาศให้ทราบ</li>
+          <li><strong>ขอสละสิทธิ์เข้าอบรม</strong> หมายถึง นักเรียนจะได้รับสิทธิ์สอบท้ายค่าย 2 ในปีการศึกษาถัดไป ไม่มีสิทธิ์เข้าอบรมทุกกรณี</li>
+          <li class="fw-semibold text-primary">โดยระดับชั้น และอายุ ต้องไม่เกินกำหนดตามธรรมนูญ สอวน.คอมพิวเตอร์ ในปีที่นักเรียนใช้สิทธิ์</li>
+        </ul>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

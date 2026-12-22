@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}สรุปการใช้สิทธิ์ สอวน.คอมพิวเตอร์ ศูนย์อบรมโรงเรียนเทพศิรินทร์{% endblock %}
+{% load composn_tags %}
+{% block title %}{{ setting.display_title|default:"สรุปการใช้สิทธิ์ สอวน.คอมพิวเตอร์ ศูนย์อบรมโรงเรียนเทพศิรินทร์" }}{% endblock %}
 {% block extra_head %}<style>body{background:#0f2540;color:#fff}.card{background:#173a63;color:#fff}.table{--bs-table-bg:transparent;--bs-table-color:#fff;--bs-table-striped-bg:rgba(255,255,255,.05);--bs-table-striped-color:#fff}@media (max-width:767.98px){.display-title{font-size:1.25rem !important;}.display-stat{font-size:1.1rem !important;}.display-round-badge{font-size:0.9rem !important;white-space:normal !important;}}</style>{% endblock %}
 {% block content %}
 <div class="container py-3 py-md-4">
-  <h2 class="text-center fw-bold mb-3 display-title">สรุปการใช้สิทธิ์ สอวน.คอมพิวเตอร์ ศูนย์อบรมโรงเรียนเทพศิรินทร์</h2>
+  <h2 class="text-center fw-bold mb-3 display-title">{{ setting.display_title|default:"สรุปการใช้สิทธิ์ สอวน.คอมพิวเตอร์ ศูนย์อบรมโรงเรียนเทพศิรินทร์" }}</h2>
 
   <div class="card p-3 mb-3 shadow-sm">
     <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 gap-md-3 text-center">
@@ -40,12 +41,12 @@
     <div class="table-responsive">
     <table class="table table-striped mb-0">
       <thead><tr><th>รหัสใช้สิทธิ์</th><th>ชื่อ</th><th>ค่าย</th><th>ระดับชั้น</th><th>เวลา</th></tr></thead>
-      {% for r in rows %}<tr><td class="code">{{ r.rights_code }}</td><td>{{ r.name }}</td><td>{{ r.camp_level }}</td><td>{{ r.grade_level }}</td><td>{{ r.confirmed_at|date:"d/m H:i" }}</td></tr>
+      {% for r in rows %}<tr><td class="code">{{ r.rights_code }}</td><td>{{ r.name }}</td><td>{{ r.camp_level }}</td><td>{{ r.grade_level }}</td><td>{{ r.confirmed_at|datetime_thai }}</td></tr>
       {% empty %}<tr><td colspan="5" class="text-center text-white-50">ยังไม่มีผู้ใช้สิทธิ์</td></tr>{% endfor %}
     </table>
     </div>
   </div></div>
-  <p class="text-center small text-white-50 mt-3">อัปเดตล่าสุด {{ updated_at|date:"d/m/Y H:i:s" }} · หน้านี้รีเฟรชอัตโนมัติ</p>
+  <p class="text-center small text-white-50 mt-3">อัปเดตล่าสุด {{ updated_at|datetime_thai }} · หน้านี้รีเฟรชอัตโนมัติ</p>
 </div>
 {% endblock %}
 {% block extra_js %}

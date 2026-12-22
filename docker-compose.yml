@@ -1,0 +1,64 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:${PORT:-8000}"
+    environment:
+      TZ: ${TZ:-Asia/Bangkok}
+      PORT: ${PORT:-8000}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DJANGO_ALLOW_ALL_HOSTS: ${DJANGO_ALLOW_ALL_HOSTS:-0}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      DJANGO_ENABLE_ADMIN: ${DJANGO_ENABLE_ADMIN:-0}
+      DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-0}
+      DJANGO_SSL_REDIRECT: ${DJANGO_SSL_REDIRECT:-0}
+      DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-31536000}
+      DJANGO_TRUSTED_PROXY_IPS: ${DJANGO_TRUSTED_PROXY_IPS:-}
+      DJANGO_SERVE_MEDIA: ${DJANGO_SERVE_MEDIA:-1}
+      DJANGO_DATA_DIR: /data
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${GOOGLE_SERVICE_ACCOUNT_JSON:-}
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-1234}
+      AUTO_LOGOUT_SECONDS: ${AUTO_LOGOUT_SECONDS:-900}
+      LOGIN_MAX_FAILURES_PER_USER: ${LOGIN_MAX_FAILURES_PER_USER:-5}
+      LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-200}
+      LOGIN_LOCKOUT_WINDOW_MINUTES: ${LOGIN_LOCKOUT_WINDOW_MINUTES:-15}
+      LOGIN_LOCKOUT_MINUTES: ${LOGIN_LOCKOUT_MINUTES:-15}
+      DATABASE_ENGINE: ${DATABASE_ENGINE:-sqlite}
+      DATABASE_NAME: ${DATABASE_NAME:-dscomposn}
+      DATABASE_USER: ${DATABASE_USER:-dscomposn}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-}
+      DATABASE_HOST: ${DATABASE_HOST:-db}
+      DATABASE_PORT: ${DATABASE_PORT:-5432}
+      WAITRESS_THREADS: ${WAITRESS_THREADS:-32}
+      WAITRESS_CONNECTION_LIMIT: ${WAITRESS_CONNECTION_LIMIT:-500}
+      WAITRESS_CHANNEL_TIMEOUT: ${WAITRESS_CHANNEL_TIMEOUT:-60}
+    volumes:
+      - dscomposn_data:/data
+
+  # Optional PostgreSQL database: start with `docker compose --profile postgres up -d`
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-dscomposn}
+      POSTGRES_USER: ${DATABASE_USER:-dscomposn}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD in .env when using postgres profile}
+      TZ: ${TZ:-Asia/Bangkok}
+    volumes:
+      - dscomposn_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-dscomposn} -d ${DATABASE_NAME:-dscomposn}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  dscomposn_data:
+  dscomposn_pgdata:

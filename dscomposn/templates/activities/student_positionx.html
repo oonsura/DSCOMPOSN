@@ -1,0 +1,463 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Position X{% endblock %}
+{% block extra_css %}
+<style>
+  /* การ์ดพื้นเรียบเหมือนกันทุกแผ่น มีเพียงตัวเลข (วางซ้อนเมื่อ X เกินขอบ) */
+  .px-row-track {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: visible;
+    padding: 6px 4px;
+    scrollbar-width: thin;
+  }
+  .px-card {
+    position: relative;
+    flex-shrink: 0;
+    width: 54px; height: 74px; border-radius: 9px;
+    background: #ffffff; border: 2px solid #475569; color: #0f172a;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 1.15rem;
+    box-shadow: -2px 2px 6px rgba(15, 23, 42, .14);
+    user-select: none;
+    transition: transform .14s ease;
+  }
+  .px-row-track .px-card:hover { transform: translateY(-6px); z-index: 80 !important; }
+  .px-corner-num {
+    position: absolute; top: 3px; left: 5px;
+    font-size: 0.68rem; font-weight: 800; line-height: 1; color: #334155;
+  }
+  .px-hand-card {
+    cursor: pointer; transition: transform .12s, border-color .12s, box-shadow .12s;
+  }
+  .px-hand-card:hover { transform: translateY(-4px); border-color: #1a73e8; }
+  .px-hand-card.selected {
+    border: 3px solid #1a73e8; background: #eff6ff; color: #0d47a1;
+    transform: translateY(-6px); box-shadow: 0 6px 14px rgba(26,115,232,.25);
+  }
+  .px-slot-empty {
+    position: relative;
+    flex-shrink: 0;
+    width: 54px; height: 74px; border-radius: 9px; border: 2px dashed #cbd5e1;
+    background: rgba(255,255,255,0.85);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 0.74rem; color: #94a3b8;
+    box-shadow: -1px 1px 3px rgba(15, 23, 42, .06);
+  }
+  .px-slot-x { border-color: #ef4444; background: #fef2f2; color: #dc2626; font-weight: 700; }
+  .px-row-pickable { cursor: pointer; border: 2px solid #f59e0b !important; background: #fffbeb !important; }
+  .px-row-pickable:hover { background: #fef3c7 !important; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <h4 class="mb-0"><i class="bi bi-layers-fill me-2 text-primary"></i>เกม Position X (นักเรียนปัจจุบัน)</h4>
+</div>
+
+{% include 'activities/_positionx_rules.html' with rules_open=False rules_role='student' %}
+
+{% if games %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">เลือกรอบเกม:</span>
+    {% for g in games %}
+      <a href="{% url 'activities:student_positionx' %}?game={{ g.pk }}"
+         class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ g.title }} (X={{ g.position_x }})
+        <span class="badge {% if g.status == 'playing' %}bg-success{% elif g.status == 'finished' %}bg-secondary{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_game %}
+<div id="stuPxAlert" class="alert d-none" role="alert"></div>
+<div id="stuPxBanner" class="alert alert-info py-2 mb-3"></div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <!-- กระดานแถวการ์ด -->
+    <div class="card mb-3">
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold" id="stuPxTableTitle">{{ active_game.title }}</span>
+        <div class="d-flex gap-2">
+          <span class="badge bg-primary" id="stuPxRoundBadge">รอบที่ -</span>
+          <span class="badge bg-danger" id="stuPxMyScoreBadge">คะแนนโทษของฉัน: 0</span>
+        </div>
+      </div>
+      <div class="card-body" id="stuPxRowsBox"></div>
+    </div>
+
+    <!-- มือการ์ดของเรา -->
+    <div class="card mb-3" id="stuPxHandCardBox">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-bold"><i class="bi bi-hand-index-thumb me-2 text-primary"></i>การ์ดในมือของคุณ (พื้นเรียบเหมือนกันทุกใบ)</span>
+        <span class="small text-muted" id="stuPxSelectedHint"></span>
+      </div>
+      <div class="card-body">
+        <div id="stuPxHandList" class="d-flex flex-wrap gap-2 mb-3"></div>
+        <button type="button" class="btn btn-primary fw-semibold d-none" id="btnConfirmCard">
+          <i class="bi bi-check2-circle me-1"></i>ยืนยันเลือกการ์ดใบนี้
+        </button>
+      </div>
+    </div>
+
+    <!-- การ์ดโทษของฉัน + ประวัติรอบที่เล่นไปแล้ว -->
+    <div class="card mb-3">
+      <div class="card-header fw-bold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-clock-history me-2 text-secondary"></i>ผลรอบล่าสุด &amp; ประวัติในเกมนี้</span>
+        <select id="stuPxHistoryRoundSel" class="form-select form-select-sm" style="width:auto;">
+          <option value="latest">รอบล่าสุด</option>
+        </select>
+      </div>
+      <div class="card-body p-2">
+        <div id="stuPxMyPenaltyCards" class="mb-2 d-none"></div>
+        <div id="stuPxLastLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-3">
+      <div class="card-header fw-bold"><i class="bi bi-trophy-fill me-2 text-warning"></i>อันดับโต๊ะนี้ (1 คะแนน/ใบ · มากสุดแพ้)</div>
+      <div id="stuPxScoreboardHiddenMsg" class="card-body text-center text-muted small py-3 d-none">
+        <i class="bi bi-eye-slash fs-4 d-block mb-1"></i>
+        ครูตั้งค่าแสดงเฉพาะคะแนนของตนเอง (ซ่อน Scoreboard รวม)
+      </div>
+      <div class="table-responsive" id="stuPxPlayersWrap">
+        <table class="table table-sm table-hover mb-0" style="font-size:0.85rem;">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>ผู้เล่น</th>
+              <th>รอบนี้</th>
+              <th>คะแนน</th>
+            </tr>
+          </thead>
+          <tbody id="stuPxPlayersBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="stuPxAllGroupsSummary" class="d-none mb-3"></div>
+
+    <!-- จดจำประวัติการเล่นของฉันหลายรอบ -->
+    <div class="card">
+      <div class="card-header fw-bold small"><i class="bi bi-journal-check me-2 text-primary"></i>บันทึกประวัติการเล่นของฉัน</div>
+      <div class="card-body p-2" id="stuPxPlayHistoryBody"></div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">ยังไม่มีเกม Position X ในขณะนี้ กรุณารอครูเปิดรอบเกม</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{{ play_history|json_script:"pxStuPlayHistory" }}
+{% if active_game %}
+{{ initial_state|json_script:"pxStuInitialState" }}
+{% endif %}
+<script>
+(function () {
+  var esc = window.DSActivity.escHtml;
+
+  var playHistory = JSON.parse(document.getElementById('pxStuPlayHistory').textContent || '{}');
+  function renderMyPlayHistory() {
+    var box = document.getElementById('stuPxPlayHistoryBody');
+    if (!box || !playHistory) return;
+    if (!playHistory.games || !playHistory.games.length) {
+      box.innerHTML = '<div class="text-muted small p-2">ยังไม่มีประวัติการเล่น</div>';
+      return;
+    }
+    var cum = (playHistory.cumulative && playHistory.cumulative[0]) ? playHistory.cumulative[0] : null;
+    var topHtml = cum
+      ? '<div class="p-2 mb-2 rounded bg-light border d-flex justify-content-between small">' +
+          '<span>เล่นแล้ว <strong>' + cum.games_played + '</strong> เกม</span>' +
+          '<span>คะแนนสะสม: <strong class="text-danger">' + cum.total_score + '</strong></span>' +
+        '</div>'
+      : '';
+    var listHtml = playHistory.games.map(function (g) {
+      var rankTxt = (g.scoreboard_visible && g.my_rank) ? (' · อันดับ #' + g.my_rank + '/' + g.total_players) : '';
+      return '<div class="small border-bottom py-1">' +
+        '<div class="fw-semibold text-primary">' + esc(g.title) + '</div>' +
+        '<div class="text-muted" style="font-size:0.78rem;">' + esc(g.table_label) + ' · คะแนนโทษ: <strong class="text-danger">' + g.my_score + '</strong>' + rankTxt + '</div>' +
+      '</div>';
+    }).join('');
+    box.innerHTML = topHtml + listHtml;
+  }
+
+  {% if active_game %}
+  renderMyPlayHistory();
+
+  var STATE_URL = "{% url 'activities:api_positionx_state' active_game.pk %}";
+  var SELECT_URL = "{% url 'activities:api_positionx_select_card' active_game.pk %}";
+  var CHOOSE_ROW_URL = "{% url 'activities:api_positionx_choose_row' active_game.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var state = JSON.parse(document.getElementById('pxStuInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var pendingCard = null;
+  var selectedHistRound = 'latest';
+
+  function layoutPxRows() {
+    document.querySelectorAll('.px-row-track').forEach(function (track) {
+      var items = Array.prototype.slice.call(track.children);
+      if (items.length <= 1) return;
+      items.forEach(function (el, idx) {
+        el.style.marginLeft = '0px';
+        el.style.zIndex = String(idx + 1);
+      });
+      var trackW = track.clientWidth - 10;
+      var itemW = items[0].offsetWidth || 54;
+      var gap = 6;
+      var needed = items.length * itemW + (items.length - 1) * gap;
+      if (trackW > 0 && needed > trackW) {
+        var maxOverlap = itemW - 22;
+        var overlap = Math.min(maxOverlap, Math.ceil((needed - trackW) / (items.length - 1)));
+        items.forEach(function (el, idx) {
+          if (idx > 0) el.style.marginLeft = (-overlap) + 'px';
+        });
+      } else {
+        items.forEach(function (el, idx) {
+          if (idx > 0) el.style.marginLeft = gap + 'px';
+        });
+      }
+    });
+  }
+  window.addEventListener('resize', layoutPxRows);
+
+  function showAlert(msg) {
+    var b = document.getElementById('stuPxAlert');
+    b.className = 'alert alert-danger py-2';
+    b.textContent = msg;
+    b.classList.remove('d-none');
+    setTimeout(function () { b.classList.add('d-none'); }, 4000);
+  }
+  function postJson(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) { showAlert((res.data && res.data.error) || 'ดำเนินการไม่สำเร็จ'); return; }
+        state = res.data; currentRev = state.revision; pendingCard = null; renderState();
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  }
+
+  function renderLogEvents(events) {
+    var logBox = document.getElementById('stuPxLastLog');
+    if (!events || !events.length) {
+      logBox.innerHTML = '<div class="text-muted small text-center py-2">ยังไม่มีประวัติรอบนี้</div>';
+      return;
+    }
+    logBox.innerHTML = events.map(function (ev) {
+      return '<div class="small px-2 py-1 border-bottom d-flex justify-content-between align-items-center">' +
+        '<span><strong>' + esc(ev.code) + '</strong> ลงการ์ด <span class="badge bg-dark">' + ev.card + '</span> &rarr; แถว ' + ev.row_number + ' (' + esc(ev.reason) + ')</span>' +
+        (ev.busted ? '<span class="badge bg-danger">+' + ev.points_added + ' คะแนน</span>' : '<span class="badge bg-success-subtle text-success">ปลอดภัย</span>') +
+      '</div>';
+    }).join('');
+  }
+
+  function renderState() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    var tbl = state.active_table;
+    var banner = document.getElementById('stuPxBanner');
+
+    if (g.status === 'waiting') {
+      banner.className = 'alert alert-warning py-2 mb-3 text-dark';
+      banner.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>กำลังรอครูแจกการ์ดเริ่มเกม...';
+      document.getElementById('stuPxRowsBox').innerHTML = '';
+      document.getElementById('stuPxHandList').innerHTML = '';
+      return;
+    }
+    if (state.waiting_next_game) {
+      banner.className = 'alert alert-warning py-2 mb-3 text-dark';
+      banner.innerHTML = '<i class="bi bi-hourglass-split me-2"></i><strong>เกมนี้เริ่มไปแล้ว</strong> คุณไม่ได้เข้าสู่ระบบตั้งแต่ต้นเกม กรุณารอเกมรอบถัดไป';
+      document.getElementById('stuPxRowsBox').innerHTML = '';
+      document.getElementById('stuPxHandList').innerHTML = '';
+      document.getElementById('stuPxLastLog').innerHTML = '';
+      return;
+    }
+    if (!tbl) {
+      banner.className = 'alert alert-danger py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-exclamation-triangle me-2"></i>ไม่พบโต๊ะเล่นของคุณ (หากเป็นโหมดกลุ่ม กรุณาเข้ากลุ่มในชุดจับกลุ่มก่อน)';
+      return;
+    }
+
+    document.getElementById('stuPxTableTitle').textContent = tbl.label + ' · ตำแหน่งที่ X = ' + g.position_x;
+    document.getElementById('stuPxRoundBadge').textContent = 'รอบที่ ' + tbl.current_round + ' / ' + g.hand_size;
+    document.getElementById('stuPxMyScoreBadge').textContent = 'คะแนนโทษของฉัน: ' + tbl.my_penalty_score + ' ใบ';
+
+    if (tbl.phase === 'finished') {
+      if (state.scoreboard_hidden) {
+        banner.className = 'alert alert-success py-2 mb-3';
+        banner.innerHTML = '<i class="bi bi-flag-fill me-2"></i><strong>จบเกมแล้ว!</strong> คะแนนโทษของคุณ: <strong>' + tbl.my_penalty_score + ' คะแนน</strong>';
+      } else {
+        var wTxt = tbl.winners.map(function (w) { return esc(w.code + ' ' + w.full_name) + ' (' + w.penalty_score + ' คะแนน)'; }).join(', ');
+        var lTxt = tbl.losers.map(function (l) { return esc(l.code + ' ' + l.full_name) + ' (' + l.penalty_score + ' คะแนน)'; }).join(', ');
+        banner.className = 'alert alert-success py-2 mb-3';
+        banner.innerHTML = '<i class="bi bi-award-fill me-2"></i><strong>จบเกมแล้ว!</strong> ผู้ชนะ (น้อยสุด): <strong>' + wTxt + '</strong>' +
+          (lTxt ? ' · ผู้แพ้ (มากสุด): <strong class="text-danger">' + lTxt + '</strong>' : '');
+      }
+    } else if (tbl.is_my_turn_to_choose_row) {
+      banner.className = 'alert alert-warning py-2 mb-3 text-dark fw-bold';
+      banner.innerHTML = '<i class="bi bi-exclamation-diamond-fill me-2 text-danger"></i>การ์ดของคุณ (' + tbl.choosing_card + ') ต่ำกว่าทุกแถว! กรุณาคลิกเลือกแถวด้านล่างเพื่อเก็บการ์ดแถวนั้น';
+    } else if (tbl.phase === 'choosing_row') {
+      var cu = tbl.choosing_user ? (tbl.choosing_user.code + ' ' + tbl.choosing_user.full_name) : 'ผู้เล่น';
+      banner.className = 'alert alert-info py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>กำลังรอ <strong>' + esc(cu) + '</strong> (การ์ด ' + tbl.choosing_card + ') เลือกแถว...';
+    } else if (tbl.my_selected_card != null) {
+      banner.className = 'alert alert-primary py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-check-circle-fill me-2"></i>คุณเลือกการ์ดหมายเลข <strong>' + tbl.my_selected_card + '</strong> แล้ว (รอเพื่อนอีก ' + (tbl.total_players - tbl.selected_count) + ' คน · คลิกใบอื่นเพื่อเปลี่ยนได้ก่อนทุกคนเลือกครบ)';
+    } else {
+      banner.className = 'alert alert-info py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-hand-index-thumb me-2"></i>เลือกลงการ์ดจากมือ 1 ใบ (เลือกแล้ว ' + tbl.selected_count + '/' + tbl.total_players + ' คน)';
+    }
+
+    var rowsBox = document.getElementById('stuPxRowsBox');
+    rowsBox.innerHTML = tbl.rows_state.map(function (row, idx) {
+      var cards = [];
+      for (var pos = 0; pos < g.position_x; pos++) {
+        if (pos < row.length) {
+          cards.push('<span class="px-card"><span class="px-corner-num">' + row[pos] + '</span>' + row[pos] + '</span>');
+        } else if (pos === g.position_x - 1) {
+          cards.push('<span class="px-slot-empty px-slot-x"><span class="px-corner-num text-danger">X</span>X</span>');
+        } else {
+          cards.push('<span class="px-slot-empty"><span class="px-corner-num">' + (pos + 1) + '</span>' + (pos + 1) + '</span>');
+        }
+      }
+      var pickCls = tbl.is_my_turn_to_choose_row ? 'px-row-pickable' : '';
+      var pickHint = tbl.is_my_turn_to_choose_row
+        ? '<span class="badge bg-danger ms-2 flex-shrink-0">เก็บแถวนี้ (' + row.length + ')</span>'
+        : '<span class="small text-muted ms-2 flex-shrink-0">' + row.length + ' ใบ</span>';
+      return '<div class="d-flex align-items-center gap-2 mb-2 p-2 rounded bg-light border ' + pickCls + '" data-row-idx="' + idx + '">' +
+        '<span class="badge bg-secondary flex-shrink-0" style="min-width:56px;">แถว ' + (idx + 1) + '</span>' +
+        '<div class="px-row-track flex-grow-1">' + cards.join('') + '</div>' +
+        pickHint +
+      '</div>';
+    }).join('');
+
+    if (tbl.is_my_turn_to_choose_row) {
+      rowsBox.querySelectorAll('[data-row-idx]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          postJson(CHOOSE_ROW_URL, {row_index: parseInt(el.getAttribute('data-row-idx'), 10)});
+        });
+      });
+    }
+
+    var handList = document.getElementById('stuPxHandList');
+    var btnConfirm = document.getElementById('btnConfirmCard');
+    var activeChoice = (pendingCard != null) ? pendingCard : tbl.my_selected_card;
+    if (tbl.phase === 'finished') {
+      handList.innerHTML = '<div class="text-muted small">เล่นครบทุกใบแล้ว</div>';
+      btnConfirm.classList.add('d-none');
+    } else if (!tbl.my_hand.length) {
+      handList.innerHTML = '<div class="text-muted small">ไม่มีการ์ดเหลือในมือ</div>';
+      btnConfirm.classList.add('d-none');
+    } else {
+      handList.innerHTML = tbl.my_hand.map(function (c) {
+        var isSel = (c === activeChoice);
+        return '<div class="px-card px-hand-card ' + (isSel ? 'selected' : '') + '" data-card="' + c + '">' + c + '</div>';
+      }).join('');
+      if (tbl.phase === 'selecting') {
+        handList.querySelectorAll('.px-hand-card').forEach(function (el) {
+          el.addEventListener('click', function () {
+            pendingCard = parseInt(el.getAttribute('data-card'), 10);
+            renderState();
+          });
+        });
+        btnConfirm.classList.toggle('d-none', pendingCard == null);
+      } else {
+        btnConfirm.classList.add('d-none');
+      }
+    }
+    document.getElementById('stuPxSelectedHint').textContent = tbl.my_selected_card != null ? ('ส่งแล้ว: ' + tbl.my_selected_card) : '';
+
+    var penBox = document.getElementById('stuPxMyPenaltyCards');
+    if (tbl.my_penalty_cards && tbl.my_penalty_cards.length) {
+      penBox.classList.remove('d-none');
+      penBox.innerHTML = '<div class="small fw-semibold text-danger px-2 pt-1">การ์ดโทษที่เก็บได้ (' + tbl.my_penalty_cards.length + ' ใบ): ' +
+        tbl.my_penalty_cards.map(function (n) { return '<span class="badge bg-danger-subtle text-danger border border-danger-subtle me-1">' + n + '</span>'; }).join('') +
+      '</div>';
+    } else {
+      penBox.classList.add('d-none');
+    }
+
+    var rSel = document.getElementById('stuPxHistoryRoundSel');
+    var hLogs = tbl.history_logs || [];
+    rSel.innerHTML = '<option value="latest">รอบล่าสุด</option>' + hLogs.map(function (h) {
+      return '<option value="' + h.round + '">รอบที่ ' + h.round + '</option>';
+    }).join('');
+    rSel.value = selectedHistRound;
+    if (selectedHistRound === 'latest') {
+      renderLogEvents(tbl.last_round_log);
+    } else {
+      var foundH = hLogs.find(function (h) { return String(h.round) === String(selectedHistRound); });
+      renderLogEvents(foundH ? foundH.events : tbl.last_round_log);
+    }
+
+    var pWrap = document.getElementById('stuPxPlayersWrap');
+    var pMsg = document.getElementById('stuPxScoreboardHiddenMsg');
+    if (state.scoreboard_hidden) {
+      pWrap.classList.add('d-none');
+      pMsg.classList.remove('d-none');
+    } else {
+      pWrap.classList.remove('d-none');
+      pMsg.classList.add('d-none');
+      document.getElementById('stuPxPlayersBody').innerHTML = tbl.players.map(function (p) {
+        var tag = '';
+        if (p.is_winner) tag = '<span class="badge bg-success ms-1">ชนะ</span>';
+        else if (p.is_loser) tag = '<span class="badge bg-danger ms-1">แพ้</span>';
+        return '<tr class="' + (p.is_me ? 'table-primary fw-bold' : '') + '">' +
+          '<td>' + (p.rank || '-') + '</td>' +
+          '<td>' + esc(p.code + ' ' + p.full_name) + tag + '</td>' +
+          '<td>' + (p.has_selected ? '<span class="badge bg-success">&#10003;</span>' : '<span class="badge bg-light text-muted">...</span>') + '</td>' +
+          '<td class="fw-bold ' + (p.penalty_score > 0 ? 'text-danger' : 'text-success') + '">' + p.penalty_score + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    var allSumBox = document.getElementById('stuPxAllGroupsSummary');
+    if (!state.scoreboard_hidden && state.all_tables_summary && state.all_tables_summary.length) {
+      allSumBox.classList.remove('d-none');
+      allSumBox.innerHTML = '<div class="card border-success"><div class="card-header bg-success text-white fw-bold small">ผลสรุปผู้ชนะทุกกลุ่ม</div><div class="card-body p-2">' +
+        state.all_tables_summary.map(function (ts) {
+          var w = (ts.winners || []).map(function (x) { return esc(x.code + ' ' + x.full_name) + ' (' + x.penalty_score + ')'; }).join(', ') || '-';
+          return '<div class="small border-bottom py-1"><strong>' + esc(ts.label) + ':</strong> <span class="text-success">' + w + '</span></div>';
+        }).join('') +
+      '</div></div>';
+    } else {
+      allSumBox.classList.add('d-none');
+    }
+
+    requestAnimationFrame(layoutPxRows);
+  }
+
+  document.getElementById('stuPxHistoryRoundSel').addEventListener('change', function () {
+    selectedHistRound = this.value;
+    renderState();
+  });
+  document.getElementById('btnConfirmCard').addEventListener('click', function () {
+    if (pendingCard != null) postJson(SELECT_URL, {card: pendingCard});
+  });
+
+  renderState();
+  setInterval(function () {
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; renderState(); }
+      }).catch(function () {});
+  }, 2000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

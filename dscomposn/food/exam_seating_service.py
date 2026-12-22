@@ -27,6 +27,11 @@ class SeatingError(Exception):
     """ข้อผิดพลาดทางธุรกิจของการจัดที่นั่งสอบ"""
 
 
+def _invalidate_seating_cache():
+    from .apps import _invalidate_exam_seating_cache
+    _invalidate_exam_seating_cache(None)
+
+
 def _build_default_rooms_spec():
     return [
         {
@@ -135,6 +140,7 @@ def ensure_default_exam_rooms():
                     )
                 )
         ExamSeat.objects.bulk_create(seats_to_create)
+        transaction.on_commit(_invalidate_seating_cache)
 
 
 def format_short_proctor_name(full_name):
@@ -160,13 +166,13 @@ def format_short_proctor_name(full_name):
     return f'ครู{first_name}'
 
 
-def get_exam_examinees(year):
-    """คืนรายชื่อผู้มีสิทธิ์สอบในปีการศึกษา `year` (นักเรียนปัจจุบันก่อน ตามด้วยนักเรียนใช้สิทธิ์)"""
+def get_exam_examinees(year, camp_level=1):
+    """คืนรายชื่อผู้มีสิทธิ์สอบในปีการศึกษา `year` (นักเรียนปัจจุบันก่อน ตามด้วยนักเรียนใช้สิทธิ์ค่าย 1)"""
     year_int = int(year)
     qs, used_ids = score_members_for_year(year_int)
     use_records = {
         ur.user_id: ur.rights_code
-        for ur in UseRecord.objects.filter(academic_year=year_int, is_used=True)
+        for ur in UseRecord.objects.filter(academic_year=year_int, camp_level=camp_level, is_used=True)
     }
     examinees = []
     for u in qs:
@@ -219,6 +225,7 @@ def apply_default_reserves(plan_room, actor=None):
         )
     if to_create:
         ExamSeatAssignment.objects.bulk_create(to_create, ignore_conflicts=True)
+        transaction.on_commit(_invalidate_seating_cache)
     return len(to_create)
 
 
@@ -520,6 +527,10 @@ def auto_assign_room(
     actor=None,
 ):
     """จัดผู้เข้าสอบลงในห้องสอบอัตโนมัติตามลำดับที่นั่งที่คำนวณได้"""
+    if not plan_room.room.is_active:
+        raise SeatingError(f'ห้องสอบ "{plan_room.room.name}" ถูกปิดใช้งานอยู่')
+    if not plan_room.is_open:
+        raise SeatingError(f'ห้องสอบ "{plan_room.room.name}" ถูกปิดในวันสอบนี้')
     if clear_existing_students:
         ExamSeatAssignment.objects.filter(
             plan_room=plan_room, status=ExamSeatAssignment.STATUS_ASSIGNED,
@@ -528,6 +539,7 @@ def auto_assign_room(
     plan = plan_room.plan
     room = plan_room.room
 
+    eligible_ids = {ex['user_id'] for ex in get_exam_examinees(plan.academic_year)}
     # ข้ามผู้เข้าสอบที่ถูกจัดที่นั่งในแผนสอบนี้แล้ว (รวมห้องอื่นในแผนเดียวกัน)
     already_seated_user_ids = set(
         ExamSeatAssignment.objects.filter(
@@ -538,7 +550,7 @@ def auto_assign_room(
     seen_u = set()
     for uid in user_ids:
         uid_int = int(uid)
-        if uid_int not in already_seated_user_ids and uid_int not in seen_u:
+        if uid_int in eligible_ids and uid_int not in already_seated_user_ids and uid_int not in seen_u:
             seen_u.add(uid_int)
             pending_user_ids.append(uid_int)
 
@@ -567,6 +579,7 @@ def auto_assign_room(
 
     if to_create:
         ExamSeatAssignment.objects.bulk_create(to_create)
+    transaction.on_commit(_invalidate_seating_cache)
 
     # บันทึกค่า pattern/start_seat/alternate ล่าสุดของห้องในแผน
     plan_room.fill_pattern = eff_pattern
@@ -587,7 +600,7 @@ def auto_assign_multi_rooms(
     plan,
     plan_room_ids,
     user_ids,
-    alternate=True,
+    alternate=None,
     skip_adjacent_to_reserve=True,
     actor=None,
 ):
@@ -604,12 +617,13 @@ def auto_assign_multi_rooms(
         pr = rooms_by_id.get(int(pr_id))
         if not pr or not remaining:
             continue
+        room_alt = pr.alternate_seats if alternate is None else alternate
         cnt, remaining = auto_assign_room(
             pr,
             remaining,
             pattern=pr.effective_fill_pattern,
             start_seat_id=pr.start_seat_id,
-            alternate=alternate,
+            alternate=room_alt,
             skip_adjacent_to_reserve=skip_adjacent_to_reserve,
             clear_existing_students=False,
             actor=actor,
@@ -627,10 +641,19 @@ def auto_assign_multi_rooms(
 @transaction.atomic
 def assign_single_seat(plan_room, seat, user, actor=None, overwrite_reserve=False):
     """จัดผู้เข้าสอบ 1 คนลงบนที่นั่งที่เลือก"""
+    if not plan_room.room.is_active:
+        raise SeatingError(f'ห้องสอบ "{plan_room.room.name}" ถูกปิดใช้งานอยู่')
+    if not plan_room.is_open:
+        raise SeatingError(f'ห้องสอบ "{plan_room.room.name}" ถูกปิดในวันสอบนี้')
     if seat.room_id != plan_room.room_id:
         raise SeatingError('ที่นั่งที่เลือกไม่อยู่ในห้องสอบนี้')
     if not seat.is_active:
         raise SeatingError('ที่นั่งนี้ถูกปิดใช้งาน')
+    if not user or not getattr(user, 'is_active', False):
+        raise SeatingError('บัญชีผู้เข้าสอบนี้ถูกปิดใช้งาน')
+    eligible_ids = {ex['user_id'] for ex in get_exam_examinees(plan_room.plan.academic_year)}
+    if user.pk not in eligible_ids:
+        raise SeatingError(f'{user.camp1_code} ไม่มีสิทธิ์สอบในปีการศึกษา {plan_room.plan.academic_year}')
 
     existing_user_asgn = ExamSeatAssignment.objects.filter(
         plan=plan_room.plan, user=user, status=ExamSeatAssignment.STATUS_ASSIGNED,
@@ -675,10 +698,16 @@ def move_or_swap_seat(source_assignment, target_plan_room, target_seat, actor=No
     """ย้ายผู้เข้าสอบไปยังที่นั่งว่าง หรือสลับที่นั่งกับผู้เข้าสอบอีกคน (รองรับทั้งในห้องและข้ามห้อง)"""
     if source_assignment.status != ExamSeatAssignment.STATUS_ASSIGNED or not source_assignment.user:
         raise SeatingError('ที่นั่งต้นทางไม่มีผู้เข้าสอบให้ย้าย')
+    if not source_assignment.user.is_active:
+        raise SeatingError('บัญชีผู้เข้าสอบต้นทางถูกปิดใช้งาน')
     if source_assignment.plan_id != target_plan_room.plan_id:
         raise SeatingError('ไม่สามารถย้ายข้ามวันสอบหรือรอบสอบได้')
+    if not target_plan_room.room.is_active:
+        raise SeatingError(f'ห้องสอบ "{target_plan_room.room.name}" ถูกปิดใช้งานอยู่')
     if target_seat.room_id != target_plan_room.room_id:
         raise SeatingError('ที่นั่งปลายทางไม่อยู่ในห้องสอบที่เลือก')
+    if not target_seat.is_active:
+        raise SeatingError('ที่นั่งปลายทางถูกปิดใช้งาน')
     if source_assignment.plan_room_id == target_plan_room.pk and source_assignment.seat_id == target_seat.pk:
         return 'same'
 
@@ -800,6 +829,7 @@ def generate_desk_grid_seats(room, rows, cols, start_no=1, direction='lr', clear
             )
             num += 1
     ExamSeat.objects.bulk_create(to_create)
+    transaction.on_commit(_invalidate_seating_cache)
     return len(to_create)
 
 
@@ -858,6 +888,7 @@ def add_bench_block(
         _build_row(next_row, count, start_no, dir_top, lpos)
 
     ExamSeat.objects.bulk_create(to_create)
+    transaction.on_commit(_invalidate_seating_cache)
     return len(to_create)
 
 
@@ -973,6 +1004,7 @@ def save_room_proctors(plan_room, recipient_ids=None, name_style='short', custom
 
     if to_create:
         ExamRoomProctor.objects.bulk_create(to_create)
+    transaction.on_commit(_invalidate_seating_cache)
     return to_create
 
 
@@ -997,17 +1029,19 @@ def check_plan_ready_to_open(plan, examinees=None):
     examinee_ids = {ex['user_id'] for ex in examinees}
     total_examinees = len(examinee_ids)
 
-    open_rooms_count = ExamSeatingPlanRoom.objects.filter(plan=plan, is_open=True).count()
+    open_rooms_count = ExamSeatingPlanRoom.objects.filter(plan=plan, is_open=True, room__is_active=True).count()
     assigned_qs = ExamSeatAssignment.objects.filter(
         plan=plan,
         status=ExamSeatAssignment.STATUS_ASSIGNED,
         user__isnull=False,
-    ).select_related('plan_room')
+        user__is_active=True,
+    ).select_related('plan_room__room', 'seat')
 
     open_assigned_ids = set()
     closed_room_seated_count = 0
     for assign in assigned_qs:
-        if assign.plan_room.is_open:
+        room_ok = bool(assign.plan_room.is_open and assign.plan_room.room.is_active and assign.seat.is_active)
+        if room_ok:
             if assign.user_id in examinee_ids:
                 open_assigned_ids.add(assign.user_id)
         else:

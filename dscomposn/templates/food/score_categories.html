@@ -4,6 +4,41 @@
 {% block breadcrumb %}ตั้งค่าระบบ / กำหนดปีการศึกษา{% endblock %}
 {% block extra_head %}
 <style>
+  .td-day-card {
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    background: #fff;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  .td-day-card.td-day-open {
+    border-color: #86b7fe;
+    box-shadow: 0 3px 10px rgba(13, 110, 253, 0.08);
+  }
+  .td-day-header {
+    padding: 0.55rem 0.8rem;
+    background: #f8fafc;
+    border-radius: 10px;
+  }
+  .td-day-card.td-day-open .td-day-header {
+    border-bottom: 1px solid #e2e8f0;
+    border-radius: 10px 10px 0 0;
+    background: #f1f6ff;
+  }
+  .td-slot-row {
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #0d6efd;
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+    background: #fff;
+  }
+  .lec-picker-box {
+    max-height: 210px;
+    overflow-y: auto;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 0.35rem 0.55rem;
+    background: #fcfcfd;
+  }
   @media (max-width: 767.98px) {
     #score-cat-table input.form-control,
     #score-cat-table select.form-select { min-width: 72px; }
@@ -11,23 +46,29 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
   <div>
     <h4 class="mb-0"><i class="bi bi-calendar3 me-2 text-primary"></i>กำหนดปีการศึกษา</h4>
     <small class="text-muted">กำลังดูข้อมูลปีการศึกษา {{ year }} · คะแนนรวมทั้งหมด (รวมจากสัดส่วนคะแนน): <strong id="header-total-weight">{{ total_weight|floatformat:2 }}</strong> · คะแนนเต็มรวม: <strong id="header-total-max">{{ total_max_score|floatformat:2 }}</strong></small>
   </div>
   <div class="d-flex gap-2 align-items-center flex-wrap">
+    <a href="{% url 'food:member_training_schedule' %}?year={{ year }}" class="btn btn-outline-info btn-sm fw-semibold text-dark"><i class="bi bi-calendar-week me-1 text-primary"></i>ดูตารางการอบรม</a>
     <a href="{% url 'composn:admin_settings' %}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-palette me-1"></i>ตั้งค่าสี ข้อความ</a>
     <a href="{% url 'food:staff_scores' %}" class="btn btn-success btn-sm"><i class="bi bi-pencil-square me-1"></i>บันทึกคะแนน</a>
     <a href="{% url 'food:score_announcement' %}?year={{ year }}" class="btn btn-warning btn-sm text-dark fw-semibold"><i class="bi bi-megaphone me-1"></i>การประกาศผล</a>
   </div>
 </div>
 
-<!-- การ์ดตั้งค่าปีการศึกษาปัจจุบัน & เพิ่มปีการศึกษาใหม่ -->
+<!-- การ์ดตั้งค่าปีการศึกษาปัจจุบัน & เพิ่มปีการศึกษาใหม่ (แบบกะทัดรัด) -->
 <div class="card mb-3 shadow-sm border-primary-subtle">
   <div class="card-header bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
     <span class="fw-bold"><i class="bi bi-calendar-check me-2 text-primary"></i>ปีการศึกษาปัจจุบัน &amp; จำนวนครั้งขาดอบรมสูงสุด</span>
-    <span class="badge bg-primary">ปีการศึกษาปัจจุบันของระบบ: {{ setting.current_academic_year }}</span>
+    <div class="d-flex align-items-center gap-2">
+      <span class="badge bg-primary">ปัจจุบัน: {{ setting.current_academic_year }}</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-bs-toggle="collapse" data-bs-target="#yearSelectorCollapse" aria-expanded="false" aria-controls="yearSelectorCollapse">
+        <i class="bi bi-calendar-range me-1"></i>สลับดูปีอื่น <i class="bi bi-chevron-down"></i>
+      </button>
+    </div>
   </div>
   <div class="card-body py-2">
     <form method="post" action="{% url 'food:score_categories' %}" class="row g-2 align-items-end">
@@ -50,8 +91,8 @@
       </div>
       <div class="col-md-4">
         <label class="form-label small fw-semibold mb-1">
-          จำนวนครั้งขาดอบรมสูงสุด (วัน)
-          {% info_tip "จำนวนครั้งที่ขาดอบรมสูงสุดก่อนส่งผลต่อสิทธิ์หรือการเตือนภัยในระบบ" %}
+          จำนวนครั้งขาดอบรมสูงสุด (ภาคเวลา)
+          {% info_tip "จำนวนภาคเวลาที่ขาดอบรมสูงสุดก่อนส่งผลต่อสิทธิ์หรือการเตือนภัยในระบบ" %}
         </label>
         <input type="number" min="1" name="max_absences" class="form-control form-control-sm fw-semibold" value="{{ setting.max_absences }}" {% if current_year_approved %}readonly{% endif %}>
       </div>
@@ -66,40 +107,353 @@
       <i class="bi bi-lock-fill me-1"></i>ปีการศึกษา {{ setting.current_academic_year }} อนุมัติประกาศผลแล้ว — ล็อกจำนวนครั้งขาดอบรมสูงสุดไว้ (หากต้องการแก้ไข กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ setting.current_academic_year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; ยกเลิกประกาศผล</a>)
     </div>
     {% endif %}
-    <div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center gap-1 small">
-      <span class="text-muted me-1">ปีการศึกษาในระบบ (คลิกเพื่อดู/ตั้งค่าวันอบรมและคะแนนของปีนั้น):</span>
-      {% for y in available_years_asc %}
-        <a href="?year={{ y }}&tab={{ tab }}" class="badge text-decoration-none {% if y == year %}bg-primary text-white{% elif y == setting.current_academic_year %}bg-info text-dark{% else %}bg-light text-dark border{% endif %}">
-          {{ y }}{% if y == setting.current_academic_year %} (ปัจจุบัน){% endif %}
-        </a>
-      {% endfor %}
-      {% if year != setting.current_academic_year %}
-        <span class="text-primary ms-2 fw-semibold"><i class="bi bi-eye me-1"></i>กำลังแก้ไขหัวข้อคะแนนและวันอบรมของปี {{ year }}</span>
-      {% endif %}
+    <div class="collapse {% if year != setting.current_academic_year %}show{% endif %} mt-2 pt-2 border-top" id="yearSelectorCollapse">
+      <div class="d-flex flex-wrap align-items-center gap-1 small">
+        <span class="text-muted me-1">ปีการศึกษาในระบบ (คลิกเพื่อดู/ตั้งค่าวันอบรมและคะแนนของปีนั้น):</span>
+        {% for y in available_years_asc %}
+          <a href="?year={{ y }}&tab={{ tab }}" class="badge text-decoration-none {% if y == year %}bg-primary text-white{% elif y == setting.current_academic_year %}bg-info text-dark{% else %}bg-light text-dark border{% endif %}">
+            {{ y }}{% if y == setting.current_academic_year %} (ปัจจุบัน){% endif %}
+          </a>
+        {% endfor %}
+        {% if year != setting.current_academic_year %}
+          <span class="text-primary ms-2 fw-semibold"><i class="bi bi-eye me-1"></i>กำลังแก้ไขวันอบรมและหัวข้อคะแนนของปี {{ year }}</span>
+        {% endif %}
+      </div>
+      <div class="form-text small">เลือกได้ตั้งแต่ปี {{ min_academic_year }} ถึง {{ max_academic_year }} · กด "เพิ่มปีการศึกษา" เพื่อเพิ่มปีใหม่</div>
     </div>
-    <div class="form-text small">เลือกได้ตั้งแต่ปี {{ min_academic_year }} ถึง {{ max_academic_year }} · กด "เพิ่มปีการศึกษา" เพื่อเพิ่มปีใหม่</div>
   </div>
 </div>
 
-<!-- แท็บเมนูการตั้งค่า (2 แท็บ: หัวข้อคะแนน และ วันที่อบรม/วันสอบ/วันหยุด) -->
+<!-- แท็บเมนูการตั้งค่า (1. ตั้งค่าวันที่อบรม/วันสอบ/วันหยุด และ 2. กำหนดหัวข้อคะแนน & สัดส่วน) -->
 <ul class="nav nav-tabs mb-3" id="scoreSettingTabs" role="tablist">
   <li class="nav-item" role="presentation">
-    <button class="nav-link fw-semibold {% if tab == 'scores' or not tab %}active{% endif %}" id="tab-scores-btn" data-bs-toggle="tab" data-bs-target="#pane-scores" data-tab-name="scores" type="button" role="tab">
-      <i class="bi bi-sliders me-1 text-primary"></i>1. กำหนดหัวข้อคะแนน &amp; สัดส่วน
-      <span class="badge bg-primary ms-1">{{ categories|length }} หัวข้อใหญ่</span>
+    <button class="nav-link fw-semibold {% if tab == 'dates' or not tab %}active{% endif %}" id="tab-dates-btn" data-bs-toggle="tab" data-bs-target="#pane-dates" data-tab-name="dates" type="button" role="tab">
+      <i class="bi bi-calendar-event me-1 text-success"></i>1. ตั้งค่าวันที่อบรม / วันสอบ / วันหยุด
+      <span class="badge bg-success ms-1" id="tab-dates-badge">{{ training_dates|length }} วัน</span>
     </button>
   </li>
   <li class="nav-item" role="presentation">
-    <button class="nav-link fw-semibold {% if tab == 'dates' %}active{% endif %}" id="tab-dates-btn" data-bs-toggle="tab" data-bs-target="#pane-dates" data-tab-name="dates" type="button" role="tab">
-      <i class="bi bi-calendar-event me-1 text-success"></i>2. ตั้งค่าวันที่อบรม / วันสอบ / วันหยุด
-      <span class="badge bg-success ms-1" id="tab-dates-badge">{{ training_dates|length }} วัน</span>
+    <button class="nav-link fw-semibold {% if tab == 'scores' %}active{% endif %}" id="tab-scores-btn" data-bs-toggle="tab" data-bs-target="#pane-scores" data-tab-name="scores" type="button" role="tab">
+      <i class="bi bi-sliders me-1 text-primary"></i>2. กำหนดหัวข้อคะแนน &amp; สัดส่วน
+      <span class="badge bg-primary ms-1">{{ categories|length }} หัวข้อใหญ่</span>
     </button>
   </li>
 </ul>
 
 <div class="tab-content" id="scoreSettingTabContent">
-  <!-- TAB 1: กำหนดหมวดคะแนน สัดส่วน และวันเวลาเปิด-ปิดของแต่ละหัวข้อ -->
-  <div class="tab-pane fade {% if tab == 'scores' or not tab %}show active{% endif %}" id="pane-scores" role="tabpanel">
+  <!-- TAB 1: ตั้งค่าวันที่อบรม วันสอบ และวันหยุด + ตารางเวลา & วิทยากร -->
+  <div class="tab-pane fade {% if tab == 'dates' or not tab %}show active{% endif %}" id="pane-dates" role="tabpanel">
+    {% if is_approved %}
+    <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2" id="dates-approved-lock-banner">
+      <i class="bi bi-lock-fill fs-5 text-warning"></i>
+      <div>
+        <strong>ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว — ล็อกการแก้ไขวันที่อบรม / วันสอบ / วันหยุด</strong>
+        <span class="small d-block text-muted">หากต้องการแก้ไข กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; แท็บอนุมัติประกาศผล</a> เพื่อกด "ยกเลิกประกาศผล" พร้อมรหัสผ่าน Admin</span>
+      </div>
+    </div>
+    {% endif %}
+    <form id="bulk-dates-form" method="post">{% csrf_token %}<input type="hidden" name="action" value="save_all_training_dates"><input type="hidden" name="tab" value="dates"><input type="hidden" name="year" value="{{ year }}"></form>
+    <div class="card mb-3">
+      <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <div>
+          <span>
+            <i class="bi bi-calendar-event me-2 text-success"></i>1. ตั้งค่าวันที่อบรม วันสอบ และวันหยุด (ปี {{ year }})
+            {% info_tip "คลิกป้าย วันอบรม / วันหยุด / วันสอบ เพื่อสลับประเภท · กดปุ่ม กำหนดเวลา เพื่อระบุช่วงเวลา รายละเอียด และวิทยากรหลายท่านในแต่ละวัน" %}
+          </span>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="small fw-semibold">
+            <span class="badge bg-primary me-1">วันอบรม <span id="cnt-training">{{ date_counts.training }}</span> วัน</span>
+            <span class="badge bg-danger me-1">วันสอบ <span id="cnt-exam">{{ date_counts.exam }}</span> วัน</span>
+            <span class="badge bg-dark me-1">วันหยุด <span id="cnt-holiday">{{ date_counts.holiday }}</span> วัน</span>
+            <span class="badge bg-secondary">รวม <span id="cnt-total">{{ date_counts.total }}</span> วัน</span>
+          </div>
+          <button type="button" class="btn btn-outline-success btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#addTrainingDateCollapse" aria-expanded="{% if not training_dates %}true{% else %}false{% endif %}" {% if is_approved %}disabled{% endif %}>
+            <i class="bi bi-plus-circle me-1"></i>เพิ่มวันที่
+          </button>
+          {% if training_dates %}
+          <button type="submit" form="bulk-dates-form" class="btn btn-primary btn-sm fw-semibold" {% if is_approved %}disabled{% endif %}>
+            <i class="bi bi-floppy me-1"></i>บันทึกทั้งหมด
+          </button>
+          {% endif %}
+        </div>
+      </div>
+      <div class="card-body">
+        <!-- กล่องเพิ่มวันที่ (พับเก็บได้เมื่อมีรายการอยู่แล้วเพื่อลดการเลื่อนหน้า) -->
+        <div class="collapse {% if not training_dates %}show{% endif %} mb-3" id="addTrainingDateCollapse">
+          <div class="p-2 bg-light border rounded">
+            <fieldset {% if is_approved %}disabled{% endif %}>
+              <form method="post" class="row g-2 align-items-end">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_training_date">
+                <input type="hidden" name="tab" value="dates">
+                <input type="hidden" name="year" value="{{ year }}">
+                <div class="col-md-2">
+                  <label class="form-label small fw-semibold mb-1">ตั้งแต่วันที่</label>
+                  <input type="date" name="date_start" class="form-control form-control-sm" required>
+                </div>
+                <div class="col-md-2">
+                  <label class="form-label small fw-semibold mb-1">ถึงวันที่ (เว้นว่าง=วันเดียว)</label>
+                  <input type="date" name="date_end" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-2">
+                  <label class="form-label small fw-semibold mb-1">ประเภท</label>
+                  <select name="event_type" id="add-td-type" class="form-select form-select-sm"
+                          onchange="document.getElementById('add-td-exam-wrap').classList.toggle('d-none', this.value !== 'exam')">
+                    <option value="training">วันอบรม</option>
+                    <option value="exam">วันสอบ</option>
+                    <option value="holiday">วันหยุด</option>
+                  </select>
+                </div>
+                <div class="col-md-4 d-none" id="add-td-exam-wrap">
+                  <div class="row g-1">
+                    <div class="col-6">
+                      <label class="form-label small fw-semibold mb-1 text-danger">ช่วงเวลาสอบ</label>
+                      <select name="exam_period" class="form-select form-select-sm border-danger">
+                        {% for ek, ev in exam_period_choices %}
+                        <option value="{{ ek }}">{{ ev }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <div class="col-6">
+                      <label class="form-label small fw-semibold mb-1 text-danger">ประเภทการสอบ</label>
+                      <select name="exam_type" class="form-select form-select-sm border-danger">
+                        {% for tk, tv in exam_type_choices %}
+                        <option value="{{ tk }}">{{ tv }}</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+                <div class="col">
+                  <label class="form-label small fw-semibold mb-1">รายละเอียด</label>
+                  <div class="input-group input-group-sm">
+                    <input type="text" name="title" class="form-control" placeholder="เช่น อบรมค่าย 1 / สอบปฏิบัติ / วันหยุดนักขัตฤกษ์">
+                    <button class="btn btn-success fw-semibold"><i class="bi bi-plus-lg"></i> เพิ่ม</button>
+                  </div>
+                </div>
+              </form>
+            </fieldset>
+          </div>
+        </div>
+
+        {% if training_dates %}
+        <!-- แถบกรองและเลือกดูวัน (ลดการเลื่อน Scrollbar) -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3 pb-2 border-bottom">
+          <div class="d-flex align-items-center gap-1">
+            <label for="td-day-filter-select" class="small fw-semibold text-muted text-nowrap mb-0"><i class="bi bi-funnel me-1"></i>ดูเฉพาะวัน:</label>
+            <select id="td-day-filter-select" class="form-select form-select-sm" style="width:auto;max-width:260px;">
+              <option value="all">แสดงทุกวัน ({{ training_dates|length }} วัน)</option>
+              {% for td in training_dates %}
+              <option value="{{ td.pk }}">{{ td.date|day_short_thai }} {{ td.date|date_thai }} · {{ td.get_event_type_display }}{% if td.title %} ({{ td.title|truncatechars:22 }}){% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="btn-group btn-group-sm" role="group" id="td-type-filter-group">
+            <button type="button" class="btn btn-primary active" data-td-filter="all">ทุกวัน</button>
+            <button type="button" class="btn btn-outline-primary" data-td-filter="training">วันอบรม</button>
+            <button type="button" class="btn btn-outline-danger" data-td-filter="exam">วันสอบ</button>
+            <button type="button" class="btn btn-outline-dark" data-td-filter="holiday">วันหยุด</button>
+          </div>
+          <div class="ms-auto d-flex gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-expand-all-days">
+              <i class="bi bi-arrows-expand me-1"></i>ขยายตารางทุกวัน
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-collapse-all-days">
+              <i class="bi bi-arrows-collapse me-1"></i>ย่อทั้งหมด
+            </button>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- รายการวันอบรม/วันสอบ/วันหยุด แบบ Accordion (ไม่มี thead เพื่อคงโครงสร้างตารางคะแนน) -->
+        <div class="d-flex flex-column gap-2" id="training-dates-list">
+          {% for td in training_dates %}
+          <div class="td-day-card {% if open_td_id == td.pk %}td-day-open{% endif %}"
+               data-td-id="{{ td.pk }}"
+               data-event-type="{{ td.event_type }}">
+            <div class="td-day-header d-flex flex-wrap align-items-center gap-2">
+              <div class="fw-semibold text-nowrap" style="min-width:190px;">
+                <i class="bi bi-calendar3 me-1 text-primary"></i>{{ td.date|day_short_thai }} {{ td.date|date_thai }}
+                <span class="text-muted fw-normal small">(วัน{{ td.date|day_name_thai }})</span>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-wrap">
+                <input type="hidden" form="bulk-dates-form" name="td_type_{{ td.pk }}" id="td-type-input-{{ td.pk }}" value="{{ td.event_type }}">
+                <span class="badge td-type-badge {% if td.event_type == 'exam' %}bg-danger{% elif td.event_type == 'holiday' %}bg-dark{% else %}bg-primary{% endif %}{% if is_approved %} opacity-75{% endif %}"
+                      style="cursor:{% if is_approved %}default{% else %}pointer{% endif %};font-size:0.82rem;user-select:none;"
+                      data-td-id="{{ td.pk }}"
+                      data-current-type="{{ td.event_type }}"
+                      title="{% if is_approved %}ล็อกหลังอนุมัติประกาศผล{% else %}คลิกเพื่อสลับประเภท: วันอบรม / วันหยุด / วันสอบ{% endif %}">
+                  {{ td.get_event_type_display }}
+                </span>
+                <select form="bulk-dates-form"
+                        name="td_exam_period_{{ td.pk }}"
+                        id="td-exam-period-{{ td.pk }}"
+                        data-td-id="{{ td.pk }}"
+                        class="form-select form-select-sm py-0 px-2 border-danger td-exam-period-select {% if td.event_type != 'exam' %}d-none{% endif %}"
+                        style="width:auto; font-size:0.78rem;"
+                        {% if is_approved %}disabled{% endif %}>
+                  {% for ek, ev in exam_period_choices %}
+                  <option value="{{ ek }}" {% if td.exam_period == ek %}selected{% endif %}>{{ ev }}</option>
+                  {% endfor %}
+                </select>
+                <select form="bulk-dates-form"
+                        name="td_exam_type_{{ td.pk }}"
+                        id="td-exam-type-{{ td.pk }}"
+                        data-td-id="{{ td.pk }}"
+                        class="form-select form-select-sm py-0 px-2 border-danger td-exam-type-select {% if td.event_type != 'exam' %}d-none{% endif %}"
+                        style="width:auto; font-size:0.78rem;"
+                        title="ประเภทการสอบ (ใช้กับจัดที่นั่งสอบ)"
+                        {% if is_approved %}disabled{% endif %}>
+                  {% for tk, tv in exam_type_choices %}
+                  <option value="{{ tk }}" {% if td.exam_type == tk %}selected{% endif %}>{{ tv }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="flex-grow-1" style="min-width:190px;">
+                <input form="bulk-dates-form" type="text" name="td_title_{{ td.pk }}" class="form-control form-control-sm" value="{{ td.title }}" placeholder="ระบุรายละเอียด/หัวข้อประจำวัน..." {% if is_approved %}disabled{% endif %}>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-wrap ms-auto">
+                <button type="button"
+                        class="btn btn-sm {% if td.slots_count > 0 %}btn-outline-primary{% else %}btn-outline-secondary{% endif %} py-0 px-2 btn-toggle-day-schedule {% if td.event_type == 'holiday' %}d-none{% endif %}"
+                        id="btn-toggle-sch-{{ td.pk }}"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#td-schedule-body-{{ td.pk }}"
+                        aria-expanded="{% if open_td_id == td.pk %}true{% else %}false{% endif %}"
+                        data-td-id="{{ td.pk }}">
+                  <i class="bi bi-clock-history me-1"></i>
+                  {% if td.slots_count > 0 %}ตารางเวลา ({{ td.slots_count }} ช่วง){% else %}กำหนดเวลา{% endif %}
+                  <i class="bi bi-chevron-down ms-1 small"></i>
+                </button>
+                <span id="td-signin-cell-{{ td.pk }}">
+                  {% if td.event_type == 'holiday' %}
+                    <span class="text-muted small px-1">-</span>
+                  {% else %}
+                    <a href="{% url 'food:signin_sheet' %}?td_id={{ td.pk }}" class="btn btn-sm btn-outline-success py-0 px-2">
+                      <i class="bi bi-printer"></i> ใบลงชื่อ
+                    </a>
+                  {% endif %}
+                </span>
+                <form method="post" class="d-inline" onsubmit="return confirm('ลบวันที่นี้?')">
+                  {% csrf_token %}<input type="hidden" name="action" value="delete_training_date"><input type="hidden" name="tab" value="dates"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="td_id" value="{{ td.pk }}">
+                  <button class="btn btn-sm btn-outline-danger py-0 px-1" {% if is_approved %}disabled{% endif %} title="ลบวันที่"><i class="bi bi-trash"></i></button>
+                </form>
+              </div>
+            </div>
+
+            <!-- ส่วนขยายรายละเอียดช่วงเวลาและวิทยากรของวันนี้ -->
+            <div class="collapse td-schedule-collapse {% if open_td_id == td.pk %}show{% endif %}" id="td-schedule-body-{{ td.pk }}" data-td-id="{{ td.pk }}">
+              <div class="p-2 p-md-3 bg-white rounded-bottom">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                  <div class="small fw-semibold text-primary">
+                    <i class="bi bi-alarm me-1"></i>ช่วงเวลาอบรม &amp; วิทยากร ({{ td.slots_count }} ช่วง)
+                  </div>
+                  {% if not is_approved and td.event_type != 'holiday' %}
+                  <div class="d-flex flex-wrap gap-1">
+                    <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-semibold btn-add-slot" data-td-id="{{ td.pk }}">
+                      <i class="bi bi-plus-lg me-1"></i>เพิ่มช่วงเวลา
+                    </button>
+                    {% if td.prev_slot_source %}
+                    <form method="post" class="d-inline">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="copy_schedule_slots">
+                      <input type="hidden" name="tab" value="dates">
+                      <input type="hidden" name="year" value="{{ year }}">
+                      <input type="hidden" name="source_td_id" value="{{ td.prev_slot_source.pk }}">
+                      <input type="hidden" name="target_td_ids" value="{{ td.pk }}">
+                      <input type="hidden" name="copy_mode" value="replace">
+                      <input type="hidden" name="include_detail" value="1">
+                      <input type="hidden" name="include_lecturers" value="1">
+                      <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2"
+                              {% if td.slots_count > 0 %}onclick="return confirm('วันดังกล่าวมีช่วงเวลาอยู่แล้ว ต้องการแทนที่ด้วยตารางของวันที่ {{ td.prev_slot_source.date|date:'d/m' }} หรือไม่?')"{% endif %}>
+                        <i class="bi bi-files me-1"></i>คัดลอกจากวันก่อนหน้า ({{ td.prev_slot_source.date|date:"d/m" }})
+                      </button>
+                    </form>
+                    {% endif %}
+                    {% if copy_source_dates or other_year_copy_sources %}
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-open-copy-modal" data-target-td-id="{{ td.pk }}">
+                      <i class="bi bi-calendar2-plus me-1"></i>คัดลอกจากวันอื่น...
+                    </button>
+                    {% endif %}
+                  </div>
+                  {% endif %}
+                </div>
+
+                {% if td.slots_list %}
+                <div class="d-flex flex-column gap-2">
+                  {% for slot in td.slots_list %}
+                  <div class="td-slot-row d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2 flex-grow-1">
+                      <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle fw-bold px-2 py-1" style="font-size:0.82rem;">
+                        <i class="bi bi-clock me-1"></i>{{ slot.time_range_display }}
+                      </span>
+                      <div>
+                        <div class="fw-semibold text-dark">{{ slot.detail }}</div>
+                        {% if slot.room_or_note %}
+                        <div class="small text-muted"><i class="bi bi-geo-alt me-1"></i>{{ slot.room_or_note }}</div>
+                        {% endif %}
+                      </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                      {% for lname in slot.lecturer_names_list %}
+                      <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle fw-semibold" style="font-size:0.78rem;">
+                        <i class="bi bi-person-video3 me-1"></i>{{ lname }}
+                      </span>
+                      {% empty %}
+                      <span class="text-muted small fst-italic">ยังไม่ระบุวิทยากร</span>
+                      {% endfor %}
+                    </div>
+                    {% if not is_approved %}
+                    <div class="d-flex align-items-center gap-1">
+                      <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 btn-edit-slot"
+                              data-td-id="{{ td.pk }}" data-slot-id="{{ slot.pk }}" title="แก้ไขช่วงเวลา">
+                        <i class="bi bi-pencil-square"></i> แก้ไข
+                      </button>
+                      <form method="post" class="d-inline" onsubmit="return confirm('ลบช่วงเวลา {{ slot.time_range_display }}?')">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete_schedule_slot">
+                        <input type="hidden" name="tab" value="dates">
+                        <input type="hidden" name="year" value="{{ year }}">
+                        <input type="hidden" name="slot_id" value="{{ slot.pk }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบช่วงเวลา">
+                          <i class="bi bi-trash"></i>
+                        </button>
+                      </form>
+                    </div>
+                    {% endif %}
+                  </div>
+                  {% endfor %}
+                </div>
+                {% else %}
+                <div class="text-center text-muted small py-3 border rounded bg-light">
+                  ยังไม่มีช่วงเวลาที่กำหนดสำหรับวันนี้ · กด <strong>"+ เพิ่มช่วงเวลา"</strong> หรือ <strong>"คัดลอก"</strong> จากวันอบรมที่ผ่านมา
+                </div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+          {% empty %}
+          <div class="text-center text-muted py-4 border rounded bg-light">
+            ยังไม่ได้กำหนดวันที่อบรม/วันสอบ/วันหยุด · กดปุ่ม <strong>"+ เพิ่มวันที่"</strong> ด้านบนเพื่อเริ่มต้น
+          </div>
+          {% endfor %}
+        </div>
+
+        {% if training_dates %}
+        <div class="mt-3 pt-2 border-top text-end small fw-semibold bg-light p-2 rounded">
+          สรุปจำนวนวัน:
+          <span class="text-primary ms-2">วันอบรม <b id="foot-cnt-training">{{ date_counts.training }}</b> วัน</span> ·
+          <span class="text-danger">วันสอบ <b id="foot-cnt-exam">{{ date_counts.exam }}</b> วัน</span> ·
+          <span class="text-dark">วันหยุด <b id="foot-cnt-holiday">{{ date_counts.holiday }}</b> วัน</span> ·
+          <span class="text-muted">รวม <b id="foot-cnt-total">{{ date_counts.total }}</b> วัน</span>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: กำหนดหมวดคะแนน สัดส่วน และวันเวลาเปิด-ปิดของแต่ละหัวข้อ -->
+  <div class="tab-pane fade {% if tab == 'scores' %}show active{% endif %}" id="pane-scores" role="tabpanel">
     {% if is_approved %}
     <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2" id="scores-cat-approved-lock-banner">
       <i class="bi bi-lock-fill fs-5 text-warning"></i>
@@ -114,7 +468,7 @@
       <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
         <div>
           <span>
-            <i class="bi bi-sliders me-2 text-primary"></i>1. กำหนดหัวข้อคะแนนใหญ่ และหัวข้อย่อย (Sub) (ปีการศึกษา {{ year }})
+            <i class="bi bi-sliders me-2 text-primary"></i>2. กำหนดหัวข้อคะแนนใหญ่ และหัวข้อย่อย (Sub) (ปีการศึกษา {{ year }})
             {% info_tip "คลิกที่ ชื่อหัวข้อใหญ่ เพื่อซ่อน/แสดงหัวข้อย่อย · แก้ไขแล้วกดปุ่ม บันทึกการตั้งค่าคะแนน ด้านขวาบน" %}
           </span>
         </div>
@@ -340,9 +694,14 @@
           {% endif %}
         </table>
       </div>
-      <div class="card-footer bg-light d-flex flex-wrap gap-2 justify-content-between align-items-center">
-        <div class="flex-grow-1">
-          <h6 class="small fw-bold mb-2"><i class="bi bi-plus-circle me-1 text-primary"></i>เพิ่มหัวข้อคะแนนใหญ่ (เลือกจาก คะแนนเก็บ / คะแนนสอบทฤษฎี / คะแนนสอบปฏิบัติ)</h6>
+      <div class="card-footer bg-light">
+        <div class="d-flex justify-content-between align-items-center">
+          <h6 class="small fw-bold mb-0"><i class="bi bi-plus-circle me-1 text-primary"></i>เพิ่มหัวข้อคะแนนใหญ่ (เลือกจาก คะแนนเก็บ / คะแนนสอบทฤษฎี / คะแนนสอบปฏิบัติ)</h6>
+          <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-bs-toggle="collapse" data-bs-target="#addMainCategoryCollapse" aria-expanded="{% if not categories %}true{% else %}false{% endif %}">
+            <i class="bi bi-plus-lg me-1"></i>เปิด/ซ่อนฟอร์มเพิ่มหัวข้อ
+          </button>
+        </div>
+        <div class="collapse {% if not categories %}show{% endif %} mt-2" id="addMainCategoryCollapse">
           <fieldset {% if is_approved %}disabled{% endif %}>
             <form method="post" class="row g-2 align-items-end">
               {% csrf_token %}
@@ -398,189 +757,198 @@
       </div>
     </div>
   </div>
+</div>
 
-  <!-- TAB 2: ตั้งค่าวันที่อบรม วันสอบ และวันหยุด -->
-  <div class="tab-pane fade {% if tab == 'dates' %}show active{% endif %}" id="pane-dates" role="tabpanel">
-    {% if is_approved %}
-    <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2" id="dates-approved-lock-banner">
-      <i class="bi bi-lock-fill fs-5 text-warning"></i>
-      <div>
-        <strong>ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว — ล็อกการแก้ไขวันที่อบรม / วันสอบ / วันหยุด</strong>
-        <span class="small d-block text-muted">หากต้องการแก้ไข กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; แท็บอนุมัติประกาศผล</a> เพื่อกด "ยกเลิกประกาศผล" พร้อมรหัสผ่าน Admin</span>
-      </div>
-    </div>
-    {% endif %}
-    <form id="bulk-dates-form" method="post">{% csrf_token %}<input type="hidden" name="action" value="save_all_training_dates"><input type="hidden" name="tab" value="dates"><input type="hidden" name="year" value="{{ year }}"></form>
-    <div class="card">
-      <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
-        <div>
-          <span>
-            <i class="bi bi-calendar-event me-2 text-success"></i>2. ตั้งค่าวันที่อบรม วันสอบ และวันหยุด (ปี {{ year }})
-            {% info_tip "คลิกที่ป้ายข้อความ วันอบรม / วันหยุด / วันสอบ เพื่อสลับประเภทได้ทันที" %}
-          </span>
+{{ schedule_data_by_td|json_script:"schedule-data-json" }}
+
+<!-- Modal เพิ่ม/แก้ไขช่วงเวลาอบรมและเลือกวิทยากรหลายท่าน -->
+<div class="modal fade" id="scheduleSlotModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="schedule-slot-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save_schedule_slot">
+        <input type="hidden" name="tab" value="dates">
+        <input type="hidden" name="year" value="{{ year }}">
+        <input type="hidden" name="td_id" id="slot-modal-td-id" value="">
+        <input type="hidden" name="slot_id" id="slot-modal-slot-id" value="">
+        <div class="modal-header bg-primary text-white py-2">
+          <h6 class="modal-title fw-bold mb-0">
+            <i class="bi bi-clock-history me-2"></i><span id="slot-modal-title">เพิ่มช่วงเวลาอบรม</span>
+            <small class="d-block fw-normal opacity-90" id="slot-modal-day-label"></small>
+          </h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-          <div class="small fw-semibold">
-            <span class="badge bg-primary me-1">วันอบรม <span id="cnt-training">{{ date_counts.training }}</span> วัน</span>
-            <span class="badge bg-danger me-1">วันสอบ <span id="cnt-exam">{{ date_counts.exam }}</span> วัน</span>
-            <span class="badge bg-dark me-1">วันหยุด <span id="cnt-holiday">{{ date_counts.holiday }}</span> วัน</span>
-            <span class="badge bg-secondary">รวม <span id="cnt-total">{{ date_counts.total }}</span> วัน</span>
+        <div class="modal-body">
+          <div class="row g-2 mb-2">
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold mb-1">เวลาเริ่ม <span class="text-danger">*</span></label>
+              <input type="time" name="start_time" id="slot-start-time" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold mb-1">เวลาสิ้นสุด <span class="text-danger">*</span></label>
+              <input type="time" name="end_time" id="slot-end-time" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold mb-1">รายละเอียด / หัวข้อการอบรม <span class="text-danger">*</span></label>
+              <input type="text" name="detail" id="slot-detail" class="form-control form-control-sm" placeholder="เช่น Basic C++ / กราฟและต้นไม้ / พักกลางวัน" required>
+            </div>
           </div>
-          {% if training_dates %}
-          <button type="submit" form="bulk-dates-form" class="btn btn-primary btn-sm fw-semibold" {% if is_approved %}disabled{% endif %}>
-            <i class="bi bi-floppy me-1"></i>บันทึกทั้งหมด
-          </button>
-          {% endif %}
-        </div>
-      </div>
-      <div class="card-body">
-        <fieldset {% if is_approved %}disabled{% endif %}>
-          <form method="post" class="row g-2 align-items-end mb-3">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="add_training_date">
-            <input type="hidden" name="tab" value="dates">
-            <input type="hidden" name="year" value="{{ year }}">
-            <div class="col-md-2">
-              <label class="form-label small fw-semibold mb-1">ตั้งแต่วันที่</label>
-              <input type="date" name="date_start" class="form-control form-control-sm" required>
-            </div>
-            <div class="col-md-2">
-              <label class="form-label small fw-semibold mb-1">ถึงวันที่ (เว้นว่าง=วันเดียว)</label>
-              <input type="date" name="date_end" class="form-control form-control-sm">
-            </div>
-            <div class="col-md-2">
-              <label class="form-label small fw-semibold mb-1">ประเภท</label>
-              <select name="event_type" id="add-td-type" class="form-select form-select-sm"
-                      onchange="document.getElementById('add-td-exam-wrap').classList.toggle('d-none', this.value !== 'exam')">
-                <option value="training">วันอบรม</option>
-                <option value="exam">วันสอบ</option>
-                <option value="holiday">วันหยุด</option>
-              </select>
-            </div>
-            <div class="col-md-4 d-none" id="add-td-exam-wrap">
-              <div class="row g-1">
-                <div class="col-6">
-                  <label class="form-label small fw-semibold mb-1 text-danger">ช่วงเวลาสอบ</label>
-                  <select name="exam_period" class="form-select form-select-sm border-danger">
-                    {% for ek, ev in exam_period_choices %}
-                    <option value="{{ ek }}">{{ ev }}</option>
-                    {% endfor %}
-                  </select>
-                </div>
-                <div class="col-6">
-                  <label class="form-label small fw-semibold mb-1 text-danger">ประเภทการสอบ</label>
-                  <select name="exam_type" class="form-select form-select-sm border-danger">
-                    {% for tk, tv in exam_type_choices %}
-                    <option value="{{ tk }}">{{ tv }}</option>
-                    {% endfor %}
-                  </select>
-                </div>
-              </div>
-            </div>
-            <div class="col">
-              <label class="form-label small fw-semibold mb-1">รายละเอียด</label>
-              <div class="input-group input-group-sm">
-                <input type="text" name="title" class="form-control" placeholder="เช่น อบรมค่าย 1 / สอบปฏิบัติ / วันหยุดนักขัตฤกษ์">
-                <button class="btn btn-success"><i class="bi bi-plus-lg"></i> เพิ่ม</button>
-              </div>
-            </div>
-          </form>
-        </fieldset>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold mb-1">ห้องอบรม / หมายเหตุเพิ่มเติม (ไม่บังคับ)</label>
+            <input type="text" name="room_or_note" id="slot-room-note" class="form-control form-control-sm" placeholder="เช่น ห้องปฏิบัติการคอมพิวเตอร์ 135">
+          </div>
 
-        <div class="table-responsive">
-          <table class="table table-sm table-hover align-middle mb-0" id="training-dates-table" style="font-size:0.86rem;">
-            <thead class="table-light">
-              <tr>
-                <th style="width:220px;">วันที่ (พ.ศ.)</th>
-                <th style="width:360px;">ประเภท / ช่วงเวลาสอบ / ประเภทการสอบ</th>
-                <th>รายละเอียด</th>
-                <th style="width:120px;">ใบลงชื่อ</th>
-                <th style="width:60px;"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for td in training_dates %}
-              <tr data-td-id="{{ td.pk }}">
-                <td class="fw-semibold">
-                  {{ td.date|day_short_thai }} {{ td.date|date_thai }} <span class="text-muted fw-normal">(วัน{{ td.date|day_name_thai }})</span>
-                </td>
-                <td>
-                  <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <input type="hidden" form="bulk-dates-form" name="td_type_{{ td.pk }}" id="td-type-input-{{ td.pk }}" value="{{ td.event_type }}">
-                    <span class="badge td-type-badge {% if td.event_type == 'exam' %}bg-danger{% elif td.event_type == 'holiday' %}bg-dark{% else %}bg-primary{% endif %}{% if is_approved %} opacity-75{% endif %}"
-                          style="cursor:{% if is_approved %}default{% else %}pointer{% endif %};font-size:0.85rem;user-select:none;"
-                          data-td-id="{{ td.pk }}"
-                          data-current-type="{{ td.event_type }}"
-                          title="{% if is_approved %}ล็อกหลังอนุมัติประกาศผล{% else %}คลิกเพื่อสลับประเภท: วันอบรม / วันหยุด / วันสอบ{% endif %}">
-                      {{ td.get_event_type_display }}
-                    </span>
-                    <select form="bulk-dates-form"
-                            name="td_exam_period_{{ td.pk }}"
-                            id="td-exam-period-{{ td.pk }}"
-                            data-td-id="{{ td.pk }}"
-                            class="form-select form-select-sm py-0 px-2 border-danger td-exam-period-select {% if td.event_type != 'exam' %}d-none{% endif %}"
-                            style="width:auto; font-size:0.78rem;"
-                            {% if is_approved %}disabled{% endif %}>
-                      {% for ek, ev in exam_period_choices %}
-                      <option value="{{ ek }}" {% if td.exam_period == ek %}selected{% endif %}>{{ ev }}</option>
-                      {% endfor %}
-                    </select>
-                    <select form="bulk-dates-form"
-                            name="td_exam_type_{{ td.pk }}"
-                            id="td-exam-type-{{ td.pk }}"
-                            data-td-id="{{ td.pk }}"
-                            class="form-select form-select-sm py-0 px-2 border-danger td-exam-type-select {% if td.event_type != 'exam' %}d-none{% endif %}"
-                            style="width:auto; font-size:0.78rem;"
-                            title="ประเภทการสอบ (ใช้กับจัดที่นั่งสอบ)"
-                            {% if is_approved %}disabled{% endif %}>
-                      {% for tk, tv in exam_type_choices %}
-                      <option value="{{ tk }}" {% if td.exam_type == tk %}selected{% endif %}>{{ tv }}</option>
-                      {% endfor %}
-                    </select>
-                  </div>
-                </td>
-                <td>
-                  <input form="bulk-dates-form" type="text" name="td_title_{{ td.pk }}" class="form-control form-control-sm" value="{{ td.title }}" placeholder="ระบุรายละเอียด..." {% if is_approved %}disabled{% endif %}>
-                </td>
-                <td id="td-signin-cell-{{ td.pk }}">
-                  {% if td.event_type == 'holiday' %}
-                    <span class="text-muted small">-</span>
-                  {% else %}
-                    <a href="{% url 'food:signin_sheet' %}?td_id={{ td.pk }}" class="btn btn-sm btn-outline-success py-0 px-2">
-                      <i class="bi bi-printer"></i> ใบลงชื่อ
-                    </a>
-                  {% endif %}
-                </td>
-                <td class="text-nowrap text-end">
-                  <form method="post" class="d-inline" onsubmit="return confirm('ลบวันที่นี้?')">
-                    {% csrf_token %}<input type="hidden" name="action" value="delete_training_date"><input type="hidden" name="tab" value="dates"><input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="td_id" value="{{ td.pk }}">
-                    <button class="btn btn-sm btn-outline-danger py-0 px-1" {% if is_approved %}disabled{% endif %}><i class="bi bi-trash"></i></button>
-                  </form>
-                </td>
-              </tr>
-              {% empty %}
-              <tr><td colspan="5" class="text-center text-muted py-3">ยังไม่ได้กำหนดวันที่อบรม/วันสอบ/วันหยุด</td></tr>
+          <div class="mb-2">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+              <label class="form-label small fw-bold mb-0">
+                <i class="bi bi-person-video3 me-1 text-info"></i>เลือกวิทยากรจากฐานข้อมูล (เลือกได้มากกว่า 1 ท่าน)
+                <span class="badge bg-info text-dark ms-1" id="lec-selected-count">เลือกแล้ว 0 ท่าน</span>
+              </label>
+              <div class="d-flex gap-1">
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" id="btn-clear-lecs">ล้างที่เลือก</button>
+                <a href="{% url 'food:admin_certificates' %}?year={{ year }}&tab=lecturer" class="btn btn-outline-primary btn-sm py-0 px-2" target="_blank">
+                  <i class="bi bi-person-plus me-1"></i>จัดการรายชื่อวิทยากร
+                </a>
+              </div>
+            </div>
+            {% if lecturers or committees %}
+            <input type="text" class="form-control form-control-sm mb-2" id="lec-search-input" placeholder="พิมพ์ค้นหาชื่อวิทยากร...">
+            <div class="lec-picker-box" id="lec-picker-box">
+              {% if lecturers %}
+              <div class="small fw-bold text-primary mb-1">รายชื่อวิทยากร (ปี {{ year }})</div>
+              {% for lec in lecturers %}
+              <label class="d-flex align-items-center gap-2 py-1 border-bottom small lec-picker-item" data-lec-name="{{ lec.full_name|lower }}" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input mt-0 lec-checkbox" name="lecturer_ids" value="{{ lec.pk }}">
+                <span class="flex-grow-1">{{ lec.full_name }}</span>
+              </label>
               {% endfor %}
-            </tbody>
-            {% if training_dates %}
-            <tfoot class="table-light fw-semibold">
-              <tr>
-                <td colspan="5" class="text-end">
-                  สรุปจำนวนวัน:
-                  <span class="text-primary ms-2">วันอบรม <b id="foot-cnt-training">{{ date_counts.training }}</b> วัน</span> ·
-                  <span class="text-danger">วันสอบ <b id="foot-cnt-exam">{{ date_counts.exam }}</b> วัน</span> ·
-                  <span class="text-dark">วันหยุด <b id="foot-cnt-holiday">{{ date_counts.holiday }}</b> วัน</span> ·
-                  <span class="text-muted">รวม <b id="foot-cnt-total">{{ date_counts.total }}</b> วัน</span>
-                </td>
-              </tr>
-            </tfoot>
+              {% endif %}
+              {% if committees %}
+              <div class="small fw-bold text-success mt-2 mb-1">รายชื่อคณะกรรมการ / ผู้ช่วยวิทยากร (ปี {{ year }})</div>
+              {% for com in committees %}
+              <label class="d-flex align-items-center gap-2 py-1 border-bottom small lec-picker-item" data-lec-name="{{ com.full_name|lower }}" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input mt-0 lec-checkbox" name="lecturer_ids" value="{{ com.pk }}">
+                <span class="flex-grow-1">{{ com.full_name }}</span>
+              </label>
+              {% endfor %}
+              {% endif %}
+            </div>
+            {% else %}
+            <div class="alert alert-light border small py-2 mb-2">
+              ยังไม่มีรายชื่อวิทยากรในฐานข้อมูลของปีการศึกษา {{ year }} ·
+              <a href="{% url 'food:admin_certificates' %}?year={{ year }}&tab=lecturer" class="fw-semibold">ไปเพิ่มรายชื่อวิทยากรในหน้าเกียรติบัตร</a> หรือพิมพ์ชื่อในช่องด้านล่าง
+            </div>
             {% endif %}
-          </table>
+          </div>
+
+          <div>
+            <label class="form-label small fw-semibold mb-1">วิทยากรเพิ่มเติม (ระบุเอง — คั่นหลายคนด้วยเครื่องหมายจุลภาค ,)</label>
+            <input type="text" name="custom_lecturers" id="slot-custom-lecturers" class="form-control form-control-sm" placeholder="เช่น อ.สมชาย ใจดี, พี่เลี้ยงทีม A">
+          </div>
         </div>
-      </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold"><i class="bi bi-floppy me-1"></i>บันทึกช่วงเวลา</button>
+        </div>
+      </form>
     </div>
   </div>
+</div>
 
+<!-- Modal คัดลอกช่วงเวลาจากวันอบรมที่ผ่านมา -->
+<div class="modal fade" id="copyScheduleModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="copy-schedule-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="copy_schedule_slots">
+        <input type="hidden" name="tab" value="dates">
+        <input type="hidden" name="year" value="{{ year }}">
+        <div class="modal-header bg-success text-white py-2">
+          <h6 class="modal-title fw-bold mb-0"><i class="bi bi-files me-2"></i>คัดลอกช่วงเวลาจากวันอบรมที่ผ่านมา</h6>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label small fw-bold mb-1">1. เลือกวันต้นทางที่มีตารางเวลา</label>
+            <select name="source_td_id" id="copy-source-select" class="form-select form-select-sm" required>
+              {% if copy_source_dates %}
+              <optgroup label="ปีการศึกษา {{ year }}">
+                {% for std in copy_source_dates %}
+                <option value="{{ std.pk }}">{{ std.date|day_short_thai }} {{ std.date|date_thai }} · {{ std.get_event_type_display }} ({{ std.slots_count }} ช่วง){% if std.title %} - {{ std.title }}{% endif %}</option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+              {% if other_year_copy_sources %}
+              <optgroup label="ปีการศึกษาอื่น">
+                {% for otd in other_year_copy_sources %}
+                <option value="{{ otd.pk }}">ปี {{ otd.academic_year }} · {{ otd.date|day_short_thai }} {{ otd.date|date_thai }} ({{ otd.slots_count }} ช่วง){% if otd.title %} - {{ otd.title }}{% endif %}</option>
+                {% endfor %}
+              </optgroup>
+              {% endif %}
+            </select>
+            <div class="mt-2 p-2 bg-light border rounded small" id="copy-source-preview"></div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-bold mb-1">2. วิธีคัดลอก</label>
+              <div class="border rounded p-2 small">
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="copy_mode" value="replace" id="copy-mode-replace" checked>
+                  <label class="form-check-label fw-semibold" for="copy-mode-replace">แทนที่ช่วงเวลาเดิมของวันปลายทาง</label>
+                </div>
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="radio" name="copy_mode" value="append" id="copy-mode-append">
+                  <label class="form-check-label fw-semibold" for="copy-mode-append">เพิ่มต่อท้ายช่วงเวลาเดิม</label>
+                </div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-bold mb-1">3. ข้อมูลที่ต้องการคัดลอกมาด้วย</label>
+              <div class="border rounded p-2 small">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" name="include_detail" value="1" id="copy-inc-detail" checked>
+                  <label class="form-check-label fw-semibold" for="copy-inc-detail">คัดลอกรายละเอียด &amp; ห้องอบรม</label>
+                </div>
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" name="include_lecturers" value="1" id="copy-inc-lec" checked>
+                  <label class="form-check-label fw-semibold" for="copy-inc-lec">คัดลอกรายชื่อวิทยากร</label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-bold mb-0">4. เลือกวันปลายทางที่ต้องการวางตาราง (เลือกได้หลายวัน)</label>
+              <div class="d-flex gap-1">
+                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" id="btn-copy-select-all">เลือกวันอบรมทั้งหมด</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" id="btn-copy-clear-all">ล้าง</button>
+              </div>
+            </div>
+            <div class="lec-picker-box" id="copy-target-days-list">
+              {% for td in training_dates %}
+              {% if td.event_type != 'holiday' %}
+              <label class="d-flex align-items-center gap-2 py-1 border-bottom small copy-target-item" data-td-id="{{ td.pk }}" data-event-type="{{ td.event_type }}" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input mt-0 copy-target-chk" name="target_td_ids" value="{{ td.pk }}">
+                <span class="fw-semibold">{{ td.date|day_short_thai }} {{ td.date|date_thai }}</span>
+                <span class="badge {% if td.event_type == 'exam' %}bg-danger{% else %}bg-primary{% endif %}">{{ td.get_event_type_display }}</span>
+                {% if td.title %}<span class="text-muted">({{ td.title }})</span>{% endif %}
+                {% if td.slots_count > 0 %}<span class="badge bg-light text-dark border ms-auto">มี {{ td.slots_count }} ช่วง</span>{% endif %}
+              </label>
+              {% endif %}
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-success btn-sm fw-semibold"><i class="bi bi-check2-circle me-1"></i>คัดลอกตารางเวลา</button>
+        </div>
+      </form>
+    </div>
   </div>
 </div>
 
@@ -726,6 +1094,15 @@
       var examTypeSel = document.getElementById('td-exam-type-' + tdId);
       if (examTypeSel) examTypeSel.classList.toggle('d-none', nextType !== 'exam');
 
+      var dayCard = badge.closest('.td-day-card');
+      if (dayCard) dayCard.setAttribute('data-event-type', nextType);
+      var schToggleBtn = document.getElementById('btn-toggle-sch-' + tdId);
+      if (schToggleBtn) schToggleBtn.classList.toggle('d-none', nextType === 'holiday');
+      var schBody = document.getElementById('td-schedule-body-' + tdId);
+      if (schBody && nextType === 'holiday' && window.bootstrap) {
+        bootstrap.Collapse.getOrCreateInstance(schBody, {toggle: false}).hide();
+      }
+
       var signinCell = document.getElementById('td-signin-cell-' + tdId);
       if (signinCell) {
         if (nextType === 'holiday') {
@@ -785,6 +1162,284 @@
   document.querySelectorAll('.td-exam-period-select, .td-exam-type-select').forEach(function (sel) {
     sel.addEventListener('change', function () { syncExamDateField(sel); });
   });
+
+  // 0.3 จัดการตัวกรองวัน, ขยาย/ย่อตารางเวลา, Modal เพิ่ม/แก้ไขช่วงเวลา (เลือกวิทยากรหลายคน) และ Modal คัดลอกช่วงเวลา
+  var scheduleDataEl = document.getElementById('schedule-data-json');
+  var SCHEDULE_DATA = {};
+  if (scheduleDataEl) {
+    try { SCHEDULE_DATA = JSON.parse(scheduleDataEl.textContent || '{}') || {}; } catch (e) { SCHEDULE_DATA = {}; }
+  }
+
+  var daySelectFilter = document.getElementById('td-day-filter-select');
+  var typeFilterBtns = document.querySelectorAll('#td-type-filter-group [data-td-filter]');
+  var activeTypeFilter = 'all';
+
+  function applyDayListFilter() {
+    var selectedDayId = daySelectFilter ? daySelectFilter.value : 'all';
+    document.querySelectorAll('.td-day-card').forEach(function (card) {
+      var tdId = card.getAttribute('data-td-id');
+      var evType = card.getAttribute('data-event-type') || 'training';
+      var matchDay = (selectedDayId === 'all' || selectedDayId === tdId);
+      var matchType = (activeTypeFilter === 'all' || activeTypeFilter === evType);
+      card.classList.toggle('d-none', !(matchDay && matchType));
+      if (selectedDayId !== 'all' && matchDay && window.bootstrap) {
+        var colEl = document.getElementById('td-schedule-body-' + tdId);
+        if (colEl && evType !== 'holiday') {
+          bootstrap.Collapse.getOrCreateInstance(colEl, {toggle: false}).show();
+        }
+      }
+    });
+  }
+
+  if (daySelectFilter) {
+    daySelectFilter.addEventListener('change', applyDayListFilter);
+  }
+  typeFilterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeTypeFilter = btn.getAttribute('data-td-filter') || 'all';
+      typeFilterBtns.forEach(function (b) {
+        var f = b.getAttribute('data-td-filter');
+        var isAct = (b === btn);
+        b.classList.toggle('active', isAct);
+        if (f === 'all') {
+          b.className = 'btn ' + (isAct ? 'btn-primary active' : 'btn-outline-primary');
+        } else if (f === 'training') {
+          b.className = 'btn ' + (isAct ? 'btn-primary active' : 'btn-outline-primary');
+        } else if (f === 'exam') {
+          b.className = 'btn ' + (isAct ? 'btn-danger active' : 'btn-outline-danger');
+        } else {
+          b.className = 'btn ' + (isAct ? 'btn-dark active' : 'btn-outline-dark');
+        }
+      });
+      applyDayListFilter();
+    });
+  });
+
+  document.querySelectorAll('.td-schedule-collapse').forEach(function (colEl) {
+    colEl.addEventListener('shown.bs.collapse', function () {
+      var card = colEl.closest('.td-day-card');
+      if (card) card.classList.add('td-day-open');
+    });
+    colEl.addEventListener('hidden.bs.collapse', function () {
+      var card = colEl.closest('.td-day-card');
+      if (card) card.classList.remove('td-day-open');
+    });
+  });
+
+  var btnExpandDays = document.getElementById('btn-expand-all-days');
+  if (btnExpandDays) {
+    btnExpandDays.addEventListener('click', function () {
+      document.querySelectorAll('.td-day-card:not(.d-none)').forEach(function (card) {
+        if (card.getAttribute('data-event-type') === 'holiday') return;
+        var colEl = card.querySelector('.td-schedule-collapse');
+        if (colEl && window.bootstrap) {
+          bootstrap.Collapse.getOrCreateInstance(colEl, {toggle: false}).show();
+        }
+      });
+    });
+  }
+  var btnCollapseDays = document.getElementById('btn-collapse-all-days');
+  if (btnCollapseDays) {
+    btnCollapseDays.addEventListener('click', function () {
+      document.querySelectorAll('.td-schedule-collapse').forEach(function (colEl) {
+        if (window.bootstrap) {
+          bootstrap.Collapse.getOrCreateInstance(colEl, {toggle: false}).hide();
+        }
+      });
+    });
+  }
+
+  // Modal เพิ่ม/แก้ไขช่วงเวลา
+  var slotModalEl = document.getElementById('scheduleSlotModal');
+  var slotModal = (slotModalEl && window.bootstrap) ? new bootstrap.Modal(slotModalEl) : null;
+  var lecSearchInput = document.getElementById('lec-search-input');
+  var lecCountBadge = document.getElementById('lec-selected-count');
+
+  function updateLecSelectedCount() {
+    if (!lecCountBadge) return;
+    var checked = document.querySelectorAll('#scheduleSlotModal .lec-checkbox:checked').length;
+    lecCountBadge.textContent = 'เลือกแล้ว ' + checked + ' ท่าน';
+  }
+
+  document.querySelectorAll('#scheduleSlotModal .lec-checkbox').forEach(function (chk) {
+    chk.addEventListener('change', updateLecSelectedCount);
+  });
+  var btnClearLecs = document.getElementById('btn-clear-lecs');
+  if (btnClearLecs) {
+    btnClearLecs.addEventListener('click', function () {
+      document.querySelectorAll('#scheduleSlotModal .lec-checkbox').forEach(function (chk) { chk.checked = false; });
+      updateLecSelectedCount();
+    });
+  }
+  if (lecSearchInput) {
+    lecSearchInput.addEventListener('input', function () {
+      var q = (lecSearchInput.value || '').trim().toLowerCase();
+      document.querySelectorAll('#lec-picker-box .lec-picker-item').forEach(function (item) {
+        var nm = item.getAttribute('data-lec-name') || '';
+        item.classList.toggle('d-none', !!(q && nm.indexOf(q) === -1));
+      });
+    });
+  }
+
+  function addMinutesToTime(hhmm, mins) {
+    var parts = (hhmm || '').split(':');
+    if (parts.length < 2) return '10:30';
+    var total = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10) + mins;
+    if (total > 23 * 60 + 59) total = 23 * 60 + 59;
+    var h = String(Math.floor(total / 60)).padStart(2, '0');
+    var m = String(total % 60).padStart(2, '0');
+    return h + ':' + m;
+  }
+
+  function openSlotModal(tdId, slotObj) {
+    if (!slotModal) return;
+    var dayData = SCHEDULE_DATA[String(tdId)] || {};
+    document.getElementById('slot-modal-td-id').value = tdId;
+    document.getElementById('slot-modal-slot-id').value = slotObj ? slotObj.id : '';
+    document.getElementById('slot-modal-title').textContent = slotObj ? 'แก้ไขช่วงเวลาอบรม' : 'เพิ่มช่วงเวลาอบรม';
+    document.getElementById('slot-modal-day-label').textContent = (dayData.date_label || '') + (dayData.title ? ' · ' + dayData.title : '');
+
+    var startInp = document.getElementById('slot-start-time');
+    var endInp = document.getElementById('slot-end-time');
+    var detailInp = document.getElementById('slot-detail');
+    var roomInp = document.getElementById('slot-room-note');
+    var customInp = document.getElementById('slot-custom-lecturers');
+
+    if (slotObj) {
+      startInp.value = slotObj.start_time || '08:30';
+      endInp.value = slotObj.end_time || '10:30';
+      detailInp.value = slotObj.detail || '';
+      roomInp.value = slotObj.room_or_note || '';
+      customInp.value = slotObj.custom_lecturers || '';
+    } else {
+      var existing = dayData.slots || [];
+      var defStart = existing.length ? existing[existing.length - 1].end_time : '08:30';
+      var defEnd = existing.length ? addMinutesToTime(defStart, 90) : '10:30';
+      startInp.value = defStart;
+      endInp.value = defEnd;
+      detailInp.value = '';
+      roomInp.value = '';
+      customInp.value = '';
+    }
+
+    var selectedIds = new Set((slotObj && slotObj.lecturer_ids ? slotObj.lecturer_ids : []).map(String));
+    document.querySelectorAll('#scheduleSlotModal .lec-checkbox').forEach(function (chk) {
+      chk.checked = selectedIds.has(String(chk.value));
+    });
+    if (lecSearchInput) {
+      lecSearchInput.value = '';
+      document.querySelectorAll('#lec-picker-box .lec-picker-item').forEach(function (item) {
+        item.classList.remove('d-none');
+      });
+    }
+    updateLecSelectedCount();
+    slotModal.show();
+    setTimeout(function () { detailInp.focus(); }, 250);
+  }
+
+  document.querySelectorAll('.btn-add-slot').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      openSlotModal(btn.getAttribute('data-td-id'), null);
+    });
+  });
+  document.querySelectorAll('.btn-edit-slot').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var tdId = btn.getAttribute('data-td-id');
+      var slotId = btn.getAttribute('data-slot-id');
+      var dayData = SCHEDULE_DATA[String(tdId)] || {};
+      var slotObj = (dayData.slots || []).find(function (s) { return String(s.id) === String(slotId); });
+      openSlotModal(tdId, slotObj || null);
+    });
+  });
+
+  // Modal คัดลอกช่วงเวลาจากวันอบรมที่ผ่านมา
+  var copyModalEl = document.getElementById('copyScheduleModal');
+  var copyModal = (copyModalEl && window.bootstrap) ? new bootstrap.Modal(copyModalEl) : null;
+  var copySourceSel = document.getElementById('copy-source-select');
+  var copyPreviewBox = document.getElementById('copy-source-preview');
+
+  function renderCopySourcePreview() {
+    if (!copySourceSel || !copyPreviewBox) return;
+    var srcId = copySourceSel.value;
+    var data = SCHEDULE_DATA[String(srcId)];
+    if (!data || !data.slots || !data.slots.length) {
+      copyPreviewBox.innerHTML = '<span class="text-muted">ยังไม่มีช่วงเวลาในวันต้นทางที่เลือก</span>';
+    } else {
+      var html = '<div class="fw-semibold mb-1 text-success"><i class="bi bi-list-ul me-1"></i>ตัวอย่างช่วงเวลาที่จะคัดลอก (' + data.slots.length + ' ช่วง):</div><ul class="mb-0 ps-3">';
+      data.slots.forEach(function (s) {
+        var lecs = (s.lecturer_names && s.lecturer_names.length) ? ' — วิทยากร: ' + s.lecturer_names.join(', ') : '';
+        html += '<li><strong>' + s.time_range + '</strong> ' + (s.detail || '') + '<span class="text-muted">' + lecs + '</span></li>';
+      });
+      html += '</ul>';
+      copyPreviewBox.innerHTML = html;
+    }
+    document.querySelectorAll('#copy-target-days-list .copy-target-item').forEach(function (row) {
+      var isSame = (row.getAttribute('data-td-id') === String(srcId));
+      var chk = row.querySelector('.copy-target-chk');
+      row.classList.toggle('opacity-50', isSame);
+      if (chk) {
+        chk.disabled = isSame;
+        if (isSame) chk.checked = false;
+      }
+    });
+  }
+
+  if (copySourceSel) {
+    copySourceSel.addEventListener('change', renderCopySourcePreview);
+  }
+  document.querySelectorAll('.btn-open-copy-modal').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!copyModal || !copySourceSel) return;
+      var targetId = String(btn.getAttribute('data-target-td-id') || '');
+      var targetData = SCHEDULE_DATA[targetId];
+      // เลือกวันก่อนหน้าที่มีข้อมูลเป็นค่าเริ่มต้นอัตโนมัติ (ถ้ามี)
+      var bestOpt = null;
+      Array.prototype.forEach.call(copySourceSel.options, function (opt) {
+        var srcData = SCHEDULE_DATA[String(opt.value)];
+        if (opt.value !== targetId && srcData && targetData && srcData.year === targetData.year && srcData.date_iso < targetData.date_iso) {
+          bestOpt = opt.value;
+        }
+      });
+      if (bestOpt) {
+        copySourceSel.value = bestOpt;
+      } else if (copySourceSel.options.length && copySourceSel.value === targetId) {
+        for (var i = 0; i < copySourceSel.options.length; i++) {
+          if (copySourceSel.options[i].value !== targetId) {
+            copySourceSel.value = copySourceSel.options[i].value;
+            break;
+          }
+        }
+      }
+      document.querySelectorAll('#copy-target-days-list .copy-target-chk').forEach(function (chk) {
+        chk.checked = (String(chk.value) === targetId);
+      });
+      renderCopySourcePreview();
+      copyModal.show();
+    });
+  });
+
+  var btnCopySelectAll = document.getElementById('btn-copy-select-all');
+  if (btnCopySelectAll) {
+    btnCopySelectAll.addEventListener('click', function () {
+      document.querySelectorAll('#copy-target-days-list .copy-target-item').forEach(function (row) {
+        var chk = row.querySelector('.copy-target-chk');
+        if (chk && !chk.disabled && row.getAttribute('data-event-type') === 'training') {
+          chk.checked = true;
+        }
+      });
+    });
+  }
+  var btnCopyClearAll = document.getElementById('btn-copy-clear-all');
+  if (btnCopyClearAll) {
+    btnCopyClearAll.addEventListener('click', function () {
+      document.querySelectorAll('#copy-target-days-list .copy-target-chk').forEach(function (chk) { chk.checked = false; });
+    });
+  }
+
+  var openTdCard = document.querySelector('.td-day-card.td-day-open');
+  if (openTdCard) {
+    setTimeout(function () { openTdCard.scrollIntoView({behavior: 'smooth', block: 'nearest'}); }, 150);
+  }
 
   if (!table) return;
 

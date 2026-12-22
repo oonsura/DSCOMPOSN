@@ -1,0 +1,431 @@
+{% extends 'base.html' %}
+{% load composn_tags static %}
+{% block title %}MasterLogic (ครู/เจ้าหน้าที่){% endblock %}
+{% block extra_css %}
+<style>
+  .ml-peg {
+    width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    border: 2px solid #64748b; box-shadow: inset 0 2px 4px rgba(255,255,255,.45), 0 2px 4px rgba(0,0,0,.15);
+    cursor: pointer; transition: transform .12s;
+  }
+  .ml-peg:hover { transform: scale(1.08); }
+  .ml-slot {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px dashed #94a3b8;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: #f8fafc;
+  }
+  .ml-slot.active-slot { border: 3px solid #1a73e8; box-shadow: 0 0 0 3px rgba(26,115,232,.2); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-grid-3x2-gap-fill me-2 text-primary"></i>เกม MasterLogic (ปีการศึกษา {{ academic_year }})
+      {% info_tip "ครูกำหนดโจทย์ 4-6 ช่อง จาก 8 สี (วางสีซ้ำได้) เล่นเดี่ยวหรือกลุ่มผลัดกันลงคนละ Turn สะสมรอบและเวลาเพื่อคะแนนยุติธรรม" %}
+    </h4>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if academic_year_choices|length > 1 %}
+    <form method="get" class="d-flex align-items-center gap-1">
+      <label class="small text-muted mb-0">ปี:</label>
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == academic_year %}selected{% endif %}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-primary btn-sm fw-semibold" data-bs-toggle="collapse" data-bs-target="#createMlCollapse">
+      <i class="bi bi-plus-circle me-1"></i>ออกโจทย์ MasterLogic ใหม่
+    </button>
+  </div>
+</div>
+
+{% include 'activities/_masterlogic_rules.html' with rules_open=False rules_role='staff' %}
+
+<!-- ฟอร์มออกโจทย์ -->
+<div class="collapse {% if not active_game or preselected_group_session_id %}show{% endif %} mb-3" id="createMlCollapse">
+  <div class="card border-primary">
+    <div class="card-header bg-primary bg-opacity-10 text-primary fw-bold">
+      <i class="bi bi-key-fill me-2"></i>กำหนดโจทย์ MasterLogic
+    </div>
+    <div class="card-body">
+      <form method="post" id="createMlForm">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <input type="hidden" name="secret_code_json" id="secretCodeJsonInput">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">ชื่อรอบเกม</label>
+            <input type="text" name="title" class="form-control" value="{{ default_title }}" placeholder="เช่น MG 1" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-semibold">โหมดการเล่น</label>
+            <select name="mode" class="form-select" id="mlModeSel">
+              <option value="solo" {% if not preselected_group_session_id %}selected{% endif %}>เล่นแบบเดี่ยว (ทุกคนแข่งกัน)</option>
+              <option value="group" {% if preselected_group_session_id %}selected{% endif %}>เล่นแบบกลุ่ม (ผลัดกันลงคนละ Turn)</option>
+            </select>
+          </div>
+          <div class="col-md-3 {% if not preselected_group_session_id %}d-none{% endif %}" id="mlGroupSessionWrap">
+            <label class="form-label fw-semibold">เลือกชุดจับกลุ่ม</label>
+            <select name="group_session_id" class="form-select">
+              {% for gs in group_sessions %}
+                <option value="{{ gs.pk }}" {% if preselected_group_session_id == gs.pk %}selected{% endif %}>{{ gs.title }} ({{ gs.group_count }} กลุ่ม · {{ gs.get_status_display }} · {{ gs.member_count }} คน)</option>
+              {% empty %}
+                <option value="">-- ยังไม่มีชุดจับกลุ่ม --</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">จำนวนช่อง</label>
+            <select name="slots" class="form-select" id="mlSlotsSel">
+              <option value="4" selected>4 ช่อง</option>
+              <option value="5">5 ช่อง</option>
+              <option value="6">6 ช่อง</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label fw-semibold">รอบทายสูงสุด</label>
+            <input type="number" name="max_attempts" class="form-control" min="4" max="20" value="12">
+          </div>
+
+          <div class="col-12">
+            <label class="form-label fw-semibold d-block">สีหมุดที่เปิดให้ใช้ในเกม (8 สี)</label>
+            <div class="d-flex flex-wrap gap-3 align-items-center p-2 rounded bg-light border">
+              {% for c in palette_all %}
+              <label class="d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;">
+                <input type="checkbox" class="form-check-input ml-avail-cb" name="available_colors" value="{{ c.key }}" checked>
+                <span class="ml-peg" style="width:24px;height:24px;background:{{ c.hex }};border-color:{{ c.border }};"></span>
+                <span class="small fw-semibold">{{ c.label }}</span>
+              </label>
+              {% endfor %}
+              <div class="form-check ms-auto mb-0">
+                <input class="form-check-input" type="checkbox" name="allow_duplicates" value="1" id="mlAllowDup" checked>
+                <label class="form-check-label small fw-semibold" for="mlAllowDup">วางสีซ้ำกันได้</label>
+              </div>
+              <div class="form-check mb-0">
+                <input class="form-check-input" type="checkbox" name="show_scoreboard_to_students" value="1" id="mlShowScoreboard">
+                <label class="form-check-label small fw-semibold text-primary" for="mlShowScoreboard">แสดง Scoreboard ให้นักเรียนเห็น</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <label class="form-label fw-semibold">กำหนดรหัสสีลับ (คลิกเลือกช่อง แล้วคลิกสีที่ต้องการ)</label>
+            <div class="p-3 rounded border bg-white d-flex flex-wrap align-items-center gap-3">
+              <div id="secretBuilderSlots" class="d-flex gap-2"></div>
+              <div class="vr d-none d-md-block"></div>
+              <div id="secretBuilderPalette" class="d-flex flex-wrap gap-2"></div>
+              <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="btnRandomSecret">
+                <i class="bi bi-dice-5 me-1"></i>สุ่มโจทย์อัตโนมัติ
+              </button>
+              <button type="submit" class="btn btn-primary fw-semibold">
+                <i class="bi bi-check2-circle me-1"></i>สร้างเกมนี้
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if games %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">รอบเกม:</span>
+    {% for g in games %}
+      <a href="{% url 'activities:staff_masterlogic' %}?game={{ g.pk }}"
+         class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ g.title }}
+        <span class="badge {% if g.status == 'playing' %}bg-success{% elif g.status == 'finished' %}bg-secondary{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_game %}
+<div id="mlAlert" class="alert d-none" role="alert"></div>
+
+<div class="card mb-3">
+  <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <h5 class="fw-bold mb-1" id="mlGameTitle">{{ active_game.title }}</h5>
+      <div class="small text-muted" id="mlGameMeta"></div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="px-3 py-1 rounded bg-light border d-flex align-items-center gap-2">
+        <span class="small fw-semibold">เฉลย:</span>
+        <span id="teacherSecretBox" class="d-none align-items-center gap-1"></span>
+        <span id="teacherSecretHidden" class="badge bg-dark">ซ่อนอยู่</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" id="btnToggleSecret" title="แสดง/ซ่อนเฉลย">
+          <i class="bi bi-eye"></i>
+        </button>
+      </div>
+      <div class="px-3 py-1 rounded bg-dark text-white fw-bold code" id="mlTimerBadge">00:00</div>
+      <div class="form-check form-switch mb-0 me-1">
+        <input class="form-check-input" type="checkbox" id="toggleMlScoreboard" {% if active_game.show_scoreboard_to_students %}checked{% endif %}>
+        <label class="form-check-label small fw-semibold text-primary" for="toggleMlScoreboard">แสดง Scoreboard นักเรียน</label>
+      </div>
+      <button type="button" class="btn btn-success btn-sm fw-semibold" id="btnMlStart">
+        <i class="bi bi-play-fill me-1"></i>เริ่มเกม
+      </button>
+      <button type="button" class="btn btn-danger btn-sm fw-semibold" id="btnMlFinish">
+        <i class="bi bi-stop-fill me-1"></i>จบเกมและเฉลย
+      </button>
+      <button type="button" class="btn btn-outline-danger btn-sm" id="btnMlDelete">
+        <i class="bi bi-trash"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-trophy-fill me-2 text-warning"></i>อันดับคะแนนและสถานะผู้เล่นแบบสด</span>
+    <span class="small text-muted">จัดอันดับตาม: ทายถูกก่อน &rarr; คะแนนยุติธรรม &rarr; รอบน้อย &rarr; เวลาน้อย</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0" style="font-size:0.9rem;">
+      <thead>
+        <tr>
+          <th>อันดับ</th>
+          <th>ผู้เล่น / กลุ่ม</th>
+          <th>ตาปัจจุบัน</th>
+          <th>รอบที่ใช้</th>
+          <th>คำใบ้ล่าสุด</th>
+          <th>เวลา (วิ)</th>
+          <th>คะแนน</th>
+          <th>สถานะ</th>
+        </tr>
+      </thead>
+      <tbody id="mlLeaderboardBody"></tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">ยังไม่มีเกม MasterLogic ในปีการศึกษา {{ academic_year }} กรุณาออกโจทย์ใหม่ด้านบน</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{{ palette_all|json_script:"mlStaffPalette" }}
+{% if active_game %}
+{{ initial_state|json_script:"mlStaffInitialState" }}
+{% endif %}
+<script>
+(function () {
+  var PALETTE = JSON.parse(document.getElementById('mlStaffPalette').textContent || '[]');
+  var COLOR_MAP = {};
+  PALETTE.forEach(function (c) { COLOR_MAP[c.key] = c; });
+
+  // ----- Builder Form -----
+  var modeSel = document.getElementById('mlModeSel');
+  var gsWrap = document.getElementById('mlGroupSessionWrap');
+  var slotsSel = document.getElementById('mlSlotsSel');
+  var allowDupEl = document.getElementById('mlAllowDup');
+  var secretSlots = ['red', 'blue', 'yellow', 'green'];
+  var activeSlotIdx = 0;
+
+  function getAvailKeys() {
+    var keys = [];
+    document.querySelectorAll('.ml-avail-cb:checked').forEach(function (cb) { keys.push(cb.value); });
+    return keys;
+  }
+
+  function randomizeBuilderSecret() {
+    var avail = getAvailKeys();
+    var n = parseInt(slotsSel.value, 10) || 4;
+    var allowDup = allowDupEl.checked;
+    if (avail.length === 0) return;
+    secretSlots = [];
+    if (allowDup) {
+      for (var i = 0; i < n; i++) secretSlots.push(avail[Math.floor(Math.random() * avail.length)]);
+    } else {
+      var pool = avail.slice().sort(function () { return Math.random() - 0.5; });
+      for (var j = 0; j < n; j++) secretSlots.push(pool[j % pool.length]);
+    }
+    renderBuilder();
+  }
+
+  function renderBuilder() {
+    var n = parseInt(slotsSel.value, 10) || 4;
+    var avail = getAvailKeys();
+    while (secretSlots.length < n) secretSlots.push(avail[0] || 'red');
+    secretSlots = secretSlots.slice(0, n);
+    if (activeSlotIdx >= n) activeSlotIdx = 0;
+
+    var slotsBox = document.getElementById('secretBuilderSlots');
+    slotsBox.innerHTML = secretSlots.map(function (k, idx) {
+      var c = COLOR_MAP[k] || {hex: '#e2e8f0', border: '#94a3b8', label: ''};
+      return '<div class="ml-slot ' + (idx === activeSlotIdx ? 'active-slot' : '') + '" data-slot-idx="' + idx + '" ' +
+        'style="background:' + c.hex + ';border-color:' + (idx === activeSlotIdx ? '#1a73e8' : c.border) + ';" title="ช่องที่ ' + (idx + 1) + ': ' + c.label + '"></div>';
+    }).join('');
+    slotsBox.querySelectorAll('.ml-slot').forEach(function (el) {
+      el.addEventListener('click', function () {
+        activeSlotIdx = parseInt(el.getAttribute('data-slot-idx'), 10);
+        renderBuilder();
+      });
+    });
+
+    var palBox = document.getElementById('secretBuilderPalette');
+    palBox.innerHTML = avail.map(function (k) {
+      var c = COLOR_MAP[k];
+      return '<button type="button" class="ml-peg p-0" data-color="' + k + '" style="background:' + c.hex + ';border-color:' + c.border + ';" title="' + c.label + '"></button>';
+    }).join('');
+    palBox.querySelectorAll('[data-color]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var col = btn.getAttribute('data-color');
+        if (!allowDupEl.checked) {
+          var dupIdx = secretSlots.indexOf(col);
+          if (dupIdx !== -1 && dupIdx !== activeSlotIdx) {
+            secretSlots[dupIdx] = secretSlots[activeSlotIdx];
+          }
+        }
+        secretSlots[activeSlotIdx] = col;
+        activeSlotIdx = (activeSlotIdx + 1) % n;
+        renderBuilder();
+      });
+    });
+    document.getElementById('secretCodeJsonInput').value = JSON.stringify(secretSlots);
+  }
+
+  modeSel.addEventListener('change', function () {
+    gsWrap.classList.toggle('d-none', modeSel.value !== 'group');
+  });
+  slotsSel.addEventListener('change', randomizeBuilderSecret);
+  allowDupEl.addEventListener('change', function () {
+    if (!allowDupEl.checked) randomizeBuilderSecret();
+  });
+  document.querySelectorAll('.ml-avail-cb').forEach(function (cb) {
+    cb.addEventListener('change', renderBuilder);
+  });
+  document.getElementById('btnRandomSecret').addEventListener('click', randomizeBuilderSecret);
+  randomizeBuilderSecret();
+
+  {% if active_game %}
+  // ----- Live Monitor -----
+  var STATE_URL = "{% url 'activities:api_masterlogic_state' active_game.pk %}";
+  var ACTION_URL = "{% url 'activities:api_masterlogic_teacher_action' active_game.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var state = JSON.parse(document.getElementById('mlStaffInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var secretVisible = false;
+
+  var esc = window.DSActivity.escHtml;
+  function fmtTime(sec) {
+    sec = Math.max(0, parseInt(sec || 0, 10));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function showAlert(msg) {
+    var b = document.getElementById('mlAlert');
+    b.className = 'alert alert-danger py-2';
+    b.textContent = msg;
+    b.classList.remove('d-none');
+    setTimeout(function () { b.classList.add('d-none'); }, 4000);
+  }
+  function postTeacher(payload) {
+    fetch(ACTION_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) { showAlert((res.data && res.data.error) || 'ดำเนินการไม่สำเร็จ'); return; }
+        if (res.data.deleted && res.data.redirect) { window.location.href = res.data.redirect; return; }
+        state = res.data; currentRev = state.revision; renderLive();
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  }
+
+  function renderLive() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    document.getElementById('mlGameMeta').innerHTML =
+      esc(g.mode_label) + (g.group_session_title ? ' (' + esc(g.group_session_title) + ')' : '') +
+      ' · ' + g.slots + ' ช่อง · ' + (g.allow_duplicates ? 'ซ้ำสีได้' : 'ห้ามซ้ำสี') +
+      ' · สูงสุด ' + g.max_attempts + ' รอบ · สถานะ: <strong>' + esc(g.status_label) + '</strong>';
+
+    document.getElementById('btnMlStart').classList.toggle('d-none', g.status !== 'waiting');
+    document.getElementById('btnMlFinish').classList.toggle('d-none', g.status !== 'playing');
+    document.getElementById('toggleMlScoreboard').checked = !!g.show_scoreboard_to_students;
+    document.getElementById('mlTimerBadge').textContent = fmtTime(g.live_elapsed_seconds);
+
+    var secBox = document.getElementById('teacherSecretBox');
+    secBox.innerHTML = (g.secret_code || []).map(function (k) {
+      var c = COLOR_MAP[k] || {hex: '#ccc', border: '#666', label: k};
+      return '<span class="d-inline-block rounded-circle" style="width:22px;height:22px;background:' + c.hex + ';border:2px solid ' + c.border + ';" title="' + esc(c.label) + '"></span>';
+    }).join('');
+    secBox.classList.toggle('d-none', !secretVisible);
+    secBox.classList.toggle('d-inline-flex', secretVisible);
+    document.getElementById('teacherSecretHidden').classList.toggle('d-none', secretVisible);
+
+    var body = document.getElementById('mlLeaderboardBody');
+    if (!state.leaderboard.length) {
+      body.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">กดปุ่ม "เริ่มเกม" เพื่อเปิดกระดานให้ผู้เล่น</td></tr>';
+      return;
+    }
+    body.innerHTML = state.leaderboard.map(function (row) {
+      var stBadge = row.is_solved
+        ? '<span class="badge bg-success">ทายถูก!</span>'
+        : (row.is_failed ? '<span class="badge bg-secondary">จบแล้ว</span>' : '<span class="badge bg-primary">กำลังเล่น</span>');
+      var turnCol = '-';
+      if (g.mode === 'group' && !row.is_solved && !row.is_failed && g.status === 'playing') {
+        turnCol = '<span class="small fw-semibold">' + esc(row.active_turn_name) + '</span> ' +
+          '<button type="button" class="btn btn-xs btn-outline-warning py-0 px-1 btn-skip-turn" data-board-id="' + row.board_id + '" title="ข้ามตา">ข้าม</button>';
+      }
+      return '<tr>' +
+        '<td class="fw-bold">' + row.rank + '</td>' +
+        '<td class="fw-semibold">' + esc(row.label) + '</td>' +
+        '<td>' + turnCol + '</td>' +
+        '<td>' + row.attempts_count + ' / ' + g.max_attempts + '</td>' +
+        '<td><span class="badge bg-dark me-1">ดำ ' + row.last_exact + '</span><span class="badge bg-light text-dark border">ขาว ' + row.last_color + '</span></td>' +
+        '<td class="code">' + fmtTime(row.elapsed_seconds) + '</td>' +
+        '<td class="fw-bold text-primary">' + row.score + '</td>' +
+        '<td>' + stBadge + '</td>' +
+      '</tr>';
+    }).join('');
+
+    body.querySelectorAll('.btn-skip-turn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        postTeacher({action: 'skip_turn', board_id: parseInt(b.getAttribute('data-board-id'), 10)});
+      });
+    });
+  }
+
+  document.getElementById('btnToggleSecret').addEventListener('click', function () {
+    secretVisible = !secretVisible;
+    renderLive();
+  });
+  document.getElementById('toggleMlScoreboard').addEventListener('change', function () {
+    postTeacher({action: 'toggle_scoreboard', show_scoreboard_to_students: this.checked});
+  });
+  document.getElementById('btnMlStart').addEventListener('click', function () { postTeacher({action: 'start'}); });
+  document.getElementById('btnMlFinish').addEventListener('click', function () {
+    postTeacher({action: 'finish'});
+  });
+  document.getElementById('btnMlDelete').addEventListener('click', function () {
+    if (confirm('ลบเกม MasterLogic รอบนี้?')) postTeacher({action: 'delete'});
+  });
+
+  renderLive();
+  setInterval(function () {
+    if (state && state.game && state.game.status === 'playing') {
+      state.game.live_elapsed_seconds += 1;
+      document.getElementById('mlTimerBadge').textContent = fmtTime(state.game.live_elapsed_seconds);
+    }
+  }, 1000);
+  setInterval(function () {
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; renderLive(); }
+      }).catch(function () {});
+  }, 2000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

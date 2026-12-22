@@ -1,0 +1,44 @@
+<div class="card border-info mb-3 shadow-sm">
+  <div class="card-header bg-info bg-opacity-10 d-flex justify-content-between align-items-center py-2"
+       style="cursor:pointer;" data-bs-toggle="collapse" data-bs-target="#tlRulesCollapse" aria-expanded="{% if rules_open %}true{% else %}false{% endif %}">
+    <span class="fw-bold text-dark"><i class="bi bi-book-half me-2 text-primary"></i>กติกาและคู่มือการใช้งาน — เกม Trophy Line</span>
+    <span class="btn btn-sm btn-outline-primary py-0 px-2 fw-semibold"><i class="bi bi-chevron-down me-1"></i>เปิดอ่านกติกา / ซ่อน</span>
+  </div>
+  <div id="tlRulesCollapse" class="collapse {% if rules_open %}show{% endif %}">
+    <div class="card-body small lh-lg">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'staff' %}border-primary bg-primary bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-person-workspace me-1"></i>สำหรับครูผู้สอน</h6>
+            <ul class="mb-0 ps-3">
+              <li>กำหนดโหมด (เล่นเดี่ยวทั้งห้อง / แยกตามกลุ่ม) และช่วงตัวเลข (แนะนำประมาณ <strong>1.6 เท่า</strong>ของจำนวนผู้เล่น เช่น 50 คน → <code>1–80</code> แบ่งฝั่งซ้าย <code>1–40</code> และฝั่งขวา <code>41–80</code> พร้อมเครื่องคำนวณคาดการณ์ครบ 3 รอบล่วงหน้า)</li>
+              <li>เล่นทีละรอบให้ครบทั้ง <strong>3 รอบ</strong>: กดเปิดรับตัวเลข → รอนักเรียนส่งครบ → กดปิดรอบเพื่อวาด<strong>เส้นตรงสีดำพร้อมหมุดสีฟ้าสว่าง</strong> และวางถ้วยรางวัล</li>
+              <li><strong>นับถอยหลัง 30 วินาที (เลือกกดหรือไม่กดก็ได้):</strong> ระหว่างเปิดรับตัวเลข ครูสามารถกดปุ่ม <strong>นับถอยหลัง 30 วิ</strong> เพื่อเร่งนักเรียน เมื่อครบ 30 วินาทีระบบจะปิดรอบอัตโนมัติทันทีโดยไม่สุ่มเลขให้คนที่ส่งไม่ทัน</li>
+              <li><strong>ล็อกการเฉลยจนกว่าจะครบ 3 รอบ:</strong> เมื่อเล่นและปิดรอบที่ 3 แล้ว ครูจึงจะสามารถกดเฉลยทีละรอบ (รอบ 1 → 2 → 3) เพื่อดูเลขประจำตัวผู้ได้ถ้วยและสรุปอันดับคะแนนรวมได้</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-2 rounded border h-100 {% if rules_role == 'student' %}border-success bg-success bg-opacity-10{% else %}bg-light{% endif %}">
+            <h6 class="fw-bold text-success mb-2"><i class="bi bi-mortarboard-fill me-1"></i>กติกาและวิธีเล่นสำหรับนักเรียน</h6>
+            <ul class="mb-2 ps-3">
+              <li>เลือกตัวเลขรอบละ <strong>2 ตัว</strong> แบ่งเป็น 2 ฝั่งชัดเจน: ตัวที่ 1 จากฝั่งซ้าย (<code>1..a/2</code>) และตัวที่ 2 จากฝั่งขวา (<code>a/2+1..a</code>) โดยแต่ละช่องมีไอคอนรูปตา <strong>แยกกันคนละปุ่ม (กดค้างเพื่อแอบดู)</strong> และปล่อยมือเพื่อซ่อนทันที</li>
+              <li><strong>จับเวลา 30 วินาที (เมื่อครูกด):</strong> หากครูกดเริ่มนับถอยหลัง 30 วิ แล้วนักเรียนยังส่งไม่ทันก่อนหมดเวลา ระบบจะปิดรอบทันทีและถือว่า<strong>สละสิทธิ์อดลุ้นรอบนั้น</strong> (ยังสามารถเล่นรอบถัดไปได้ตามปกติ)</li>
+              <li><strong>เลขซ้ำไม่ถูกตัดออกจากกระดาน:</strong> เลขที่ซ้ำกันในรอบนั้นจะไม่นำมาจัดเรียงเพื่อรับถ้วย แต่ยังคงอยู่บนกระดานให้เลือกได้ในรอบถัดไป</li>
+              <li><strong>การตัดตัวเลขออกจากกระดาน:</strong> หลังปิดรอบจะตัดออก<strong>เฉพาะหมุดบนเส้นที่ไม่ได้ถ้วยและไม่ใช่ตำแหน่งตรงกลาง</strong> (ส่วนตัวเลขที่ได้ถ้วย, ตัวเลขตรงกลาง, และตัวเลขซ้ำจะยังคงอยู่บนกระดาน)</li>
+              <li><strong>กฎความจำและความรับผิดชอบ:</strong> ระบบจะ<strong>ไม่แจ้ง</strong>ว่าเลขของนักเรียนอยู่บนหมุดหรือไม่ และ<strong>ไม่บล็อกตอนกรอก</strong> หากนักเรียนเผลอส่งเลขที่ถูกตัดออกจากกระดานแล้วหรือส่งซ้ำกับเลขเดิมของตนจากรอบก่อน ถือว่า<strong>พลาดเองและเลขนั้นจะถูกลบออกทันทีตอนปิดรอบ</strong></li>
+              <li><strong>ไม่ตัดหัว–ท้ายทั้ง 3 รอบ &amp; ตรงกลางไม่มีคะแนน:</strong> วางหมุด <i class="bi bi-geo-alt-fill" style="color:#38bdf8;"></i> <strong>สีฟ้าสว่าง</strong> บนเส้น แล้วแจกถ้วยรางวัลต่อเนื่องจากถ้วยฐานขนาบตรงกลางออกไปซ้าย–ขวาจนสุดเส้น <strong>เว้นทุก 1 หมุดทุกรอบ</strong> (หมุดตรงกลาง 1–2 ตัวไม่มีคะแนนและไม่ถูกตัดออก)</li>
+            </ul>
+            <div class="p-2 rounded bg-white border small">
+              <strong><i class="bi bi-trophy-fill text-warning me-1"></i>สีถ้วยและคะแนนสะสมเมื่อเฉลย (เว้น 1 หมุดทุกรอบ):</strong>
+              <span class="badge ms-1" style="background:#9a2a14;color:#fff;">รอบ 1 ทองแดง เว้น 1 หมุด (+2 · ซ้ำ 2 ใบ ×2 = 8)</span>
+              <span class="badge ms-1" style="background:#94a3b8;color:#0f172a;">รอบ 2 เงิน เว้น 1 หมุด (+4 · ซ้ำ 2 ใบ ×2 = 16)</span>
+              <span class="badge ms-1" style="background:#ca8a04;color:#fff;">รอบ 3 ทอง เว้น 1 หมุด (+5 · ซ้ำ 2 ใบ ×2 = 20)</span>
+              <span class="d-block mt-1 text-muted"><strong>โบนัสพิเศษ:</strong> สะสมได้ตั้งแต่ <strong>3 ถ้วยขึ้นไป รับโบนัสเพิ่ม +10 คะแนน</strong> · เมื่อเฉลยแสดงรหัสเฉพาะผู้ได้ถ้วยและสะสมต่อเนื่องใน 3 Dropdown</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Grape Cluster inside Basket -->
+  <path d="M70 10 L70 22" stroke="#78350f" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M71 17 C83 7, 98 11, 92 21 C84 25, 75 21, 71 17 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.4"/>
+  <circle cx="36" cy="59" r="12" fill="#9333ea" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="54" cy="59" r="12.5" fill="#a855f7" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="72" cy="57" r="13" fill="#c084fc" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="90" cy="59" r="12.5" fill="#a855f7" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="106" cy="59" r="12" fill="#9333ea" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="44" cy="41" r="12" fill="#a855f7" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="63" cy="39" r="12.5" fill="#c084fc" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="82" cy="39" r="12.5" fill="#a855f7" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="100" cy="42" r="11.5" fill="#9333ea" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="56" cy="24" r="11" fill="#9333ea" stroke="#581c87" stroke-width="2.5"/>
+  <circle cx="75" cy="23" r="11.5" fill="#a855f7" stroke="#581c87" stroke-width="2.5"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+  <!-- Draping grapes over rim -->
+  <circle cx="96" cy="80" r="9.5" fill="#a855f7" stroke="#581c87" stroke-width="2.3"/>
+  <circle cx="111" cy="83" r="9" fill="#9333ea" stroke="#581c87" stroke-width="2.3"/>
+  <circle cx="103" cy="94" r="9" fill="#c084fc" stroke="#581c87" stroke-width="2.3"/>
+</svg>

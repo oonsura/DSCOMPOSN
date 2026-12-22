@@ -12,7 +12,7 @@
 from dataclasses import dataclass, field
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from . import levels
@@ -48,11 +48,11 @@ def get_open_round(camp_level):
 
 
 def is_current_camp_student(user, year=None):
-    """นักเรียนปัจจุบันในปีการศึกษาที่ระบุ (เข้าค่ายปีเดียวกับหรือมากกว่าปีนั้น — ไม่ใช่ผู้ที่เคยเข้าค่ายมาก่อนปีปัจจุบัน)"""
-    if not user or user.role != User.ROLE_MEMBER:
+    """นักเรียนปัจจุบันในปีการศึกษาที่ระบุ (ใช้ base_academic_year >= setting_year เพื่อไม่ชนกับผู้ที่เคยเข้าค่ายมาก่อน)"""
+    if not user or getattr(user, 'role', '') != User.ROLE_MEMBER:
         return False
     setting_year = int(year or SystemSetting.get().current_academic_year)
-    base_y = user.base_academic_year
+    base_y = getattr(user, 'base_academic_year', None)
     return bool(base_y and int(base_y) >= setting_year)
 
 
@@ -116,6 +116,25 @@ def check_eligibility(user, rights_round=None, check_schedule=True):
             **base,
         )
     if check_schedule and not rights_round.is_within_schedule():
+        rec_existing = year_record(user, rights_round.academic_year)
+        if rec_existing is not None:
+            if rec_existing.is_used:
+                return Eligibility(
+                    False,
+                    f'ท่านใช้สิทธิ์ในปีการศึกษา {rights_round.academic_year} แล้ว (รหัส {rec_existing.rights_code})',
+                    rights_round=rights_round,
+                    grade_level=rec_existing.grade_level,
+                    code='already_used',
+                    extra={'can_cancel': False, 'use_record': rec_existing},
+                    **base,
+                )
+            return Eligibility(
+                False,
+                f'ท่านสละสิทธิ์ในปีการศึกษา {rights_round.academic_year} แล้ว',
+                rights_round=rights_round,
+                code='waived',
+                **base,
+            )
         return Eligibility(False, 'ขณะนี้อยู่นอกช่วงเวลาเปิด-ปิดการใช้สิทธิ์', rights_round=rights_round,
                            code='outside_schedule', **base)
     if rights_round.camp_level == 1 and user.camp2_code:
@@ -170,40 +189,39 @@ def user_rights_code(user, camp_level):
 
 def confirm_rights(user, rights_round=None, request=None):
     """ยืนยันใช้สิทธิ์ด้วยรหัสค่าย 1 (สำหรับค่าย 1) หรือรหัสค่าย 2 (สำหรับค่าย 2) คืนค่า UseRecord หรือ raise RightsError"""
-    for attempt in range(5):
-        try:
-            with transaction.atomic():
-                if rights_round is not None:
-                    rights_round = RightsRound.objects.select_for_update().get(pk=rights_round.pk)
-                else:
-                    r = get_open_round(user.camp_level)
-                    rights_round = RightsRound.objects.select_for_update().get(pk=r.pk) if r else None
-                user = User.objects.select_for_update().get(pk=user.pk)
-                elig = check_eligibility(user, rights_round)
-                if not elig.ok:
-                    raise RightsError(elig.message)
-                rr = elig.rights_round
-                code = user_rights_code(user, rr.camp_level)
-                now = timezone.now()
-                rec = UseRecord.objects.create(
-                    user=user, rights_round=rr, academic_year=rr.academic_year, camp_level=rr.camp_level,
-                    rights_code=code, grade_level=elig.grade_level, confirmed_at=now, is_used=True,
-                    camp_code_snapshot=code,
-                    full_name_snapshot=user.get_full_name(), school_snapshot=user.school_name,
-                    center_snapshot=user.camp_center,
-                )
-                ArchiveRecord.objects.create(
-                    user=user, use_record=rec, academic_year=rr.academic_year, camp_level=rr.camp_level,
-                    rights_code=code, used_at=now,
-                )
-        except IntegrityError:
-            continue  # รหัสชนกัน ลองใหม่
-        log_action(user, 'confirm_rights', target=rec, new_value={
-            'rights_code': rec.rights_code, 'academic_year': rec.academic_year,
-            'camp_level': rec.camp_level, 'grade_level': rec.grade_level,
-        }, request=request)
-        return rec
-    raise RightsError('ระบบไม่สามารถออกรหัสใช้สิทธิ์ได้ กรุณาลองใหม่อีกครั้ง')
+    try:
+        with transaction.atomic():
+            # ล็อก User ก่อน RightsRound ให้ตรงลำดับกับ cancel_rights ป้องกัน deadlock
+            user = User.objects.select_for_update().get(pk=user.pk)
+            if rights_round is not None:
+                rights_round = RightsRound.objects.select_for_update().get(pk=rights_round.pk)
+            else:
+                r = get_open_round(user.camp_level)
+                rights_round = RightsRound.objects.select_for_update().get(pk=r.pk) if r else None
+            elig = check_eligibility(user, rights_round)
+            if not elig.ok:
+                raise RightsError(elig.message)
+            rr = elig.rights_round
+            code = user_rights_code(user, rr.camp_level)
+            now = timezone.now()
+            rec = UseRecord.objects.create(
+                user=user, rights_round=rr, academic_year=rr.academic_year, camp_level=rr.camp_level,
+                rights_code=code, grade_level=elig.grade_level, confirmed_at=now, is_used=True,
+                camp_code_snapshot=code,
+                full_name_snapshot=user.get_full_name(), school_snapshot=user.school_name,
+                center_snapshot=user.camp_center,
+            )
+            ArchiveRecord.objects.create(
+                user=user, use_record=rec, academic_year=rr.academic_year, camp_level=rr.camp_level,
+                rights_code=code, used_at=now,
+            )
+    except IntegrityError as exc:
+        raise RightsError('ไม่สามารถยืนยันใช้สิทธิ์ได้ (อาจมีการยืนยันซ้ำซ้อน)') from exc
+    log_action(user, 'confirm_rights', target=rec, new_value={
+        'rights_code': rec.rights_code, 'academic_year': rec.academic_year,
+        'camp_level': rec.camp_level, 'grade_level': rec.grade_level,
+    }, request=request)
+    return rec
 
 
 def cancel_rights(user, rights_round=None, request=None):
@@ -276,15 +294,41 @@ def reopen_round(rights_round, admin, request=None):
 
 def eligible_unconfirmed_users(rights_round):
     """ผู้ใช้ที่มีสิทธิ์ในรอบนี้แต่ยังไม่ยืนยัน (จะถือว่าสละสิทธิ์เมื่อปิดรอบ)"""
+    if not rights_round or not rights_round.is_open or _is_year_approved(rights_round.academic_year):
+        return []
+    target_year = rights_round.academic_year
+    max_rights = SystemSetting.get().max_rights
     qs = User.objects.filter(role=User.ROLE_MEMBER, is_active=True)
     if rights_round.camp_level == 1:
-        qs = qs.filter(camp2_code__isnull=True)
+        qs = qs.filter(Q(camp2_code__isnull=True) | Q(camp2_code=''))
     else:
-        qs = qs.filter(camp2_code__isnull=False)
+        qs = qs.exclude(camp2_code__isnull=True).exclude(camp2_code='')
+    candidates = [u for u in qs if not is_current_camp_student(u, target_year)]
+    if not candidates:
+        return []
+
+    cand_ids = [u.pk for u in candidates]
+    used_counts = dict(
+        ArchiveRecord.objects.filter(user_id__in=cand_ids)
+        .values('user_id')
+        .annotate(c=Count('id'))
+        .values_list('user_id', 'c')
+    )
+    existing_rec_uids = set(
+        UseRecord.objects.filter(user_id__in=cand_ids, academic_year=target_year)
+        .values_list('user_id', flat=True)
+    )
+
     result = []
-    for u in qs:
-        if check_eligibility(u, rights_round, check_schedule=False).ok:
-            result.append(u)
+    for u in candidates:
+        if u.pk in existing_rec_uids:
+            continue
+        if used_counts.get(u.pk, 0) >= max_rights:
+            continue
+        grade = u.level_for_year(target_year)
+        if not grade or grade == EXPIRED_TEXT or not levels.is_within_limit(grade):
+            continue
+        result.append(u)
     return result
 
 
@@ -294,11 +338,13 @@ def close_round(rights_round, admin, mark_waived=True, request=None):
 
     if not rights_round.is_open:
         raise RightsError('รอบนี้ปิดไปแล้ว')
+    if mark_waived and _is_year_approved(rights_round.academic_year):
+        raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถปิดรอบพร้อมบันทึกสละสิทธิ์ได้ กรุณายกเลิกประกาศผลก่อน')
     waived = 0
     with transaction.atomic():
         if mark_waived:
-            for u in eligible_unconfirmed_users(rights_round):
-                UseRecord.objects.create(
+            waived_objs = [
+                UseRecord(
                     user=u, rights_round=rights_round, academic_year=rights_round.academic_year,
                     camp_level=rights_round.camp_level, rights_code='', is_used=False,
                     grade_level=u.level_for_year(rights_round.academic_year),
@@ -306,7 +352,11 @@ def close_round(rights_round, admin, mark_waived=True, request=None):
                     full_name_snapshot=u.get_full_name(), school_snapshot=u.school_name,
                     center_snapshot=u.camp_center,
                 )
-                waived += 1
+                for u in eligible_unconfirmed_users(rights_round)
+            ]
+            if waived_objs:
+                UseRecord.objects.bulk_create(waived_objs)
+                waived = len(waived_objs)
         rights_round.is_open = False
         rights_round.closed_at = timezone.now()
         rights_round.closed_by = admin
@@ -394,8 +444,12 @@ def preview_camp1_rights_import(code_items, academic_year=None, camp_level=None)
     """
     setting = SystemSetting.get()
     year = int(academic_year or setting.current_academic_year)
-    active_camp, active_rr = get_active_camp_for_year(year)
+    active_camp, _ = get_active_camp_for_year(year)
     target_camp = int(camp_level or active_camp)
+    target_rr = (
+        RightsRound.objects.filter(academic_year=year, camp_level=target_camp, is_open=True).order_by('-opened_at').first()
+        or RightsRound.objects.filter(academic_year=year, camp_level=target_camp).order_by('-opened_at').first()
+    )
     max_rights = setting.max_rights
     rows = []
     valid_count = 0
@@ -480,7 +534,7 @@ def preview_camp1_rights_import(code_items, academic_year=None, camp_level=None)
     return {
         'academic_year': year,
         'camp_level': target_camp,
-        'rights_round': active_rr,
+        'rights_round': target_rr,
         'rows': rows,
         'total': len(rows),
         'valid_count': valid_count,

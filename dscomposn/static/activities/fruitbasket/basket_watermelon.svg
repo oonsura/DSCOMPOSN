@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Whole Watermelon + Red Wedges -->
+  <circle cx="96" cy="50" r="27" fill="#16a34a" stroke="#14532d" stroke-width="3"/>
+  <path d="M84 26 Q90 50 84 74 M100 24 Q106 50 100 76" fill="none" stroke="#14532d" stroke-width="3"/>
+  <path d="M18 66 L72 18 L89 70 Z" fill="#16a34a" stroke="#14532d" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 64 L70 23 L85 68 Z" fill="#bbf7d0"/>
+  <path d="M28 63 L69 27 L82 67 Z" fill="#f43f5e"/>
+  <ellipse cx="52" cy="54" rx="2.3" ry="3.8" fill="#1f2937"/>
+  <ellipse cx="66" cy="43" rx="2.3" ry="3.8" fill="#1f2937"/>
+  <ellipse cx="67" cy="57" rx="2.3" ry="3.8" fill="#1f2937"/>
+  <ellipse cx="42" cy="58" rx="2.1" ry="3.4" fill="#1f2937"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

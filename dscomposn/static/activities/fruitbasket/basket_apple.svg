@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 120">
+  <!-- Large Apples -->
+  <path d="M40 34 C30 28, 16 36, 17 53 C18 70, 35 76, 40 73 C45 76, 62 70, 63 53 C64 36, 50 28, 40 34 Z" fill="#dc2626" stroke="#7f1d1d" stroke-width="2.8"/>
+  <path d="M100 34 C90 28, 76 36, 77 53 C78 70, 95 76, 100 73 C105 76, 122 70, 123 53 C124 36, 110 28, 100 34 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="2.8"/>
+  <path d="M70 20 C58 13, 41 23, 42 46 C43 66, 63 74, 70 71 C77 74, 97 66, 98 46 C99 23, 82 13, 70 20 Z" fill="#ef4444" stroke="#7f1d1d" stroke-width="3"/>
+  <path d="M70 19 C70 11, 74 8, 78 7" fill="none" stroke="#78350f" stroke-width="4" stroke-linecap="round"/>
+  <path d="M73 16 C83 6, 98 10, 92 21 C84 25, 76 21, 73 16 Z" fill="#4ade80" stroke="#15803d" stroke-width="2.4"/>
+  <ellipse cx="56" cy="36" rx="5" ry="9" transform="rotate(-22 56 36)" fill="#fca5a5" opacity="0.72"/>
+  <ellipse cx="29" cy="46" rx="4" ry="7" transform="rotate(-20 29 46)" fill="#fca5a5" opacity="0.6"/>
+  <!-- Low Woven Basket (No Handle) -->
+  <path d="M18 75 L122 75 L108 110 C106 113, 101 115, 96 115 L44 115 C39 115, 34 113, 32 110 Z" fill="#f59e0b" stroke="#78350f" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M24 89 L116 89 M28 102 L112 102 M44 75 L50 115 M70 75 L70 115 M96 75 L90 115" stroke="#b45309" stroke-width="2.4" opacity="0.82"/>
+  <rect x="13" y="68" width="114" height="12" rx="6" fill="#fbbf24" stroke="#78350f" stroke-width="3"/>
+  <path d="M28 69 L34 79 M50 69 L56 79 M70 69 L76 79 M90 69 L96 79 M110 69 L116 79" stroke="#b45309" stroke-width="2.2"/>
+</svg>

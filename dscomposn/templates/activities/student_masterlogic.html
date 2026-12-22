@@ -1,0 +1,366 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}MasterLogic{% endblock %}
+{% block extra_css %}
+<style>
+  .ml-peg-btn {
+    width: 40px; height: 40px; border-radius: 50%; border: 2px solid #475569;
+    box-shadow: inset 0 2px 4px rgba(255,255,255,.45), 0 2px 4px rgba(0,0,0,.15);
+    cursor: pointer; transition: transform .12s;
+  }
+  .ml-peg-btn:hover:not(:disabled) { transform: scale(1.1); }
+  .ml-guess-slot {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px dashed #94a3b8;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: #f8fafc;
+  }
+  .ml-guess-slot.active-slot { border: 3px solid #1a73e8; box-shadow: 0 0 0 3px rgba(26,115,232,.2); }
+  .ml-hist-peg {
+    width: 30px; height: 30px; border-radius: 50%; display: inline-block;
+    border: 2px solid #64748b; box-shadow: inset 0 1px 3px rgba(255,255,255,.45);
+  }
+  .hint-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .hint-dot.black { background: #111827; border: 1px solid #000; }
+  .hint-dot.white { background: #ffffff; border: 1.5px solid #475569; }
+  .hint-dot.empty { background: #e2e8f0; border: 1px solid #cbd5e1; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <h4 class="mb-0"><i class="bi bi-grid-3x2-gap-fill me-2 text-primary"></i>เกม MasterLogic (นักเรียนปัจจุบัน)</h4>
+</div>
+
+{% include 'activities/_masterlogic_rules.html' with rules_open=False rules_role='student' %}
+
+{% if games %}
+<div class="card mb-3">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-semibold text-muted">เลือกรอบเกม:</span>
+    {% for g in games %}
+      <a href="{% url 'activities:student_masterlogic' %}?game={{ g.pk }}"
+         class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+        {{ g.title }}
+        <span class="badge {% if g.status == 'playing' %}bg-success{% elif g.status == 'finished' %}bg-secondary{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if active_game %}
+<div id="stuMlAlert" class="alert d-none" role="alert"></div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+          <span class="fw-bold">{{ active_game.title }}</span>
+          <span class="badge bg-info text-dark ms-1" id="stuMlModeBadge"></span>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge bg-dark fs-6 code" id="stuMlTimer">00:00</span>
+          <span class="badge bg-primary fs-6" id="stuMlAttempts">0 / 12</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <div id="stuMlStatusBanner" class="alert alert-info py-2 mb-3"></div>
+
+        <!-- คิว Turn ในโหมดกลุ่ม -->
+        <div id="stuMlTurnQueue" class="d-none mb-3 p-2 rounded bg-light border"></div>
+
+        <!-- กระดานประวัติการทาย -->
+        <div id="stuMlHistory" class="mb-3"></div>
+
+        <!-- แถวเลือกสีเพื่อทาย -->
+        <div id="stuMlInputPanel" class="p-3 rounded border bg-light d-none">
+          <div class="fw-semibold small mb-2">เลือกสีหมุดลงในแต่ละช่อง (คลิกช่องเพื่อย้ายตำแหน่ง / คลิกสีด้านล่าง):</div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="stuMlDraftSlots"></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="stuMlPalette"></div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-primary fw-semibold" id="btnSubmitGuess">
+              <i class="bi bi-send-fill me-1"></i>ส่งคำทายรอบนี้
+            </button>
+            <button type="button" class="btn btn-outline-secondary" id="btnClearDraft">ล้างช่อง</button>
+          </div>
+        </div>
+
+        <!-- เฉลยเมื่อจบ -->
+        <div id="stuMlSecretReveal" class="d-none p-3 rounded border border-success bg-success-subtle mt-3">
+          <div class="fw-bold text-success mb-2"><i class="bi bi-unlock-fill me-1"></i>เฉลยรหัสสีลับ:</div>
+          <div id="stuMlSecretPegs" class="d-flex gap-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header fw-bold"><i class="bi bi-trophy-fill me-2 text-warning"></i>ตารางคะแนน (Leaderboard)</div>
+      <div id="stuMlScoreboardHiddenMsg" class="card-body text-center text-muted small py-4 d-none">
+        <i class="bi bi-eye-slash fs-4 d-block mb-1"></i>
+        ครูตั้งค่าแสดงเฉพาะผลคะแนนของตนเอง (ซ่อน Scoreboard รวม)
+      </div>
+      <div class="table-responsive" id="stuMlLeaderboardWrap">
+        <table class="table table-sm table-hover mb-0" style="font-size:0.86rem;">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>ผู้เล่น / กลุ่ม</th>
+              <th>รอบ</th>
+              <th>เวลา</th>
+              <th>คะแนน</th>
+              <th>ผล</th>
+            </tr>
+          </thead>
+          <tbody id="stuMlLeaderboard"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">ยังไม่มีเกม MasterLogic ในขณะนี้ กรุณารอครูเปิดรอบเกม</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_game %}
+{{ palette_all|json_script:"mlStuPalette" }}
+{{ initial_state|json_script:"mlStuInitialState" }}
+<script>
+(function () {
+  var PALETTE = JSON.parse(document.getElementById('mlStuPalette').textContent || '[]');
+  var COLOR_MAP = {};
+  PALETTE.forEach(function (c) { COLOR_MAP[c.key] = c; });
+
+  var STATE_URL = "{% url 'activities:api_masterlogic_state' active_game.pk %}";
+  var GUESS_URL = "{% url 'activities:api_masterlogic_guess' active_game.pk %}";
+  var CSRF = "{{ csrf_token }}";
+  var state = JSON.parse(document.getElementById('mlStuInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var draft = [];
+  var activeIdx = 0;
+
+  var esc = window.DSActivity.escHtml;
+  function fmtTime(sec) {
+    sec = Math.max(0, parseInt(sec || 0, 10));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function showAlert(msg) {
+    var b = document.getElementById('stuMlAlert');
+    b.className = 'alert alert-danger py-2';
+    b.textContent = msg;
+    b.classList.remove('d-none');
+    setTimeout(function () { b.classList.add('d-none'); }, 4000);
+  }
+
+  function renderDraft() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    while (draft.length < g.slots) draft.push(null);
+    draft = draft.slice(0, g.slots);
+    if (activeIdx >= g.slots) activeIdx = 0;
+
+    var box = document.getElementById('stuMlDraftSlots');
+    box.innerHTML = draft.map(function (k, idx) {
+      var c = k ? COLOR_MAP[k] : null;
+      var style = c ? ('background:' + c.hex + ';border-style:solid;border-color:' + (idx === activeIdx ? '#1a73e8' : c.border) + ';') : '';
+      return '<div class="ml-guess-slot ' + (idx === activeIdx ? 'active-slot' : '') + '" data-idx="' + idx + '" style="' + style + '">' +
+        (c ? '' : '<span class="small text-muted">' + (idx + 1) + '</span>') +
+      '</div>';
+    }).join('');
+    box.querySelectorAll('.ml-guess-slot').forEach(function (el) {
+      el.addEventListener('click', function () {
+        activeIdx = parseInt(el.getAttribute('data-idx'), 10);
+        renderDraft();
+      });
+    });
+
+    var pal = document.getElementById('stuMlPalette');
+    pal.innerHTML = g.available_colors.map(function (c) {
+      return '<button type="button" class="ml-peg-btn p-0" data-color="' + c.key + '" style="background:' + c.hex + ';border-color:' + c.border + ';" title="' + esc(c.label) + '"></button>';
+    }).join('');
+    pal.querySelectorAll('[data-color]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var col = btn.getAttribute('data-color');
+        if (!g.allow_duplicates) {
+          var dupIdx = draft.indexOf(col);
+          if (dupIdx !== -1 && dupIdx !== activeIdx) draft[dupIdx] = null;
+        }
+        draft[activeIdx] = col;
+        var nextEmpty = draft.indexOf(null);
+        activeIdx = nextEmpty !== -1 ? nextEmpty : ((activeIdx + 1) % g.slots);
+        renderDraft();
+      });
+    });
+  }
+
+  function renderState() {
+    if (!state || !state.game) return;
+    var g = state.game;
+    var mb = state.my_board;
+
+    document.getElementById('stuMlModeBadge').textContent = g.mode_label + ' · ' + g.slots + ' ช่อง' + (g.allow_duplicates ? ' (ซ้ำสีได้)' : ' (ไม่ซ้ำสี)');
+    document.getElementById('stuMlTimer').textContent = fmtTime(g.live_elapsed_seconds);
+    document.getElementById('stuMlAttempts').textContent = (mb ? mb.attempts_count : 0) + ' / ' + g.max_attempts;
+
+    var banner = document.getElementById('stuMlStatusBanner');
+    var inputPanel = document.getElementById('stuMlInputPanel');
+    var turnQ = document.getElementById('stuMlTurnQueue');
+
+    if (g.status === 'waiting') {
+      banner.className = 'alert alert-warning py-2 mb-3 text-dark';
+      banner.innerHTML = '<i class="bi bi-hourglass-split me-2"></i>กำลังรอครูเริ่มเกม...';
+      inputPanel.classList.add('d-none');
+      turnQ.classList.add('d-none');
+    } else if (!mb) {
+      banner.className = 'alert alert-danger py-2 mb-3';
+      banner.innerHTML = '<i class="bi bi-exclamation-triangle me-2"></i>ไม่พบกระดานของคุณในรอบนี้ (หากเป็นโหมดกลุ่ม กรุณาตรวจสอบว่าเข้ากลุ่มในชุดจับกลุ่มที่เลือกแล้ว)';
+      inputPanel.classList.add('d-none');
+      turnQ.classList.add('d-none');
+    } else if (mb.is_solved) {
+      banner.className = 'alert alert-success py-2 mb-3 fw-bold';
+      banner.innerHTML = '<i class="bi bi-trophy-fill me-2"></i>ยินดีด้วย! ถอดรหัสสำเร็จใน ' + mb.attempts_count + ' รอบ (' + fmtTime(mb.elapsed_seconds) + ') ได้ ' + mb.score + ' คะแนน';
+      inputPanel.classList.add('d-none');
+    } else if (mb.is_failed || g.status === 'finished') {
+      banner.className = 'alert alert-secondary py-2 mb-3 fw-semibold';
+      banner.innerHTML = '<i class="bi bi-flag-fill me-2"></i>จบเกมรอบนี้แล้ว (ได้ ' + mb.score + ' คะแนน)';
+      inputPanel.classList.add('d-none');
+    } else if (mb.is_my_turn) {
+      banner.className = 'alert alert-primary py-2 mb-3 fw-bold';
+      banner.innerHTML = '<i class="bi bi-hand-index-thumb-fill me-2"></i>ถึงตาของคุณแล้ว! เลือกสีหมุดให้ครบ ' + g.slots + ' ช่องแล้วส่งคำทาย';
+      inputPanel.classList.remove('d-none');
+    } else {
+      banner.className = 'alert alert-info py-2 mb-3';
+      var turnName = mb.active_turn_user ? (mb.active_turn_user.code + ' ' + mb.active_turn_user.full_name) : 'เพื่อนในกลุ่ม';
+      banner.innerHTML = '<i class="bi bi-clock-history me-2"></i>กำลังรอตาของ <strong>' + esc(turnName) + '</strong> ในกลุ่ม ' + esc(mb.label);
+      inputPanel.classList.add('d-none');
+    }
+
+    if (mb && g.mode === 'group' && mb.turn_members && mb.turn_members.length) {
+      turnQ.classList.remove('d-none');
+      turnQ.innerHTML = '<div class="small fw-semibold mb-1">คิวผลัดกันลง (' + esc(mb.label) + '):</div>' +
+        '<div class="d-flex flex-wrap gap-1">' +
+        mb.turn_members.map(function (m) {
+          var cls = m.is_current_turn ? 'bg-primary text-white fw-bold' : (m.is_me ? 'bg-info-subtle text-dark border border-info' : 'bg-white text-dark border');
+          return '<span class="badge ' + cls + '">' + (m.is_current_turn ? '&#9654; ' : '') + esc(m.code) + ' ' + esc(m.full_name) + '</span>';
+        }).join('') +
+        '</div>';
+    } else {
+      turnQ.classList.add('d-none');
+    }
+
+    var hist = document.getElementById('stuMlHistory');
+    if (mb && mb.guesses && mb.guesses.length) {
+      hist.innerHTML = mb.guesses.map(function (guess) {
+        var pegs = guess.colors.map(function (k) {
+          var c = COLOR_MAP[k] || {hex: '#ccc', border: '#666', label: k};
+          return '<span class="ml-hist-peg" style="background:' + c.hex + ';border-color:' + c.border + ';" title="' + esc(c.label) + '"></span>';
+        }).join('');
+        var dots = [];
+        for (var i = 0; i < guess.exact_matches; i++) dots.push('<span class="hint-dot black" title="ถูกสีถูกตำแหน่ง"></span>');
+        for (var j = 0; j < guess.color_matches; j++) dots.push('<span class="hint-dot white" title="ถูกสีผิดตำแหน่ง"></span>');
+        while (dots.length < g.slots) dots.push('<span class="hint-dot empty"></span>');
+        return '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 mb-2 rounded border bg-white">' +
+          '<div class="d-flex align-items-center gap-2">' +
+            '<span class="badge bg-secondary">#' + guess.turn_number + '</span>' +
+            '<div class="d-flex gap-1">' + pegs + '</div>' +
+            (g.mode === 'group' && guess.guessed_by_name ? '<span class="small text-muted">(' + esc(guess.guessed_by_name) + ')</span>' : '') +
+          '</div>' +
+          '<div class="d-flex align-items-center gap-2">' +
+            '<div class="d-flex gap-1">' + dots.join('') + '</div>' +
+            '<span class="small fw-semibold">ดำ ' + guess.exact_matches + ' · ขาว ' + guess.color_matches + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    } else {
+      hist.innerHTML = '<div class="text-muted small text-center py-3 border rounded bg-light">ยังไม่มีประวัติการทาย</div>';
+    }
+
+    var secWrap = document.getElementById('stuMlSecretReveal');
+    if (g.secret_code && g.secret_code.length) {
+      secWrap.classList.remove('d-none');
+      document.getElementById('stuMlSecretPegs').innerHTML = g.secret_code.map(function (k) {
+        var c = COLOR_MAP[k] || {hex: '#ccc', border: '#666', label: k};
+        return '<span class="ml-hist-peg" style="width:36px;height:36px;background:' + c.hex + ';border-color:' + c.border + ';" title="' + esc(c.label) + '"></span>';
+      }).join('');
+    } else {
+      secWrap.classList.add('d-none');
+    }
+
+    var lbWrap = document.getElementById('stuMlLeaderboardWrap');
+    var lbMsg = document.getElementById('stuMlScoreboardHiddenMsg');
+    if (state.scoreboard_hidden) {
+      lbWrap.classList.add('d-none');
+      lbMsg.classList.remove('d-none');
+    } else {
+      lbWrap.classList.remove('d-none');
+      lbMsg.classList.add('d-none');
+      var lb = document.getElementById('stuMlLeaderboard');
+      lb.innerHTML = (state.leaderboard || []).map(function (r) {
+        var st = r.is_solved ? '<span class="badge bg-success">ถูก</span>' : (r.is_failed ? '<span class="badge bg-secondary">จบ</span>' : '<span class="badge bg-primary">เล่น</span>');
+        return '<tr class="' + (r.is_mine ? 'table-primary fw-bold' : '') + '">' +
+          '<td>' + r.rank + '</td>' +
+          '<td>' + esc(r.label) + '</td>' +
+          '<td>' + r.attempts_count + '</td>' +
+          '<td class="code">' + fmtTime(r.elapsed_seconds) + '</td>' +
+          '<td class="text-primary fw-bold">' + r.score + '</td>' +
+          '<td>' + st + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    renderDraft();
+  }
+
+  document.getElementById('btnClearDraft').addEventListener('click', function () {
+    draft = [];
+    activeIdx = 0;
+    renderDraft();
+  });
+
+  document.getElementById('btnSubmitGuess').addEventListener('click', function () {
+    if (!state || !state.game) return;
+    if (draft.length < state.game.slots || draft.some(function (x) { return !x; })) {
+      showAlert('กรุณาเลือกสีให้ครบ ' + state.game.slots + ' ช่อง');
+      return;
+    }
+    fetch(GUESS_URL, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+      body: JSON.stringify({colors: draft})
+    }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, data: d}; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.ok) {
+          showAlert((res.data && res.data.error) || 'ส่งคำทายไม่สำเร็จ');
+          return;
+        }
+        state = res.data;
+        currentRev = state.revision;
+        draft = [];
+        activeIdx = 0;
+        renderState();
+      }).catch(function () { showAlert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  });
+
+  renderState();
+  setInterval(function () {
+    if (state && state.game && state.game.status === 'playing') {
+      state.game.live_elapsed_seconds += 1;
+      document.getElementById('stuMlTimer').textContent = fmtTime(state.game.live_elapsed_seconds);
+    }
+  }, 1000);
+  setInterval(function () {
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; renderState(); }
+      }).catch(function () {});
+  }, 2000);
+})();
+</script>
+{% endif %}
+{% endblock %}

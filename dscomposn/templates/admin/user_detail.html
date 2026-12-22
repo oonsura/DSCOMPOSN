@@ -1,10 +1,11 @@
 {% extends 'base.html' %}
-{% block title %}{{ obj.camp1_code }}{% endblock %}
+{% load composn_tags %}
+{% block title %}{{ obj.display_code }}{% endblock %}
 {% block content %}
 {% with s=summary %}
 <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
   <h4 class="mb-0">
-    {{ obj.camp1_code }} {{ obj.get_full_name }}
+    {{ obj.display_code }} {{ obj.get_full_name }}
     <span class="badge bg-secondary">{{ obj.get_role_display }}</span>
     {% if not obj.is_active %}<span class="badge bg-danger">ปิดใช้งาน</span>{% endif %}
     {% if not is_admin_viewer %}<span class="badge bg-info text-dark">ดูอย่างเดียว</span>{% endif %}
@@ -12,11 +13,18 @@
   <div class="d-flex flex-wrap gap-1">
     <a class="btn btn-sm btn-outline-secondary" href="{% if obj.role == 'member' or not is_admin_viewer %}{% url 'composn:admin_users' %}{% else %}{% url 'composn:admin_admins' %}{% endif %}"><i class="bi bi-arrow-left me-1"></i>กลับหน้ารายชื่อ</a>
     {% if is_admin_viewer %}
+    {% if not is_view_as %}
+    <a class="btn btn-sm btn-success" href="{% url 'composn:admin_user_view_as' obj.pk %}" target="_blank" rel="noopener" title="เปิดหน้าต่างใหม่ดูมุมมองเสมือนผู้ใช้นี้เข้าสู่ระบบ">
+      <i class="bi bi-box-arrow-up-right me-1"></i>View (มุมมองผู้ใช้)
+    </a>
+    {% endif %}
     <a class="btn btn-sm btn-primary" href="{% url 'composn:admin_user_edit' obj.pk %}"><i class="bi bi-pencil me-1"></i>แก้ไข</a>
     <a class="btn btn-sm btn-outline-secondary" href="?export=xlsx">Export ประวัติ</a>
     {% if obj.pk != user.pk %}
-    <form class="d-inline" method="post" action="{% url 'composn:admin_user_toggle' obj.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-sm btn-outline-dark">{% if obj.is_active %}ปิดใช้งาน{% else %}เปิดใช้งาน{% endif %}</button></form>
-    <form class="d-inline" method="post" action="{% url 'composn:admin_user_delete' obj.pk %}" onsubmit="return confirm('ลบผู้ใช้นี้? (หากมีประวัติจะถูกปิดใช้งานแทน)')">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">ลบ</button></form>
+    <form class="d-inline" method="post" action="{% url 'composn:admin_user_toggle' obj.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-sm btn-outline-dark">{% if obj.is_active %}ระงับการใช้งาน{% else %}เปิดใช้งาน{% endif %}</button></form>
+    {% if obj.can_be_deleted %}
+    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#detailDeleteModal">ลบ</button>
+    {% endif %}
     {% endif %}
     {% endif %}
   </div>
@@ -48,10 +56,12 @@
     </div>
 
     <div class="card mb-3"><div class="card-body"><div class="table-responsive"><table class="table table-sm mb-0">
+      {% if obj.exam_code %}<tr><th>รหัสสอบ</th><td class="code fw-bold">{{ obj.exam_code }}</td></tr>{% endif %}
+      <tr><th>รหัสค่าย 1</th><td class="code">{% if obj.has_camp1_code %}{{ obj.camp1_code }}{% else %}<span class="badge bg-warning text-dark">รอกำหนด</span>{% endif %}</td></tr>
       <tr><th>รหัสค่าย 2</th><td class="code" style="color:#1b5e20;">{{ obj.camp2_code|default:"-" }}</td></tr>
       <tr><th>ชื่อเล่น</th><td>{{ obj.nickname|default:"-" }}</td></tr>
       <tr><th>โรงเรียน</th><td>{{ obj.school_name }}</td></tr>
-      <tr><th>วันเกิด</th><td>{{ obj.birth_date|date:"j N Y" }}</td></tr>
+      <tr><th>วันเกิด</th><td>{{ obj.birth_date|date_thai_short }}</td></tr>
       <tr><th>ปีการศึกษา</th><td>{{ obj.academic_year|default:"-" }}</td></tr>
       <tr><th>ระดับชั้น</th><td>{{ obj.current_level }} → {{ obj.year_plus_1 }}, {{ obj.year_plus_2 }}, {{ obj.year_plus_3 }}, {{ obj.year_plus_4 }}, {{ obj.year_plus_5 }}</td></tr>
       <tr><th>เบอร์โทรนักเรียน</th><td>{{ obj.student_phone|default:"-" }}</td></tr>
@@ -86,7 +96,7 @@
         <button class="btn btn-outline-primary btn-sm">ตั้งรหัสผ่านใหม่</button></form>
     </div></div>
     <div class="card"><div class="card-body"><h6>คำขอแก้ไขโรงเรียน</h6>
-      {% for r in school_requests %}<div class="small border-bottom py-1">{{ r.created_at|date:"d/m/Y" }}: {{ r.old_school_name }} → <b>{{ r.new_school_name }}</b> ({{ r.get_status_display }}{% if r.is_cleared %}, เคลียร์แล้ว{% endif %})</div>{% empty %}<span class="text-muted small">ไม่มี</span>{% endfor %}
+      {% for r in school_requests %}<div class="small border-bottom py-1">{{ r.created_at|date_thai }}: {{ r.old_school_name }} → <b>{{ r.new_school_name }}</b> ({{ r.get_status_display }}{% if r.is_cleared %}, เคลียร์แล้ว{% endif %})</div>{% empty %}<span class="text-muted small">ไม่มี</span>{% endfor %}
     </div></div>
     {% endif %}
   </div>
@@ -96,7 +106,7 @@
       <div class="small text-muted mb-2">{{ s.eligibility.message }}</div>
       <div class="table-responsive">
       <table class="table table-sm"><thead><tr><th>ปี</th><th>ค่าย</th><th>สถานะ</th><th>รหัส</th><th>ชั้น</th><th>ยืนยันเมื่อ</th>{% if is_admin_viewer %}<th></th>{% endif %}</tr></thead>
-      {% for r in s.year_records %}<tr><td>{{ r.academic_year }}</td><td>{{ r.camp_level }}</td><td>{{ r.status_text }}</td><td class="code">{{ r.rights_code|default:"-" }}</td><td>{{ r.grade_level }}</td><td>{{ r.confirmed_at|date:"d/m/Y H:i" }}</td>
+      {% for r in s.year_records %}<tr><td>{{ r.academic_year }}</td><td>{{ r.camp_level }}</td><td>{{ r.status_text }}</td><td class="code">{{ r.rights_code|default:"-" }}</td><td>{{ r.grade_level }}</td><td>{{ r.confirmed_at|datetime_thai }}</td>
         {% if is_admin_viewer %}
         <td><form method="post" action="{% url 'composn:admin_use_record_delete' r.pk %}" onsubmit="return confirm('ลบ (Soft Delete) รายการนี้?')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-sm btn-outline-danger py-0">ลบ</button></form></td>
         {% endif %}
@@ -111,7 +121,7 @@
         {% for a in s.history %}
         <tr>
           <td>{{ forloop.counter }}</td><td>{{ a.academic_year }}</td><td>{{ a.camp_level }}</td>
-          <td class="code">{{ a.rights_code }}</td><td>{{ a.used_at|date:"d/m/Y H:i" }}</td>
+          <td class="code">{{ a.rights_code }}</td><td>{{ a.used_at|datetime_thai }}</td>
           {% if is_admin_viewer %}
           <td>
             <form method="post" action="{% url 'composn:admin_archive_record_delete' a.pk %}"
@@ -134,19 +144,48 @@
       <a class="small" href="{% url 'food:attendance_history' obj.pk %}">ดูประวัติทั้งหมด{% if is_admin_viewer %} / ลบรายการ{% endif %}</a>
       {% endif %}
     </div></div>
+    {% if can_view_scores %}
     <div class="card mb-3"><div class="card-body"><h6>คะแนนรวม: {{ total_score }}</h6>
       <div class="table-responsive">
       <table class="table table-sm">{% for b in score_breakdown %}<tr><td>{{ b.category.name }}</td><td class="small">{% if b.sub_breakdown %}{% for sb in b.sub_breakdown %}<span class="me-2">{{ sb.category.name }}: <b>{% if sb.weighted is not None %}{{ sb.weighted|floatformat:"-2" }}{% else %}-{% endif %}</b>/{{ sb.category.default_max_score|floatformat:"-2" }}</span>{% endfor %}{% else %}{% for sc in b.scores %}#{{ sc.exam_no }} {{ sc.score }}/{{ sc.max_score }} {% endfor %}{% endif %}</td><td class="text-end fw-semibold">{{ b.weighted|default_if_none:"-" }}</td></tr>{% endfor %}</table>
       </div>
     </div></div>
+    {% endif %}
     {% if is_admin_viewer %}
     <div class="card"><div class="card-body"><h6>Audit Log ล่าสุด</h6>
       <div class="table-responsive">
-      <table class="table table-sm small">{% for l in logs %}<tr><td class="text-nowrap">{{ l.created_at|date:"d/m/Y H:i" }}</td><td>{{ l.user.camp1_code|default:"-" }}</td><td>{% for k, v in action_labels.items %}{% if k == l.action %}{{ v }}{% endif %}{% endfor %}</td><td class="text-break">{{ l.new_value|truncatechars:80 }}</td></tr>{% endfor %}</table>
+      <table class="table table-sm small">{% for l in logs %}<tr><td class="text-nowrap">{{ l.created_at|datetime_thai }}</td><td>{{ l.user.camp1_code|default:"-" }}</td><td>{{ action_labels|get_item:l.action|default:l.action }}</td><td class="text-break">{{ l.new_value|truncatechars:80 }}</td></tr>{% endfor %}</table>
       </div>
     </div></div>
     {% endif %}
   </div>
 </div>
+{% if is_admin_viewer and obj.pk != user.pk and obj.can_be_deleted %}
+<div class="modal fade" id="detailDeleteModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" action="{% url 'composn:admin_user_delete' obj.pk %}" class="modal-content border-danger">
+      {% csrf_token %}
+      <div class="modal-header bg-danger text-white py-2">
+        <h6 class="modal-title"><i class="bi bi-exclamation-triangle-fill me-2"></i>ยืนยันการลบบัญชี</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning small py-2 mb-3">
+          <strong>คำเตือน:</strong> การลบข้อมูลไม่สามารถกู้คืนได้ นักเรียนที่มีรหัสค่าย 1 หรือรหัสค่าย 2 แล้วไม่สามารถลบได้ (ระงับการใช้งานได้เท่านั้น)
+        </div>
+        <p class="mb-2">ต้องการลบ: <strong class="text-danger">{{ obj.display_code }} {{ obj.get_full_name }}</strong></p>
+        {% if obj.role == 'member' %}
+        <label class="form-label small fw-bold">กรอกรหัสผ่านผู้ดูแลระบบเพื่อยืนยัน</label>
+        <input type="password" name="admin_password" class="form-control form-control-sm" required placeholder="รหัสผ่านผู้ดูแลระบบ">
+        {% endif %}
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="submit" class="btn btn-sm btn-danger fw-semibold">ยืนยันการลบ</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 {% endwith %}
 {% endblock %}

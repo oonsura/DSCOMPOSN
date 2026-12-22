@@ -28,16 +28,18 @@ echo [3/4] Collecting static files...
 %PY% manage.py collectstatic --noinput >nul
 
 if /i "%~1"=="--dev" (
+    set DJANGO_DEBUG=1
+    set DJANGO_ALLOW_ALL_HOSTS=1
     echo [4/4] Starting DEVELOPMENT server at http://127.0.0.1:8000/ (Ctrl+C to stop)
     start "" http://127.0.0.1:8000/
     %PY% manage.py runserver 0.0.0.0:8000
 ) else (
     if "%DJANGO_DEBUG%"=="" set DJANGO_DEBUG=0
     if "%DJANGO_SERVE_MEDIA%"=="" set DJANGO_SERVE_MEDIA=1
-    echo [4/4] Starting PRODUCTION server (Waitress 24 threads) at http://127.0.0.1:8000/ (Ctrl+C to stop)
-    echo Login: admin / 1234
+    echo [4/4] Starting PRODUCTION server (Waitress 32 threads, 500 max connections) at http://127.0.0.1:8000/ (Ctrl+C to stop)
+    echo Note: Configure .env (DJANGO_ALLOWED_HOSTS, DJANGO_SECRET_KEY) for LAN/Internet deployment and change default admin password immediately.
     start "" http://127.0.0.1:8000/
-    %PY% -m waitress --host=0.0.0.0 --port=8000 --threads=24 dscomposn.wsgi:application
+    %PY% -m waitress --host=0.0.0.0 --port=8000 --threads=32 --connection-limit=500 --channel-timeout=60 dscomposn.wsgi:application
 )
 pause
 exit /b

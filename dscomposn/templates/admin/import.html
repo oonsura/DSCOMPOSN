@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load composn_tags %}
 {% block title %}{{ title }}{% endblock %}
-{% block breadcrumb %}<a href="{% url 'composn:admin_users' %}">ผู้ใช้ (นักเรียน/สมาชิก)</a> / {{ title }}{% endblock %}
+{% block breadcrumb %}<a href="{% url 'composn:admin_users' %}">นักเรียน</a> / {{ title }}{% endblock %}
 {% block content %}
 <div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
   <div>
@@ -18,7 +18,7 @@
       <i class="bi bi-file-earmark-code me-1"></i>Template (หัวตารางอังกฤษ)
     </a>
     <a class="btn btn-outline-primary btn-sm" href="{% url 'composn:admin_users' %}">
-      <i class="bi bi-people me-1"></i>ผู้ใช้ (นักเรียน/สมาชิก)
+      <i class="bi bi-people me-1"></i>นักเรียน
     </a>
   </div>
 </div>
@@ -114,6 +114,7 @@
             <thead class="table-light sticky-top">
               <tr>
                 <th>แถว</th>
+                <th>รหัสสอบ</th>
                 <th>รหัสค่าย 1</th>
                 <th>ชื่อ-นามสกุล</th>
                 <th>ชื่อเล่น</th>
@@ -135,7 +136,8 @@
               {% for r in preview.rows %}
               <tr class="{% if not r.valid %}table-danger{% elif r.is_update %}table-warning{% endif %}">
                 <td>{{ r.rownum }}</td>
-                <td class="code fw-bold">{{ r.camp1_code }}</td>
+                <td class="code fw-bold text-dark">{{ r.exam_code|default:"-" }}</td>
+                <td class="code fw-bold">{% if r.has_real_camp1 %}{{ r.camp1_code }}{% else %}<span class="badge bg-light text-muted border">รอกำหนด</span>{% endif %}</td>
                 <td>{{ r.first_name }} {{ r.last_name }}</td>
                 <td>{{ r.nickname|default:"-" }}</td>
                 <td>{{ r.school_name|default:"-"|truncatechars:22 }}</td>

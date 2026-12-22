@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}กำหนดรหัสค่าย 1 (ปีการศึกษา {{ year }}){% endblock %}
+{% block breadcrumb %}<a href="{% url 'composn:admin_users' %}">นักเรียน</a> / กำหนดรหัสค่าย 1{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-hash me-2 text-primary"></i>กำหนดรหัสค่าย 1 (ปีการศึกษา {{ year }})
+      {% info_tip "เรียงลำดับตามรหัสสอบจากน้อยไปหามากเพื่อกำหนดรหัสค่าย 1 (Preview ก่อนยืนยัน และสามารถยกเลิกเพื่อกำหนดใหม่ได้)" %}
+    </h4>
+    <small class="text-muted">
+      รอกำหนด: <strong>{{ preview_rows|length }}</strong> คน · กำหนดแล้ว: <strong>{{ assigned_users|length }}</strong> คน
+    </small>
+  </div>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    <form method="get" class="d-flex align-items-center gap-2">
+      <select name="year" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        {% for y in academic_year_choices %}
+          <option value="{{ y }}" {% if y == year %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
+        {% endfor %}
+      </select>
+      <select name="center" class="form-select form-select-sm" style="width:auto;" onchange="this.form.submit()">
+        <option value="DS" {% if center == 'DS' %}selected{% endif %}>ศูนย์ DS</option>
+        <option value="KM" {% if center == 'KM' %}selected{% endif %}>ศูนย์ KM</option>
+      </select>
+    </form>
+    <a class="btn btn-outline-secondary btn-sm" href="{% url 'composn:admin_users' %}?year={{ year }}">
+      <i class="bi bi-arrow-left me-1"></i>กลับหน้านักเรียน
+    </a>
+  </div>
+</div>
+
+{% if is_year_approved %}
+<div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2">
+  <i class="bi bi-lock-fill fs-5 text-warning"></i>
+  <div>ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว — ล็อกการกำหนด/ยกเลิกรหัสค่าย 1</div>
+</div>
+{% endif %}
+
+<div class="row g-3">
+  <!-- 1. Preview และยืนยันกำหนดรหัสค่าย 1 -->
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header d-flex justify-content-between align-items-center fw-bold">
+        <span><i class="bi bi-eye me-2 text-primary"></i>Preview การกำหนดรหัสค่าย 1 (เรียงตามรหัสสอบน้อย &rarr; มาก)</span>
+        <span class="badge bg-primary">{{ preview_rows|length }} คน</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive" style="max-height:480px; overflow-y:auto;">
+          <table class="table table-sm table-hover mb-0" style="font-size:0.86rem;">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th style="width:55px;" class="text-center">ลำดับ</th>
+                <th>รหัสสอบ</th>
+                <th>ชื่อ-นามสกุล</th>
+                <th>ระดับชั้น</th>
+                <th>โรงเรียน</th>
+                <th class="text-primary">รหัสค่าย 1 ที่จะได้</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in preview_rows %}
+              <tr>
+                <td class="text-center">{{ forloop.counter }}</td>
+                <td class="code fw-bold">{{ r.user.exam_code }}</td>
+                <td>{{ r.user.get_full_name|default:"-" }}</td>
+                <td>{{ r.user.current_level|default:"-" }}</td>
+                <td>{{ r.user.school_name|default:"-"|truncatechars:26 }}</td>
+                <td class="code fw-bold text-primary">{{ r.proposed_code }}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="6" class="text-center text-muted py-4">ไม่มีนักเรียนที่รอกำหนดรหัสค่าย 1 ในปีการศึกษา {{ year }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% if preview_rows and not is_year_approved %}
+      <div class="card-footer d-flex justify-content-between align-items-center bg-light">
+        <span class="small text-muted">ตรวจสอบลำดับรหัสสอบและรหัสค่าย 1 ให้ถูกต้องก่อนกดยืนยัน</span>
+        <form method="post" onsubmit="return confirm('ยืนยันกำหนดรหัสค่าย 1 ให้ {{ preview_rows|length }} คน (ศูนย์ {{ center }})?')">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="confirm_assign">
+          <input type="hidden" name="year" value="{{ year }}">
+          <input type="hidden" name="center" value="{{ center }}">
+          <button type="submit" class="btn btn-success btn-sm fw-semibold">
+            <i class="bi bi-check2-circle me-1"></i>ยืนยันกำหนดรหัสค่าย 1 ({{ preview_rows|length }} คน)
+          </button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- 2. นักเรียนที่กำหนดรหัสค่าย 1 แล้ว (ยกเลิกเพื่อกำหนดใหม่) -->
+  <div class="col-lg-5">
+    <div class="card border-warning">
+      <div class="card-header bg-warning bg-opacity-10 d-flex justify-content-between align-items-center fw-bold">
+        <span><i class="bi bi-arrow-counterclockwise me-2 text-warning"></i>กำหนดรหัสค่าย 1 แล้ว</span>
+        <span class="badge bg-secondary">{{ assigned_users|length }} คน</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive" style="max-height:360px; overflow-y:auto;">
+          <table class="table table-sm table-hover mb-0" style="font-size:0.84rem;">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th>รหัสค่าย 1</th>
+                <th>รหัสสอบ</th>
+                <th>ชื่อ-นามสกุล</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for u in assigned_users %}
+              <tr>
+                <td class="code fw-bold text-primary">{{ u.camp1_code }}</td>
+                <td class="code">{{ u.exam_code|default:"-" }}</td>
+                <td>{{ u.get_full_name|default:"-" }}</td>
+              </tr>
+              {% empty %}
+              <tr><td colspan="3" class="text-center text-muted py-4">ยังไม่มีรายการที่กำหนดผ่านรหัสสอบในปีนี้</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% if assigned_users and not is_year_approved %}
+      <div class="card-footer bg-light">
+        {% if any_has_camp2 %}
+          <div class="small text-danger fw-semibold">
+            <i class="bi bi-exclamation-triangle me-1"></i>ไม่สามารถยกเลิกได้ เนื่องจากมีนักเรียนที่มีรหัสค่าย 2 แล้ว
+          </div>
+        {% else %}
+          <form method="post" onsubmit="return confirm('ยืนยันยกเลิกการกำหนดรหัสค่าย 1 ทั้งหมด {{ assigned_users|length }} คน เพื่อกำหนดใหม่?')">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="cancel_assign">
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="center" value="{{ center }}">
+            <label class="form-label small fw-semibold text-danger mb-1">กรอกรหัสผ่านผู้ดูแลเพื่อยืนยันการยกเลิก</label>
+            <div class="input-group input-group-sm">
+              <input type="password" name="admin_password" class="form-control" placeholder="รหัสผ่าน Admin" required>
+              <button type="submit" class="btn btn-outline-danger fw-semibold">
+                <i class="bi bi-x-circle me-1"></i>ยกเลิกเพื่อกำหนดใหม่
+              </button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

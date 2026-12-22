@@ -75,6 +75,73 @@
       {% endif %}
 
       {% if yr.show_result and yr.result %}
+        {% if yr.camp2_workflow and yr.camp2_workflow.confirmation_opened %}
+          {% if yr.camp2_candidate %}
+            {% if not yr.camp2_workflow.codes_assigned %}
+            <div class="p-3 mb-3 rounded border border-2 d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm"
+                 style="background: linear-gradient(135deg, #ecfdf5 0%, #fffbeb 100%); border-color: #10b981 !important;">
+              <div>
+                <div class="fw-bold fs-6 text-success">
+                  <i class="bi bi-trophy-fill me-1 text-warning"></i>
+                  {% if yr.camp2_candidate.source == 'extra' %}
+                    นักเรียนได้รับการพิจารณาเข้าค่าย 2 (เพิ่มเติม)
+                  {% else %}
+                    นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2
+                  {% endif %}
+                </div>
+                <div class="small text-dark mt-1">
+                  สถานะปัจจุบัน:
+                  {% if yr.camp2_candidate.status == 'confirmed' %}
+                    <strong class="text-success">{% if yr.camp2_candidate.source == 'extra' %}ยอมรับตามเงื่อนไขแล้ว{% else %}ยืนยันเข้าอบรมแล้ว{% endif %}</strong>
+                  {% elif yr.camp2_candidate.status == 'waived' %}
+                    <strong class="text-danger">ขอสละสิทธิ์แล้ว</strong>
+                  {% else %}
+                    <strong class="text-warning text-dark">เปิดระบบยืนยันสิทธิ์แล้ว — กรุณากดยืนยันสิทธิ์</strong>
+                  {% endif %}
+                </div>
+              </div>
+              <a href="{% url 'food:member_camp2_confirm' %}?year={{ yr.year }}" class="btn btn-success btn-sm fw-bold shadow-sm">
+                <i class="bi bi-check2-square me-1"></i>ไปหน้ายืนยันสิทธิ์
+              </a>
+            </div>
+            {% else %}
+            <div class="p-3 mb-3 rounded border border-2 shadow-sm"
+                 style="{% if yr.camp2_candidate.status == 'confirmed' %}background:#ecfdf5; border-color:#10b981 !important;{% else %}background:#fef2f2; border-color:#ef4444 !important;{% endif %}">
+              <div class="fw-bold fs-6 {% if yr.camp2_candidate.status == 'confirmed' %}text-success{% else %}text-danger{% endif %}">
+                <i class="bi {% if yr.camp2_candidate.status == 'confirmed' %}bi-award-fill{% else %}bi-info-circle-fill{% endif %} me-1"></i>
+                {% if yr.camp2_candidate.source == 'extra' %}
+                  ผลการพิจารณาเข้าค่าย 2 (เพิ่มเติม): {{ yr.camp2_candidate.get_status_display }}
+                {% else %}
+                  นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2: {{ yr.camp2_candidate.get_status_display }}
+                {% endif %}
+              </div>
+              {% if yr.camp2_candidate.assigned_camp2_code %}
+              <div class="small text-dark mt-1">
+                เลขประจำตัวค่าย 2: <span class="badge bg-primary fs-6 ms-1">{{ yr.camp2_candidate.assigned_camp2_code }}</span>
+              </div>
+              {% endif %}
+              {% if yr.camp2_candidate.note %}
+              <div class="small mt-1 {% if 'สละสิทธิ์' in yr.camp2_candidate.note %}text-danger fw-semibold{% else %}text-dark{% endif %}">
+                หมายเหตุ: {{ yr.camp2_candidate.note }}
+              </div>
+              {% endif %}
+            </div>
+            {% endif %}
+          {% endif %}
+        {% elif yr.result.passed %}
+        <div class="p-3 mb-3 rounded border border-2 shadow-sm"
+             style="background: linear-gradient(135deg, #ecfdf5 0%, #fffbeb 100%); border-color: #10b981 !important;">
+          <div class="fw-bold fs-6 text-success">
+            <i class="bi bi-trophy-fill me-1 text-warning"></i>นักเรียนผ่านการคัดเลือกเข้าค่ายที่ 2
+          </div>
+          <div class="small text-dark fw-semibold mt-1">
+            <i class="bi bi-hourglass-split me-1 text-primary"></i>รอผู้ดูแลเปิดระบบการยืนยันสิทธิ์ เร็ว ๆ นี้
+          </div>
+        </div>
+        {% endif %}
+      {% endif %}
+
+      {% if yr.show_result and yr.result %}
         <div class="row g-2 text-center mb-3">
           <div class="col-6 col-sm-4"><div class="p-2 rounded bg-light border"><div class="fw-bold fs-5 text-primary">{{ yr.result.total|floatformat:2 }}</div><div class="small text-muted">คะแนนรวม</div></div></div>
           <div class="col-6 col-sm-4"><div class="p-2 rounded bg-light border"><div class="fw-bold fs-5">{{ yr.result.rank }}</div><div class="small text-muted">อันดับ</div></div></div>

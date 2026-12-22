@@ -50,7 +50,6 @@ def _ensure_thai_fonts():
         return _FONT_REG, _FONT_BOLD
 
     base_dir = str(getattr(settings, 'BASE_DIR', ''))
-    local_app = os.environ.get('LOCALAPPDATA', '')
     candidates = [
         (
             'THSarabunNew',
@@ -58,24 +57,33 @@ def _ensure_thai_fonts():
             os.path.join(base_dir, 'static', 'fonts', 'THSarabunNew-Bold.ttf'),
             True,
         ),
-        (
-            'THSarabunNewLocal',
-            os.path.join(local_app, 'Microsoft', 'Windows', 'Fonts', 'THSarabunNew.ttf'),
-            os.path.join(local_app, 'Microsoft', 'Windows', 'Fonts', 'THSarabunNew Bold.ttf'),
-            True,
-        ),
-        (
-            'TahomaThai',
-            r'C:\Windows\Fonts\tahoma.ttf',
-            r'C:\Windows\Fonts\tahomabd.ttf',
-            False,
-        ),
-        (
-            'LeelawadeeThai',
-            r'C:\Windows\Fonts\leelawad.ttf',
-            r'C:\Windows\Fonts\leelawdb.ttf',
-            False,
-        ),
+    ]
+    if os.name == 'nt':
+        local_app = os.environ.get('LOCALAPPDATA', '').strip()
+        win_dir = os.environ.get('WINDIR', '').strip()
+        if local_app:
+            candidates.append((
+                'THSarabunNewLocal',
+                os.path.join(local_app, 'Microsoft', 'Windows', 'Fonts', 'THSarabunNew.ttf'),
+                os.path.join(local_app, 'Microsoft', 'Windows', 'Fonts', 'THSarabunNew Bold.ttf'),
+                True,
+            ))
+        if win_dir:
+            candidates.extend([
+                (
+                    'TahomaThai',
+                    os.path.join(win_dir, 'Fonts', 'tahoma.ttf'),
+                    os.path.join(win_dir, 'Fonts', 'tahomabd.ttf'),
+                    False,
+                ),
+                (
+                    'LeelawadeeThai',
+                    os.path.join(win_dir, 'Fonts', 'leelawad.ttf'),
+                    os.path.join(win_dir, 'Fonts', 'leelawdb.ttf'),
+                    False,
+                ),
+            ])
+    candidates.extend([
         (
             'GarudaThai',
             '/usr/share/fonts/truetype/tlwg/Garuda.ttf',
@@ -88,7 +96,7 @@ def _ensure_thai_fonts():
             '/usr/share/fonts/truetype/tlwg/Loma-Bold.ttf',
             False,
         ),
-    ]
+    ])
 
     for fam, reg_path, bold_path, pua_hint in candidates:
         if reg_path and os.path.exists(reg_path):
@@ -256,7 +264,19 @@ def build_signin_pdf(sheets, setting, camp=1):
     c = canvas.Canvas(buf, pagesize=(page_w, page_h))
     c.setTitle('แบบลงชื่อเข้าอบรม / วันสอบท้ายค่าย')
 
+    center_name = (getattr(setting, 'announcement_center_name', '') or '').strip() or 'ศูนย์โรงเรียนเทพศิรินทร์'
     total_sheets = len(sheets) if sheets else 0
+    if not sheets:
+        cx = page_w / 2.0
+        cy = page_h / 2.0
+        c.setFont(font_bold, 16.0)
+        c.drawCentredString(cx, cy + 8 * mm, shape_thai(f'แบบลงชื่อเข้าอบรม / วันสอบ ({center_name})'))
+        c.setFont(font_reg, 13.0)
+        c.setFillColor(colors.HexColor('#6c757d'))
+        c.drawCentredString(cx, cy - 4 * mm, shape_thai('ไม่พบข้อมูลรายชื่อหรือวันที่สำหรับสร้างแบบลงชื่อ'))
+        c.save()
+        return buf.getvalue()
+
     for s_idx, sheet in enumerate(sheets, 1):
         if s_idx > 1:
             c.showPage()
@@ -274,7 +294,7 @@ def build_signin_pdf(sheets, setting, camp=1):
         l1 = shape_thai('ศูนย์ส่งเสริมโอลิมปิกวิชาการและพัฒนามาตรฐานวิทยาศาสตร์ศึกษา')
         l2 = shape_thai('ในพระอุปถัมภ์สมเด็จพระเจ้าพี่นางเธอ เจ้าฟ้ากัลยาณิวัฒนา กรมหลวงนราธิวาสราชนครินทร์ (สอวน.)')
         l3 = shape_thai(
-            f'สาขาวิชาคอมพิวเตอร์ ค่าย {camp} ศูนย์โรงเรียนเทพศิรินทร์   {sheet.get("date_thai_header", "")}'
+            f'สาขาวิชาคอมพิวเตอร์ ค่าย {camp} {center_name}   {sheet.get("date_thai_header", "")}'
         )
         title_l4 = sheet.get('title_line4') or (
             f'{"แบบลงชื่อเข้าสอบ" if sheet.get("day_mode") == "exam" else "แบบลงชื่อเข้าอบรม"} '

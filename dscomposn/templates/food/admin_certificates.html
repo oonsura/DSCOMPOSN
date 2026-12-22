@@ -5,6 +5,15 @@
 
 {% block extra_css %}
 <style>
+/* เลขที่อ้างอิงเกียรติบัตร: แสดงเมื่อ hover/focus ที่ปุ่ม PDF เท่านั้น */
+.cert-pdf-hover { position: relative; display: inline-block; }
+.cert-pdf-hover .cert-ref-pop {
+  display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  z-index: 20; white-space: nowrap; padding-top: 4px;
+}
+.cert-pdf-hover .cert-ref-pop .badge { box-shadow: 0 2px 8px rgba(0,0,0,.18); font-size: .75rem; }
+.cert-pdf-hover:hover .cert-ref-pop, .cert-pdf-hover:focus-within .cert-ref-pop { display: block; }
+.cert-pdf-icon-opened { color: #495057 !important; }
   @font-face {
     font-family: 'THSarabunNewCert';
     src: url("{% static 'fonts/THSarabunNew.ttf' %}") format('truetype');
@@ -455,13 +464,31 @@
             </td>
             <td class="text-center">
               <div class="d-flex justify-content-center align-items-center gap-1 flex-wrap">
-                <a href="{% url 'food:certificate_download' s.user.pk %}?year={{ year }}" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-semibold" target="_blank" title="ดาวน์โหลดเกียรติบัตร (PDF)">
-                  <i class="bi bi-file-earmark-pdf text-danger me-1"></i>PDF
-                </a>
+                <span class="cert-pdf-hover">
+                  <a href="{% url 'food:certificate_download' s.user.pk %}?year={{ year }}" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-semibold" target="_blank" title="{% if s.cert_record.pdf_opened_at %}เปิดดูแล้ว{% else %}ยังไม่เคยเปิด{% endif %} · ดาวน์โหลดเกียรติบัตร (PDF)">
+                    <i class="bi bi-file-earmark-pdf {% if s.cert_record.pdf_opened_at %}cert-pdf-icon-opened{% else %}text-danger{% endif %} me-1"></i>PDF
+                  </a>
+                  {% if s.ref_code %}
+                  <span class="cert-ref-pop">
+                    <a href="{% url 'food:certificate_verify' s.ref_code %}" target="_blank" class="badge {% if s.cert_record.is_revoked %}bg-danger text-white{% else %}bg-light text-primary border{% endif %} text-decoration-none" title="เลขที่อ้างอิง {{ s.ref_code }}{% if s.cert_record.is_revoked %} (ถูกเพิกถอนแล้ว){% endif %}">
+                      <i class="bi bi-qr-code me-1"></i>{{ s.ref_code }}{% if s.cert_record.is_revoked %} (เพิกถอน){% endif %}
+                    </a>
+                  </span>
+                  {% endif %}
+                </span>
                 {% if s.ref_code %}
-                <a href="{% url 'food:certificate_verify' s.ref_code %}" target="_blank" class="badge bg-light text-primary border text-decoration-none" title="เลขที่อ้างอิง {{ s.ref_code }}">
-                  <i class="bi bi-qr-code me-1"></i>{{ s.ref_code }}
-                </a>
+                {% if user.is_admin_role and s.cert_record %}
+                <form method="post" class="d-inline" onsubmit="return confirm('{% if s.cert_record.is_revoked %}คืนสิทธิ์เกียรติบัตร{% else %}เพิกถอนเกียรติบัตร{% endif %} {{ s.ref_code }}?');">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="toggle_revoke_cert">
+                  <input type="hidden" name="year" value="{{ year }}">
+                  <input type="hidden" name="tab" value="students">
+                  <input type="hidden" name="record_id" value="{{ s.cert_record.pk }}">
+                  <button type="submit" class="btn btn-xs py-0 px-1 {% if s.cert_record.is_revoked %}btn-outline-success{% else %}btn-outline-danger{% endif %}" title="{% if s.cert_record.is_revoked %}คืนสิทธิ์เกียรติบัตร{% else %}เพิกถอนเกียรติบัตร{% endif %}">
+                    <i class="bi {% if s.cert_record.is_revoked %}bi-arrow-counterclockwise{% else %}bi-slash-circle{% endif %}"></i>
+                  </button>
+                </form>
+                {% endif %}
                 {% endif %}
               </div>
             </td>
@@ -645,7 +672,7 @@
       <i class="bi bi-file-earmark-excel me-1"></i>Export Excel
     </a>
   </div>
-  {% if tab == 'lecturer' and lecturers or tab == 'committee' and committees %}
+  {% if user.is_admin_role and tab == 'lecturer' and lecturers or user.is_admin_role and tab == 'committee' and committees %}
   <form method="post" onsubmit="return confirm('ยืนยันลบรายชื่อ{% if tab == 'lecturer' %}วิทยากร{% else %}คณะกรรมการ{% endif %}ทั้งหมดในปีการศึกษา {{ year }}?');">
     {% csrf_token %}
     <input type="hidden" name="action" value="delete_all_recipients">
@@ -723,19 +750,21 @@
           <td class="small">
             {{ r.display_description|linebreaksbr }}
             {% if not r.description %}<span class="badge bg-light text-secondary border ms-1">ใช้ค่าเริ่มต้นของกลุ่ม</span>{% endif %}
-            {% if r.ref_code %}
-            <div class="mt-1">
-              <a href="{% url 'food:certificate_verify' r.ref_code %}" target="_blank" class="badge bg-light text-primary border text-decoration-none">
-                <i class="bi bi-qr-code me-1"></i>เลขที่อ้างอิง: {{ r.ref_code }}
-              </a>
-            </div>
-            {% endif %}
           </td>
           <td class="text-center">
             <div class="btn-group btn-group-sm">
-              <a href="{% url 'food:certificate_recipient_download' r.pk %}" class="btn btn-outline-warning text-dark fw-semibold" target="_blank" title="ดาวน์โหลดเกียรติบัตร (PDF)">
-                <i class="bi bi-file-earmark-pdf text-danger me-1"></i>PDF
-              </a>
+              <span class="cert-pdf-hover">
+                <a href="{% url 'food:certificate_recipient_download' r.pk %}" class="btn btn-outline-warning text-dark fw-semibold" target="_blank" title="{% if r.cert_record.pdf_opened_at %}เปิดดูแล้ว{% else %}ยังไม่เคยเปิด{% endif %} · ดาวน์โหลดเกียรติบัตร (PDF)">
+                  <i class="bi bi-file-earmark-pdf {% if r.cert_record.pdf_opened_at %}cert-pdf-icon-opened{% else %}text-danger{% endif %} me-1"></i>PDF
+                </a>
+                {% if r.ref_code %}
+                <span class="cert-ref-pop">
+                  <a href="{% url 'food:certificate_verify' r.ref_code %}" target="_blank" class="badge bg-light text-primary border text-decoration-none">
+                    <i class="bi bi-qr-code me-1"></i>เลขที่อ้างอิง: {{ r.ref_code }}
+                  </a>
+                </span>
+                {% endif %}
+              </span>
               <button type="button" class="btn btn-outline-primary"
                       data-id="{{ r.pk }}"
                       data-type="{{ r.recipient_type }}"
@@ -856,16 +885,21 @@
             </div>
             <div class="col-12">
               <div class="alert alert-info small mb-0">
-                <div class="fw-bold mb-1"><i class="bi bi-table me-1"></i>คอลัมน์ที่รองรับในไฟล์นำเข้า:</div>
+                <div class="fw-bold mb-1"><i class="bi bi-table me-1"></i>คอลัมน์ที่รองรับในไฟล์นำเข้า (เรียงลำดับคอลัมน์แบบใดก็ได้ ระบบตรวจสอบตามชื่อหัวคอลัมน์):</div>
                 <ul class="mb-2 ps-3">
-                  <li><code>ประเภท</code> (วิทยากร / คณะกรรมการ — ถ้าไม่มีจะใช้กลุ่มเริ่มต้นด้านบน)</li>
-                  <li><code>ชื่อ-นามสกุล</code> (หรือแยกคอลัมน์ <code>ชื่อ</code>, <code>นามสกุล</code>)</li>
-                  <li><code>โรงเรียน จังหวัด</code> (หรือแยก <code>โรงเรียน</code> กับ <code>จังหวัด</code>)</li>
-                  <li><code>รายละเอียด</code> (ข้อ 3 — หากเว้นว่างจะใช้ข้อความเริ่มต้นของกลุ่มจากหน้าตั้งค่าเกียรติบัตร)</li>
+                  <li><code>ประเภท</code> / <code>recipient_type</code> (วิทยากร / คณะกรรมการ — ถ้าไม่มีจะใช้กลุ่มเริ่มต้นด้านบน)</li>
+                  <li><code>ชื่อ-นามสกุล</code> / <code>full_name</code> (หรือแยกคอลัมน์ <code>คำนำหน้า</code>, <code>ชื่อ</code>, <code>นามสกุล</code>)</li>
+                  <li><code>โรงเรียน จังหวัด</code> / <code>school_province</code> (หรือแยก <code>โรงเรียน</code> กับ <code>จังหวัด</code>)</li>
+                  <li><code>รายละเอียด</code> / <code>description</code> (ข้อ 3 — หากเว้นว่างจะใช้ข้อความเริ่มต้นของกลุ่มจากหน้าตั้งค่าเกียรติบัตร)</li>
                 </ul>
-                <a href="{% url 'food:certificate_recipients_template' %}" class="btn btn-outline-primary btn-sm">
-                  <i class="bi bi-download me-1"></i>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)
-                </a>
+                <div class="d-flex flex-wrap gap-2">
+                  <a href="{% url 'food:certificate_recipients_template' %}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-download me-1"></i>ดาวน์โหลดไฟล์ตัวอย่าง (Template ภาษาไทย)
+                  </a>
+                  <a href="{% url 'food:certificate_recipients_template' %}?lang=en" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-file-earmark-code me-1"></i>Template (หัวตารางอังกฤษ)
+                  </a>
+                </div>
               </div>
             </div>
           </div>

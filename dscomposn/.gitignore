@@ -1,9 +1,57 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+.secret_key
+*.pem
+*.key
+*.p12
+*.crt
+
+# Python & virtual environments
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+
+# Django runtime data, databases, media, staticfiles & logs
+*.sqlite3
+*.sqlite3-*
 db.sqlite3
 db.sqlite3-*
-.env
 media/
 staticfiles/
 audit_logs/*.log
 backups/*.xlsx
+backups/*.zip
+data/
+*.log
+
+# OS, IDE & temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+~$*
+
+# ไฟล์สำรองรายปี / Google service account key (ห้ามขึ้น Git)
+backups/year_archives/
+*service-account*.json

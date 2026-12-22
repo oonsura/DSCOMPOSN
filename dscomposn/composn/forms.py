@@ -1,6 +1,10 @@
+import re
+
 from django import forms
 from django.contrib.auth import password_validation
 from django.contrib.auth.forms import AuthenticationForm
+
+from .excel import parse_date
 
 from .models import (
     CAMP_LEVEL_CHOICES, DEFAULT_ACADEMIC_YEARS, PROFILE_EDITABLE_CHOICES,
@@ -42,8 +46,8 @@ class BootstrapMixin:
 
 
 class LoginForm(BootstrapMixin, AuthenticationForm):
-    username = forms.CharField(label='ชื่อผู้ใช้', max_length=10,
-                               widget=forms.TextInput(attrs={'autofocus': True, 'placeholder': 'เช่น 69DS01 หรือ 68KM01'}))
+    username = forms.CharField(label='รหัสสอบ / รหัสค่าย / ชื่อผู้ใช้', max_length=32,
+                               widget=forms.TextInput(attrs={'autofocus': True, 'placeholder': 'กรอกรหัสสอบ / รหัสค่าย / ชื่อผู้ใช้'}))
     password = forms.CharField(label='รหัสผ่าน', strip=False, widget=forms.PasswordInput)
 
     error_messages = {
@@ -54,6 +58,86 @@ class LoginForm(BootstrapMixin, AuthenticationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._bootstrap()
+
+
+class ExamLoginForm(BootstrapMixin, forms.Form):
+    """ฟอร์มเข้าสู่ระบบครั้งแรกสำหรับนักเรียนใหม่ด้วย รหัสสอบ + วันเกิด + เบอร์ผู้ปกครอง"""
+    exam_code = forms.CharField(
+        label='รหัสสอบ', max_length=32,
+        widget=forms.TextInput(attrs={'placeholder': 'กรอกรหัสสอบ'}),
+    )
+    birth_date_text = forms.CharField(
+        label='วันเดือนปีเกิด', max_length=20,
+        widget=forms.TextInput(attrs={'placeholder': 'วว/ดด/ปปปป (พ.ศ. หรือ ค.ศ.) เช่น 15/05/2552'}),
+    )
+    parent_phone = forms.CharField(
+        label='เบอร์โทรผู้ปกครอง', max_length=30,
+        widget=forms.TextInput(attrs={'placeholder': 'เช่น 0812345678'}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._bootstrap()
+
+    def clean_exam_code(self):
+        return (self.cleaned_data.get('exam_code') or '').strip().upper()
+
+    def clean_birth_date_text(self):
+        raw = (self.cleaned_data.get('birth_date_text') or '').strip()
+        try:
+            parsed = parse_date(raw)
+        except ValueError as e:
+            raise forms.ValidationError(str(e))
+        if not parsed:
+            raise forms.ValidationError('กรุณากรอกวันเดือนปีเกิด เช่น 15/05/2552')
+        return parsed
+
+    def clean_parent_phone(self):
+        digits = re.sub(r'\D', '', self.cleaned_data.get('parent_phone') or '')
+        if len(digits) < 8:
+            raise forms.ValidationError('กรุณากรอกเบอร์โทรผู้ปกครองให้ถูกต้อง')
+        return digits
+
+
+def _validate_new_password_strength(form_obj, user, p1):
+    """ตรวจสอบความปลอดภัยรหัสผ่านใหม่ร่วมกันระหว่าง ChangePasswordForm และ FirstLoginSetPasswordForm"""
+    if len(p1) < 8:
+        form_obj.add_error('new_password1', 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร')
+        return
+    disallowed = {
+        (user.camp1_code or '').upper(),
+        (user.camp2_code or '').upper(),
+        (user.exam_code or '').upper(),
+        '1234',
+    } - {''}
+    if p1.upper() in disallowed:
+        form_obj.add_error('new_password1', 'ไม่อนุญาตให้ใช้รหัสผ่านเริ่มต้นหรือรหัสสอบ/รหัสค่าย')
+        return
+    try:
+        password_validation.validate_password(p1, user)
+    except forms.ValidationError as e:
+        form_obj.add_error('new_password1', e)
+
+
+class FirstLoginSetPasswordForm(BootstrapMixin, forms.Form):
+    """ฟอร์มตั้งรหัสผ่านครั้งแรกหลังยืนยันด้วยรหัสสอบ (ไม่ต้องกรอกรหัสผ่านเดิม)"""
+    new_password1 = forms.CharField(label='รหัสผ่านใหม่', widget=forms.PasswordInput, strip=False)
+    new_password2 = forms.CharField(label='ยืนยันรหัสผ่านใหม่', widget=forms.PasswordInput, strip=False)
+
+    def __init__(self, user, *args, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+        self._bootstrap()
+
+    def clean(self):
+        cd = super().clean()
+        p1, p2 = cd.get('new_password1'), cd.get('new_password2')
+        if p1 and p2:
+            if p1 != p2:
+                self.add_error('new_password2', 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน')
+            else:
+                _validate_new_password_strength(self, self.user, p1)
+        return cd
 
 
 class ChangePasswordForm(BootstrapMixin, forms.Form):
@@ -78,21 +162,10 @@ class ChangePasswordForm(BootstrapMixin, forms.Form):
         if p1 and p2:
             if p1 != p2:
                 self.add_error('new_password2', 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน')
-            elif len(p1) < 8:
-                self.add_error('new_password1', 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร')
             elif p1 == cd.get('old_password'):
                 self.add_error('new_password1', 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม')
-            elif (
-                p1.upper() == self.user.camp1_code.upper()
-                or (self.user.camp2_code and p1.upper() == self.user.camp2_code.upper())
-                or p1 == '1234'
-            ):
-                self.add_error('new_password1', 'ไม่อนุญาตให้ใช้รหัสผ่านเริ่มต้นหรือรหัสค่าย')
             else:
-                try:
-                    password_validation.validate_password(p1, self.user)
-                except forms.ValidationError as e:
-                    self.add_error('new_password1', e)
+                _validate_new_password_strength(self, self.user, p1)
         return cd
 
 
@@ -108,7 +181,7 @@ class AdminSetPasswordForm(BootstrapMixin, forms.Form):
 
 class AdminUserCreateForm(BootstrapMixin, forms.Form):
     """ฟอร์มเพิ่มผู้ดูแลระบบ (Admin) หรือ เจ้าหน้าที่ (Staff) พร้อมกำหนดสิทธิ์รายบุคคลของ Staff"""
-    camp1_code = forms.CharField(label='รหัสผู้ใช้ (Username)', max_length=50, help_text='ใช้สำหรับ Login เข้าระบบ')
+    camp1_code = forms.CharField(label='รหัสผู้ใช้ (Username)', max_length=30, help_text='ใช้สำหรับ Login เข้าระบบ')
     role = forms.ChoiceField(
         label='บทบาท',
         choices=[(User.ROLE_STAFF, 'เจ้าหน้าที่ (Staff)'), (User.ROLE_ADMIN, 'ผู้ดูแลระบบ (Admin)')],
@@ -116,7 +189,7 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
     )
     password = forms.CharField(label='รหัสผ่าน', widget=forms.PasswordInput, strip=False, min_length=4)
     staff_can_view_users = forms.BooleanField(
-        label='ผู้ใช้ (นักเรียน/สมาชิก) — ดูอย่างเดียว', required=False, initial=False,
+        label='นักเรียน — ดูอย่างเดียว', required=False, initial=False,
     )
     staff_can_attendance = forms.BooleanField(label='บันทึกเวลาเรียน', required=False, initial=True)
     staff_can_signin_sheet = forms.BooleanField(label='แบบลงชื่อ', required=False, initial=True)
@@ -125,14 +198,16 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
     )
     staff_can_scores = forms.BooleanField(label='บันทึกคะแนน / เอกสารประกาศผล', required=False, initial=True)
     staff_can_exam_seating = forms.BooleanField(label='จัดที่นั่งสอบ', required=False, initial=True)
+    staff_can_activities = forms.BooleanField(label='กิจกรรม (จับกลุ่ม / เกม)', required=False, initial=True)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._bootstrap()
 
     def clean_camp1_code(self):
+        from django.db.models import Q
         code = self.cleaned_data['camp1_code'].strip()
-        if User.objects.filter(camp1_code__iexact=code).exists():
+        if User.objects.filter(Q(camp1_code__iexact=code) | Q(camp2_code__iexact=code)).exists():
             raise forms.ValidationError('รหัสผู้ใช้นี้มีอยู่ในระบบแล้ว')
         return code
 
@@ -140,6 +215,7 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
 STAFF_PERM_FIELDS = [
     'staff_can_view_users', 'staff_can_attendance', 'staff_can_signin_sheet',
     'staff_can_manage_food', 'staff_can_scores', 'staff_can_exam_seating',
+    'staff_can_activities',
 ]
 
 USER_FIELDS = ['camp1_code', 'camp2_code', 'first_name', 'last_name', 'nickname', 'school_name', 'birth_date',
@@ -172,6 +248,7 @@ class UserForm(BootstrapMixin, forms.ModelForm):
                   'year_plus_5', 'role', 'is_active',
                   'staff_can_view_users', 'staff_can_attendance', 'staff_can_signin_sheet',
                   'staff_can_manage_food', 'staff_can_scores', 'staff_can_exam_seating',
+                  'staff_can_activities',
                   'note']
         widgets = {
             'birth_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
@@ -189,7 +266,7 @@ class UserForm(BootstrapMixin, forms.ModelForm):
         if self.instance and self.instance.pk:
             self.fields.pop('password', None)
             self.fields['full_name'].initial = self.instance.get_full_name()
-        self.fields['camp1_code'].help_text = 'Member: รูปแบบ 69DS01 (ใช้เป็น Username ตลอดไป)'
+        self.fields['camp1_code'].help_text = 'ใช้เป็น Username ตลอดไป'
         self.fields['camp2_code'].required = False
         self.fields['school_name'].widget.attrs.setdefault('placeholder', 'เช่น โรงเรียนเทพศิรินทร์')
         self.fields['school_name'].help_text = 'หากไม่ระบุคำว่า "โรงเรียน" นำหน้า ระบบจะเติมให้อัตโนมัติ'
@@ -205,12 +282,14 @@ class UserForm(BootstrapMixin, forms.ModelForm):
         return normalize_school_name(self.cleaned_data.get('school_name'))
 
     def save(self, commit=True):
+        orig_camp1 = (self.instance.camp1_code or '').upper() if (self.instance and self.instance.pk) else ''
         obj = super().save(commit=False)
         fn, ln = split_full_name(self.cleaned_data.get('full_name', ''))
         obj.first_name = fn
         obj.last_name = ln
-        if not obj.camp_center and obj.camp1_code and len(obj.camp1_code) >= 4:
-            center_part = obj.camp1_code[2:4].upper()
+        new_camp1 = (obj.camp1_code or '').upper()
+        if len(new_camp1) >= 4 and (not obj.camp_center or new_camp1[:4] != orig_camp1[:4]):
+            center_part = new_camp1[2:4]
             if center_part in ('DS', 'KM'):
                 obj.camp_center = center_part
         if commit:
@@ -316,6 +395,14 @@ class OpenRoundForm(BootstrapMixin, forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._bootstrap()
+
+    def clean(self):
+        cleaned = super().clean()
+        s_open = cleaned.get('scheduled_open_at')
+        s_close = cleaned.get('scheduled_close_at')
+        if s_open and s_close and s_close <= s_open:
+            raise forms.ValidationError('เวลาปิดอัตโนมัติต้องมากกว่าเวลาเปิดอัตโนมัติ')
+        return cleaned
 
 
 class ExcelUploadForm(BootstrapMixin, forms.Form):

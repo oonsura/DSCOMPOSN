@@ -1,0 +1,767 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Fruit Basket{% endblock %}
+{% block extra_css %}
+<style>
+  .fb-open-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 767.98px) {
+    .fb-open-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .fb-open-basket {
+    position: relative;
+    border-radius: 14px;
+    border: 2px solid #16a34a;
+    background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 78%);
+    padding: 10px 8px;
+    text-align: center;
+    box-shadow: 0 3px 10px rgba(22, 163, 74, 0.12);
+  }
+  .fb-open-basket img {
+    width: 88px;
+    height: 88px;
+    object-fit: contain;
+    display: block;
+    margin: 4px auto;
+  }
+  .fb-hand-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 991.98px) {
+    .fb-hand-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 575.98px) {
+    .fb-hand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .fb-hand-card {
+    position: relative;
+    border-radius: 14px;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    padding: 10px 8px 9px;
+    text-align: center;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.15s ease;
+  }
+  .fb-hand-card:hover:not(.is-disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  }
+  .fb-hand-card.in-open {
+    border-color: #4ade80;
+    background: #f0fdf4;
+  }
+  .fb-hand-card.is-selected {
+    border-color: #2563eb !important;
+    background: #eff6ff !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+  }
+  .fb-hand-card.is-majority {
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45);
+  }
+  .fb-hand-card.is-disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    background: #f8fafc;
+    filter: grayscale(0.65);
+  }
+  .fb-hand-card img {
+    width: 80px;
+    height: 80px;
+    object-fit: contain;
+    display: block;
+    margin: 4px auto;
+  }
+  .fb-qty-pill {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #334155;
+    color: #fff;
+  }
+  .fb-pick-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #fff;
+  }
+  .fb-top20-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 1199.98px) {
+    .fb-top20-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 767.98px) {
+    .fb-top20-grid { grid-template-columns: 1fr; }
+  }
+  .fb-top20-col {
+    border: 1px solid #bbf7d0;
+    border-radius: 10px;
+    background: #fff;
+    overflow: hidden;
+  }
+  .fb-top20-head {
+    background: #ecfdf5;
+    border-bottom: 1px solid #bbf7d0;
+    padding: 6px 10px;
+    font-weight: 700;
+    font-size: 0.78rem;
+    color: #065f46;
+  }
+  .fb-top20-row {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) auto 42px;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 0.8rem;
+  }
+  .fb-top20-row:last-child { border-bottom: 0; }
+  .fb-top20-row.is-rank1 { background: #fef9c3; }
+  .fb-top20-row.is-me { background: #dcfce7; font-weight: 700; }
+  .fb-top20-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fb-top20-score { text-align: right; font-weight: 800; color: #15803d; font-variant-numeric: tabular-nums; }
+  .fb-res-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 991.98px) { .fb-res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 575.98px) { .fb-res-grid { grid-template-columns: 1fr; } }
+  .fb-res-card {
+    border-radius: 12px;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    padding: 10px;
+  }
+  .fb-res-card.status-eliminated { border-color: #ef4444; background: #fef2f2; }
+  .fb-res-card.status-tied_max { border-color: #f59e0b; background: #fffbeb; }
+  .fb-res-card.status-scored { border-color: #22c55e; background: #f0fdf4; }
+  .fb-res-card img { width: 68px; height: 68px; object-fit: contain; }
+  .fb-chat-log {
+    max-height: 185px;
+    overflow-y: auto;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 8px;
+  }
+  .fb-countdown-sec {
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    font-size: 1.05rem;
+  }
+  @keyframes fbCountdownPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35); }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  }
+  .fb-countdown-urgent { animation: fbCountdownPulse 0.9s infinite; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <h4 class="mb-0"><i class="bi bi-basket2-fill me-2 text-success"></i>Fruit Basket (ตะกร้าผลไม้)</h4>
+</div>
+
+{% include 'activities/_fruitbasket_rules.html' with rules_open=False rules_role='student' %}
+
+{% if games %}
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% for g in games %}
+    <a href="?game={{ g.pk }}"
+       class="btn btn-sm {% if active_game and g.pk == active_game.pk %}btn-success fw-bold{% else %}btn-outline-secondary{% endif %}">
+      {{ g.title }}
+      <span class="badge {% if g.status == 'round_open' %}bg-warning text-dark{% elif g.status == 'finished' %}bg-dark{% else %}bg-light text-dark{% endif %} ms-1">
+        {% if g.status == 'finished' %}จบเกม{% else %}R{{ g.current_round }}{% endif %}
+      </span>
+    </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if active_game %}
+<div id="fbStudentRoot"></div>
+{% else %}
+<div class="alert alert-light border text-center py-4">
+  ยังไม่มีเกม Fruit Basket ที่เปิดให้เล่นในขณะนี้
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'activities/activity_common.js' %}"></script>
+{% if active_game %}
+{{ initial_state|json_script:"fbStuInitialState" }}
+<script>
+(function () {
+  var state = JSON.parse(document.getElementById('fbStuInitialState').textContent || 'null');
+  var currentRev = state ? state.revision : 0;
+  var STATE_URL = "{% url 'activities:api_fruitbasket_state' active_game.pk %}";
+  var PLAY_URL = "{% url 'activities:api_fruitbasket_play' active_game.pk %}";
+  var CHAT_URL = "{% url 'activities:api_fruitbasket_team_chat' active_game.pk %}";
+
+  var selectedCards = [];
+  var syncedRoundKey = '';
+  var countdownDeadlineMs = null;
+  var countdownTotalMs = 30000;
+  var countdownExpirePolled = false;
+
+  function syncDraftSelection() {
+    var g = state && state.game;
+    var tbl = state && state.active_table;
+    var me = tbl && tbl.my_participant;
+    var rKey = (g ? g.current_round : 0) + ':' + (g ? g.status : '');
+    if (rKey !== syncedRoundKey) {
+      syncedRoundKey = rKey;
+      selectedCards = (me && me.my_play_cards) ? me.my_play_cards.slice() : [];
+    } else if (!selectedCards.length && me && me.my_play_cards && me.my_play_cards.length) {
+      selectedCards = me.my_play_cards.slice();
+    }
+  }
+  syncDraftSelection();
+
+  function syncCountdownFromState(st) {
+    var g = st && st.game;
+    countdownTotalMs = Math.max(5000, ((g && g.countdown_seconds) || 30) * 1000);
+    if (g && g.status === 'round_open' && g.countdown_active && g.countdown_remaining_ms != null) {
+      countdownDeadlineMs = Date.now() + Math.max(0, Number(g.countdown_remaining_ms));
+      countdownExpirePolled = false;
+    } else {
+      countdownDeadlineMs = null;
+      countdownExpirePolled = false;
+    }
+  }
+  syncCountdownFromState(state);
+
+  function getCookie(name) {
+    var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+    return m ? m.pop() : '';
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fruitImg(url, name, sz) {
+    return '<img src="' + escHtml(url) + '" alt="' + escHtml(name) + '" style="width:' + (sz || 52) + 'px;height:' + (sz || 52) + 'px;object-fit:contain;">';
+  }
+
+  function countInArray(arr, val) {
+    var c = 0;
+    for (var i = 0; i < arr.length; i++) if (arr[i] === val) c++;
+    return c;
+  }
+
+  function postJson(url, payload, onOk) {
+    fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCookie('csrftoken'),
+      },
+      body: JSON.stringify(payload),
+    })
+    .then(function (r) { return r.json().then(function (d) { return {status: r.status, data: d}; }); })
+    .then(function (res) {
+      if (!res.data || !res.data.ok) {
+        alert((res.data && res.data.error) || 'ไม่สามารถบันทึกข้อมูลได้');
+        return;
+      }
+      state = res.data;
+      currentRev = state.revision;
+      syncDraftSelection();
+      syncCountdownFromState(state);
+      if (onOk) onOk();
+      render();
+    })
+    .catch(function () { alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้'); });
+  }
+
+  function renderCountdownHtml() {
+    var g = state && state.game;
+    if (!g || g.status !== 'round_open' || !g.countdown_active || countdownDeadlineMs == null) return '';
+    var remMs = Math.max(0, countdownDeadlineMs - Date.now());
+    var sec = Math.ceil(remMs / 1000);
+    var pct = Math.max(0, Math.min(100, (remMs / countdownTotalMs) * 100));
+    var isUrgent = sec <= 10;
+    return (
+      '<div class="p-2 rounded border mb-3 ' + (isUrgent ? 'border-danger bg-danger bg-opacity-10 text-danger fb-countdown-urgent' : 'border-warning bg-warning bg-opacity-25 text-dark') + '">' +
+        '<div class="small fw-semibold"><i class="bi bi-stopwatch-fill me-1"></i>เหลือเวลา <span class="fb-countdown-sec">' + sec + '</span> วินาที — หากไม่ส่งก่อนหมดเวลาระบบจะสุ่มลงการ์ดให้อัตโนมัติ</div>' +
+        '<div class="progress mt-1" style="height:6px;"><div class="progress-bar ' + (isUrgent ? 'bg-danger' : 'bg-warning') + '" style="width:' + pct.toFixed(1) + '%;transition:width .18s linear;"></div></div>' +
+      '</div>'
+    );
+  }
+
+  function renderOpenBaskets(tbl) {
+    var openHtml = (tbl.open_baskets || []).map(function (b) {
+      return (
+        '<div class="fb-open-basket">' +
+          '<span class="badge bg-success mb-1">+' + b.position_score + ' คะแนน/ใบ</span>' +
+          fruitImg(b.basket_image_url || b.image_url, b.name, 92) +
+          '<div class="fw-bold text-dark mt-1">' + escHtml(b.name) + '</div>' +
+          (b.will_rotate_back ? '<div class="text-warning-emphasis" style="font-size:0.68rem;">↻ จบรอบเลื่อนไปท้าย</div>' : '') +
+        '</div>'
+      );
+    }).join('');
+    var waitBadges = (tbl.waiting_baskets || []).map(function (b) {
+      return '<span class="badge bg-light text-secondary border me-1">' + escHtml(b.emoji + ' ' + b.name) + '</span>';
+    }).join('');
+    return (
+      '<div class="card border-success-subtle mb-3">' +
+        '<div class="card-header bg-light py-2 fw-bold small text-success">' +
+          '<i class="bi bi-basket-fill me-1"></i>4 ตะกร้าผลไม้ที่เปิดในรอบนี้' +
+        '</div>' +
+        '<div class="card-body p-2">' +
+          '<div class="fb-open-grid mb-2">' + openHtml + '</div>' +
+          '<div class="small text-muted">ตะกร้าถัดไปในคิว: ' + waitBadges + '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderHandSection(tbl, g) {
+    var me = tbl.my_participant;
+    if (!me) {
+      return '<div class="alert alert-warning">คุณยังไม่มีรายชื่อในเกมนี้ (หากเป็นโหมดกลุ่ม กรุณาตรวจสอบว่าเข้ากลุ่มแล้ว)</div>';
+    }
+    var req = me.requirements || {};
+    var isOpen = (g.status === 'round_open' && req.needed > 0);
+    var isTeamMode = (g.mode === 'group_team');
+    var team = me.team;
+    var majoritySet = {};
+    if (team && team.majority_cards) {
+      team.majority_cards.forEach(function (k) { majoritySet[k] = true; });
+    }
+
+    var instruction = '';
+    if (g.status === 'waiting') {
+      instruction = '<div class="alert alert-info py-2 mb-3"><i class="bi bi-clock me-1"></i>รอครูเปิดรับการ์ดรอบที่ 1</div>';
+    } else if (g.status === 'finished' || req.remaining_total <= 0) {
+      instruction = '<div class="alert alert-secondary py-2 mb-3"><i class="bi bi-check2-all me-1"></i>การ์ดในมือหมดแล้ว!</div>';
+    } else if (g.status === 'round_closed') {
+      instruction = '<div class="alert alert-info py-2 mb-3"><i class="bi bi-pause-circle me-1"></i>ปิดรอบที่ ' + g.current_round + ' แล้ว — รอครูเปิดรอบถัดไป</div>';
+    } else if (req.is_pure_discard) {
+      instruction = '<div class="alert alert-warning py-2 mb-3"><i class="bi bi-trash3-fill me-1"></i><strong>โหมดเลือกทิ้งการ์ด (0 คะแนน):</strong> คุณไม่มีผลไม้ใน 4 ตะกร้ารอบนี้บนมือ กรุณาเลือกทิ้งการ์ด <strong>' + req.needed + '</strong> ใบ (ไม่นับรวมแข่งยอดตะกร้า)</div>';
+    } else if (req.must_discard) {
+      instruction = '<div class="alert alert-warning py-2 mb-3"><i class="bi bi-info-circle-fill me-1"></i>รอบนี้ต้องเลือกจาก <strong>4 ตะกร้า ' + req.req_open + ' ใบ</strong> + เลือกทิ้งนอก 4 ตะกร้าอีก <strong>' + req.req_discard + ' ใบ</strong> (รวม ' + req.needed + ' ใบ)</div>';
+    } else {
+      instruction = '<div class="alert alert-success py-2 mb-3"><i class="bi bi-hand-index-thumb-fill me-1"></i>' + (isTeamMode ? ('เลือกโหวตการ์ดให้ทีม <strong>' + req.needed + ' ใบ</strong> (คลิกซ้ำที่ใบเดิมได้หากเหลือ 2 ใบ)') : ('เลือกการ์ดจาก 4 ตะกร้ารอบนี้ <strong>' + req.needed + ' ใบ</strong>')) + '</div>';
+    }
+
+    var cardsHtml = (me.hand_cards || []).map(function (c) {
+      var pickCnt = countInArray(selectedCards, c.key);
+      var canPickDiscard = req.req_discard > 0;
+      var selectable = isOpen && c.qty > 0 && (c.in_open_baskets || canPickDiscard);
+      var cls = 'fb-hand-card';
+      if (c.in_open_baskets && c.qty > 0) cls += ' in-open';
+      if (pickCnt > 0) cls += ' is-selected';
+      if (isTeamMode && majoritySet[c.key] && g.status === 'round_open') cls += ' is-majority';
+      if (!selectable && pickCnt === 0) cls += ' is-disabled';
+
+      var voteMeta = '';
+      if (isTeamMode && team && team.fruit_votes && team.fruit_votes[c.key]) {
+        var fv = team.fruit_votes[c.key];
+        if (fv.total_votes > 0) {
+          var vNames = (fv.slot1_voters || []).concat(fv.slot2_voters || []);
+          voteMeta = '<div class="mt-1 badge bg-warning-subtle text-dark border text-wrap" style="font-size:0.65rem;">โหวต ' + fv.total_votes + ' (' + escHtml(vNames.join(',')) + ')</div>';
+        }
+      }
+
+      return (
+        '<div class="' + cls + ' js-fb-card" data-fruit="' + escHtml(c.key) + '" data-qty="' + c.qty + '" data-inopen="' + (c.in_open_baskets ? '1' : '0') + '" data-selectable="' + (selectable ? '1' : '0') + '">' +
+          (pickCnt > 0 ? '<span class="fb-pick-badge">เลือก ×' + pickCnt + '</span>' : '') +
+          '<span class="fb-qty-pill">' + (c.qty > 0 ? ('เหลือ ' + c.qty) : 'หมด') + '</span>' +
+          fruitImg(c.image_url, c.name, 80) +
+          '<div class="fw-bold text-dark mt-1">' + escHtml(c.name) + '</div>' +
+          (c.in_open_baskets ? '<div class="text-success fw-bold" style="font-size:0.7rem;">ใน 4 ตะกร้า (+' + c.position_score + ')</div>' : '<div class="text-muted" style="font-size:0.68rem;">นอก 4 ตะกร้า (0)</div>') +
+          voteMeta +
+        '</div>'
+      );
+    }).join('');
+
+    var submitBar = '';
+    if (isOpen) {
+      var selSummary = selectedCards.map(function (k) {
+        var f = (state.fruits || []).find(function (x) { return x.key === k; });
+        return f ? (f.emoji + ' ' + f.name) : k;
+      }).join(' + ');
+      var savedSummary = (me.my_play_cards || []).map(function (k) {
+        var f = (state.fruits || []).find(function (x) { return x.key === k; });
+        return f ? (f.emoji + ' ' + f.name) : k;
+      }).join(' + ');
+      submitBar =
+        '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 p-2 rounded bg-light border">' +
+          '<div class="small">' +
+            '<strong>เลือกไว้:</strong> ' + (selSummary ? ('<span class="text-primary fw-bold">' + escHtml(selSummary) + '</span>') : '<span class="text-muted">ยังไม่ได้เลือก</span>') +
+            (me.has_submitted ? (' · <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill"></i> ' + (isTeamMode ? 'โหวตแล้ว: ' : 'ส่งแล้ว: ') + escHtml(savedSummary) + '</span>') : '') +
+          '</div>' +
+          '<div class="d-flex gap-2">' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="btnFbClearSel"' + (selectedCards.length ? '' : ' disabled') + '>ล้างที่เลือก</button>' +
+            '<button type="button" class="btn btn-sm btn-primary fw-bold" id="btnFbSubmitSel"' + (selectedCards.length === req.needed ? '' : ' disabled') + '>' +
+              '<i class="bi bi-send-fill me-1"></i>' + (isTeamMode ? 'ยืนยันโหวตให้ทีม' : (me.has_submitted ? 'เปลี่ยนการ์ดที่ลง' : 'ยืนยันลงการ์ด')) +
+            '</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    var teamPanel = '';
+    if (isTeamMode && team) {
+      var majNames = (team.majority_cards || []).map(function (k) {
+        var f = (state.fruits || []).find(function (x) { return x.key === k; });
+        return f ? (f.emoji + ' ' + f.name) : k;
+      }).join(' + ');
+      var memberPills = (team.members || []).map(function (m) {
+        return '<span class="badge ' + (m.voted ? 'bg-success' : 'bg-secondary-subtle text-dark border') + ' me-1 mb-1">' + escHtml(m.code) + (m.voted ? ' ✓' : '') + '</span>';
+      }).join('');
+      var sigBtns = (team.quick_signals || []).map(function (sig) {
+        return '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 js-fb-signal" data-msg="' + escHtml(sig) + '">' + escHtml(sig) + '</button>';
+      }).join('');
+      var msgHtml = (team.messages || []).map(function (msg) {
+        return '<div class="small mb-1">' + (msg.is_signal ? '<span class="badge bg-warning text-dark me-1">สัญญาณ</span>' : '') + '<strong class="' + (msg.is_me ? 'text-primary' : 'text-dark') + '">' + escHtml(msg.code) + ':</strong> ' + escHtml(msg.message) + ' <span class="text-muted" style="font-size:0.68rem;">' + escHtml(msg.time) + '</span></div>';
+      }).join('') || '<div class="text-muted small text-center py-2">ยังไม่มีข้อความวางแผนในทีม</div>';
+
+      teamPanel =
+        '<div class="card border-warning mt-3">' +
+          '<div class="card-header bg-warning bg-opacity-10 py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+            '<span class="fw-bold text-dark"><i class="bi bi-people-fill text-warning me-1"></i>กระดานร่วมมือทีม: ' + escHtml(team.group_name) + ' (' + team.voted_members_count + '/' + team.total_members_count + ' คนโหวตแล้ว)</span>' +
+            '<span class="badge bg-warning text-dark">เสียงข้างมากทีมตอนนี้: ' + (majNames ? escHtml(majNames) : 'รอคนโหวต') + (team.has_vote_tie ? ' (มีคะแนนเสมอ)' : '') + '</span>' +
+          '</div>' +
+          '<div class="card-body p-2">' +
+            '<div class="mb-2">' + memberPills + '</div>' +
+            '<div class="mb-2 d-flex flex-wrap gap-1">' + sigBtns + '</div>' +
+            '<div class="fb-chat-log mb-2" id="fbTeamChatLog">' + msgHtml + '</div>' +
+            '<form id="fbTeamChatForm" class="input-group input-group-sm">' +
+              '<input type="text" id="fbTeamChatInput" class="form-control" maxlength="100" placeholder="พิมพ์วางแผนกับเพื่อนร่วมทีม (เห็นเฉพาะในทีม)...">' +
+              '<button class="btn btn-primary" type="submit"><i class="bi bi-chat-dots-fill me-1"></i>ส่ง</button>' +
+            '</form>' +
+          '</div>' +
+        '</div>';
+    }
+
+    return (
+      '<div class="card border-primary-subtle mb-3">' +
+        '<div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">' +
+          '<span class="fw-bold text-dark"><i class="bi bi-suit-heart-fill text-danger me-1"></i>การ์ดบนมือ (' + (isTeamMode ? 'มือร่วมทีม' : 'มือของคุณ') + ' · เหลือ ' + req.remaining_total + ' ใบ)</span>' +
+          '<span class="small">' + (me.rank ? ('อันดับ #' + me.rank + ' · ') : '') + 'คะแนนรวม: <strong class="text-success fs-6">' + me.total_score + '</strong></span>' +
+        '</div>' +
+        '<div class="card-body p-2">' +
+          instruction +
+          '<div class="fb-hand-grid">' + cardsHtml + '</div>' +
+          submitBar +
+          teamPanel +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderLatestResult(tbl) {
+    var r = tbl.latest_round;
+    if (!r) return '';
+    var banner = '';
+    if (r.is_tie) {
+      banner = '<div class="alert alert-warning py-2 px-3 mb-2"><strong>รอบที่ ' + r.round + ' ยอดสูงสุดเสมอกัน!</strong> คืนการ์ดรอบนี้กลับเข้ามือทุกคน (0 คะแนน) และเลื่อน 2 ตะกร้าไปต่อท้ายแล้ว</div>';
+    } else if (r.eliminated_fruit) {
+      var eb = (r.baskets || []).find(function (b) { return b.status === 'eliminated'; });
+      banner = '<div class="alert alert-info py-2 px-3 mb-2"><strong>ผลรอบที่ ' + r.round + ':</strong> ตะกร้า <strong>' + escHtml(eb ? (eb.emoji + ' ' + eb.name) : r.eliminated_fruit) + '</strong> มีใบมากที่สุด (' + (eb ? eb.count : '') + ' ใบ) → ถูกคัดออก (0 คะแนน)</div>';
+    } else {
+      banner = '<div class="alert alert-secondary py-2 px-3 mb-2"><strong>ผลรอบที่ ' + r.round + ':</strong> ไม่มีใบลงใน 4 ตะกร้า</div>';
+    }
+
+    var cards = (r.baskets || []).map(function (b) {
+      var statusTxt = b.status === 'eliminated'
+        ? '<span class="badge bg-danger">คัดออก (0)</span>'
+        : (b.status === 'tied_max'
+          ? '<span class="badge bg-warning text-dark">เสมอ (คืนการ์ด)</span>'
+          : (b.status === 'scored'
+            ? '<span class="badge bg-success">' + b.count + ' × ' + b.position_score + ' = +' + b.per_card_score + '</span>'
+            : '<span class="badge bg-light text-muted border">' + b.count + ' ใบ</span>'));
+      return (
+        '<div class="fb-res-card status-' + escHtml(b.status) + ' text-center">' +
+          fruitImg(b.basket_image_url || b.image_url, b.name, 72) +
+          '<div class="fw-bold small mt-1">' + escHtml(b.name) + ' (+' + b.position_score + ')</div>' +
+          '<div class="mt-1">' + statusTxt + '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    return '<div class="mb-3">' + banner + '<div class="fb-res-grid">' + cards + '</div></div>';
+  }
+
+  function renderTop20(tbl, g) {
+    if (!tbl.has_completed_round) return '';
+    if (state.scoreboard_hidden) {
+      return '<div class="alert alert-light border text-center small">ครูซ่อนตารางคะแนนรวมชั่วคราว</div>';
+    }
+    var cols = tbl.top20_columns || [];
+    if (!(tbl.leaderboard || []).length) {
+      return (
+        '<div class="card border-success mb-3">' +
+          '<div class="card-header bg-success bg-opacity-10 py-2 fw-bold text-success">' +
+            '<i class="bi bi-trophy-fill text-warning me-1"></i>TOP 20 ผู้เล่น / ทีม (4 คอลัมน์ × 5 คน)' +
+          '</div>' +
+          '<div class="card-body py-3 text-center text-muted small">ยังไม่มีผู้ที่ได้คะแนน (ผู้ที่ได้ 0 คะแนนจะไม่แสดงในตาราง)</div>' +
+        '</div>'
+      );
+    }
+    var colHtml = cols.map(function (col) {
+      var rows = (col.rows || []).length ? col.rows.map(function (row) {
+        var rk = row.rank === 1 ? '🥇' : (row.rank === 2 ? '🥈' : (row.rank === 3 ? '🥉' : ('#' + row.rank)));
+        return (
+          '<div class="fb-top20-row ' + (row.is_me ? 'is-me' : (row.rank === 1 && row.total_score > 0 ? 'is-rank1' : '')) + '">' +
+            '<span class="fw-bold text-center">' + rk + '</span>' +
+            '<div class="fb-top20-name">' + escHtml(row.code) + (row.is_me ? ' <span class="badge bg-success" style="font-size:0.6rem;">เรา</span>' : '') + '</div>' +
+            '<div>' + (row.last_round_points > 0 ? '<span class="badge bg-success-subtle text-success-emphasis" style="font-size:0.65rem;">+' + row.last_round_points + '</span>' : '') + '</div>' +
+            '<div class="fb-top20-score">' + row.total_score + '</div>' +
+          '</div>'
+        );
+      }).join('') : '<div class="text-center text-muted small py-3">—</div>';
+      return '<div class="fb-top20-col"><div class="fb-top20-head">' + escHtml(col.range_label) + '</div>' + rows + '</div>';
+    }).join('');
+
+    return (
+      '<div class="card border-success mb-3">' +
+        '<div class="card-header bg-success bg-opacity-10 py-2 fw-bold text-success">' +
+          '<i class="bi bi-trophy-fill text-warning me-1"></i>TOP 20 ผู้เล่น / ทีม (4 คอลัมน์ × 5 คน)' + (g.status === 'finished' ? ' — สรุปผลคะแนนรวม!' : '') +
+        '</div>' +
+        '<div class="card-body p-2"><div class="fb-top20-grid">' + colHtml + '</div></div>' +
+      '</div>'
+    );
+  }
+
+  function renderRoomChat(tbl) {
+    var rc = tbl.room_chat;
+    if (!rc) return '';
+    var sigBtns = rc.can_send
+      ? (rc.quick_signals || []).map(function (sig) {
+          return '<button type="button" class="btn btn-sm btn-outline-info text-dark py-0 px-2 js-fb-banter" data-msg="' + escHtml(sig) + '">' + escHtml(sig) + '</button>';
+        }).join('')
+      : '';
+    var msgHtml = (rc.messages || []).map(function (msg) {
+      var nick = msg.nickname ? (' (' + msg.nickname + ')') : '';
+      return '<div class="small mb-1">' +
+        (msg.is_signal ? '<span class="badge bg-info text-dark me-1">ปั่น</span>' : '') +
+        '<strong class="' + (msg.is_me ? 'text-primary' : 'text-dark') + '">' + escHtml(msg.code + nick) + ':</strong> ' + escHtml(msg.message) +
+        ' <span class="text-muted" style="font-size:0.68rem;">' + escHtml(msg.time) + '</span></div>';
+    }).join('') || '<div class="text-muted small text-center py-2">ยังไม่มีข้อความ — พิมพ์ปั่นเพื่อนได้เลย!</div>';
+    var inputHtml = rc.can_send
+      ? (
+        '<form id="fbRoomChatForm" class="input-group input-group-sm">' +
+          '<input type="text" id="fbRoomChatInput" class="form-control" maxlength="100" placeholder="พิมพ์ข้อความปั่น / พูดคุย...">' +
+          '<button class="btn btn-info text-dark fw-semibold" type="submit"><i class="bi bi-send-fill me-1"></i>ส่ง</button>' +
+        '</form>'
+      )
+      : '<div class="text-muted small">เกมจบแล้ว (อ่านแชทอย่างเดียว)</div>';
+
+    return (
+      '<div class="card border-info mb-3">' +
+        '<div class="card-header bg-info bg-opacity-10 py-2 fw-bold text-dark">' +
+          '<i class="bi bi-chat-square-quote-fill text-info me-1"></i>' + escHtml(rc.title) +
+        '</div>' +
+        '<div class="card-body p-2">' +
+          (sigBtns ? '<div class="mb-2 d-flex flex-wrap gap-1">' + sigBtns + '</div>' : '') +
+          '<div class="fb-chat-log mb-2" id="fbRoomChatLog">' + msgHtml + '</div>' +
+          inputHtml +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function render() {
+    var root = document.getElementById('fbStudentRoot');
+    if (!root || !state || !state.game) return;
+    var g = state.game;
+    var tbl = state.active_table;
+    if (g.status === 'waiting') {
+      root.innerHTML = '<div class="alert alert-info py-3"><i class="bi bi-hourglass-split me-2"></i><strong>รอครูเปิดรับการ์ดรอบที่ 1</strong> (คุณเข้าสู่ระบบพร้อมเล่นเกมนี้แล้ว กรุณารอสักครู่...)</div>';
+      return;
+    }
+    if (state.waiting_next_game) {
+      root.innerHTML = '<div class="alert alert-warning py-3 text-dark"><i class="bi bi-hourglass-split me-2"></i><strong>เกมนี้เริ่มไปแล้ว</strong> คุณไม่ได้เข้าสู่ระบบตั้งแต่ต้นเกม กรุณารอเกมรอบถัดไป</div>';
+      return;
+    }
+    if (!tbl) {
+      root.innerHTML = '<div class="alert alert-warning">คุณยังไม่มีชื่อในกระดานของเกมนี้ (หากเล่นแบบกลุ่ม กรุณาตรวจสอบการจับกลุ่ม)</div>';
+      return;
+    }
+
+    // เก็บข้อความแชทที่พิมพ์ค้างไว้ก่อน re-render (ทั้งแชททีมและแชทห้อง/กลุ่ม)
+    var oldChatInput = document.getElementById('fbTeamChatInput');
+    var draftChat = oldChatInput ? oldChatInput.value : '';
+    var chatFocused = oldChatInput && (document.activeElement === oldChatInput);
+    var oldRoomChatInput = document.getElementById('fbRoomChatInput');
+    var draftRoomChat = oldRoomChatInput ? oldRoomChatInput.value : '';
+    var roomChatFocused = oldRoomChatInput && (document.activeElement === oldRoomChatInput);
+
+    var header =
+      '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">' +
+        '<div>' +
+          '<span class="badge bg-info text-dark me-1">' + escHtml(g.mode_label) + '</span>' +
+          '<span class="badge bg-primary me-1">' + (g.status === 'finished' ? 'จบเกมแล้ว' : ('รอบที่ ' + g.current_round)) + '</span>' +
+          '<span class="badge bg-secondary">' + escHtml(g.status_label) + '</span>' +
+        '</div>' +
+      '</div>';
+
+    root.innerHTML =
+      header +
+      '<div id="fbStudentCountdownWrap">' + renderCountdownHtml() + '</div>' +
+      renderOpenBaskets(tbl) +
+      renderHandSection(tbl, g) +
+      renderRoomChat(tbl) +
+      (g.status !== 'round_open' ? renderLatestResult(tbl) : '') +
+      renderTop20(tbl, g);
+
+    // ผูก event การเลือกการ์ด
+    var me = tbl.my_participant;
+    if (me && g.status === 'round_open') {
+      var req = me.requirements || {};
+      var needed = req.needed || 1;
+      root.querySelectorAll('.js-fb-card').forEach(function (el) {
+        el.addEventListener('click', function () {
+          var fk = el.getAttribute('data-fruit');
+          var qty = parseInt(el.getAttribute('data-qty'), 10) || 0;
+          var selectable = el.getAttribute('data-selectable') === '1';
+          if (!selectable) return;
+
+          if (needed === 1) {
+            selectedCards = [fk];
+          } else {
+            var inOpen = el.getAttribute('data-inopen') === '1';
+            var openSet = {};
+            (me.hand_cards || []).forEach(function (hc) { if (hc.in_open_baskets) openSet[hc.key] = true; });
+            var quota = inOpen ? (req.req_open || 0) : (req.req_discard || 0);
+            var maxForThis = Math.min(qty, quota);
+            var curCnt = countInArray(selectedCards, fk);
+            if (curCnt >= maxForThis && curCnt > 0) {
+              var rmIdx = selectedCards.lastIndexOf(fk);
+              if (rmIdx >= 0) selectedCards.splice(rmIdx, 1);
+            } else if (maxForThis > 0) {
+              var catCnt = selectedCards.filter(function (x) { return (!!openSet[x]) === inOpen; }).length;
+              if (catCnt >= quota) {
+                var dropIdx = selectedCards.findIndex(function (x) { return (!!openSet[x]) === inOpen; });
+                if (dropIdx >= 0) selectedCards.splice(dropIdx, 1);
+              }
+              selectedCards.push(fk);
+            }
+          }
+          render();
+        });
+      });
+
+      var btnClear = document.getElementById('btnFbClearSel');
+      if (btnClear) {
+        btnClear.addEventListener('click', function () { selectedCards = []; render(); });
+      }
+      var btnSubmit = document.getElementById('btnFbSubmitSel');
+      if (btnSubmit) {
+        btnSubmit.addEventListener('click', function () {
+          postJson(PLAY_URL, {cards: selectedCards});
+        });
+      }
+    }
+
+    // ผูก event แชท/สัญญาณทีม
+    root.querySelectorAll('.js-fb-signal').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        postJson(CHAT_URL, {message: btn.getAttribute('data-msg'), is_signal: true});
+      });
+    });
+    var chatForm = document.getElementById('fbTeamChatForm');
+    var chatInp = document.getElementById('fbTeamChatInput');
+    if (chatInp && draftChat) {
+      chatInp.value = draftChat;
+      if (chatFocused) chatInp.focus();
+    }
+    var chatLog = document.getElementById('fbTeamChatLog');
+    if (chatLog) chatLog.scrollTop = chatLog.scrollHeight;
+    if (chatForm && chatInp) {
+      chatForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var msg = (chatInp.value || '').trim();
+        if (!msg) return;
+        postJson(CHAT_URL, {message: msg, is_signal: false}, function () {
+          chatInp.value = '';
+        });
+      });
+    }
+
+    // ผูก event แชทปั่น/พูดคุย (โหมดเดี่ยวทั้งห้อง / โหมดกลุ่มเฉพาะกลุ่ม)
+    root.querySelectorAll('.js-fb-banter').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        postJson(CHAT_URL, {message: btn.getAttribute('data-msg'), is_signal: true});
+      });
+    });
+    var roomChatForm = document.getElementById('fbRoomChatForm');
+    var roomChatInp = document.getElementById('fbRoomChatInput');
+    if (roomChatInp && draftRoomChat) {
+      roomChatInp.value = draftRoomChat;
+      if (roomChatFocused) roomChatInp.focus();
+    }
+    var roomChatLog = document.getElementById('fbRoomChatLog');
+    if (roomChatLog) roomChatLog.scrollTop = roomChatLog.scrollHeight;
+    if (roomChatForm && roomChatInp) {
+      roomChatForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var msg = (roomChatInp.value || '').trim();
+        if (!msg) return;
+        postJson(CHAT_URL, {message: msg, is_signal: false}, function () {
+          roomChatInp.value = '';
+        });
+      });
+    }
+  }
+
+  function tickCountdown() {
+    var wrap = document.getElementById('fbStudentCountdownWrap');
+    if (!wrap) return;
+    wrap.innerHTML = renderCountdownHtml();
+    if (countdownDeadlineMs != null && Date.now() >= countdownDeadlineMs && !countdownExpirePolled) {
+      countdownExpirePolled = true;
+      fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.ok && !d.unchanged) { state = d; currentRev = d.revision; syncDraftSelection(); syncCountdownFromState(state); render(); }
+        }).catch(function () {});
+    }
+  }
+
+  render();
+  setInterval(tickCountdown, 250);
+  setInterval(function () {
+    if (document.hidden) return;
+    fetch(STATE_URL + '?rev=' + encodeURIComponent(currentRev), {credentials: 'same-origin'})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d && d.ok && !d.unchanged) {
+          state = d;
+          currentRev = d.revision;
+          syncDraftSelection();
+          syncCountdownFromState(state);
+          render();
+        }
+      }).catch(function () {});
+  }, 2400);
+})();
+</script>
+{% endif %}
+{% endblock %}

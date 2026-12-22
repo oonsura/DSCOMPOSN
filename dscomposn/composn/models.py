@@ -150,7 +150,7 @@ class UserManager(BaseUserManager):
         return self.create_user(camp1_code, password or settings.DEFAULT_ADMIN_PASSWORD, **extra_fields)
 
     def get_by_natural_key(self, username):
-        # รองรับการเข้าสู่ระบบด้วยรหัสค่าย 1 (camp1_code) หรือรหัสค่าย 2 (camp2_code) แบบไม่สนตัวพิมพ์เล็ก-ใหญ่
+        # รองรับการเข้าสู่ระบบด้วยรหัสค่าย 1 (camp1_code), รหัสค่าย 2 (camp2_code) หรือรหัสสอบ (exam_code)
         username = (username or '').strip()
         if not username:
             raise self.model.DoesNotExist
@@ -165,7 +165,12 @@ class UserManager(BaseUserManager):
         try:
             return self.get(camp2_code=username.upper())
         except self.model.DoesNotExist:
+            pass
+        try:
             return self.get(camp2_code__iexact=username)
+        except self.model.DoesNotExist:
+            pass
+        return self.get(exam_code__iexact=username)
 
 
 class User(AbstractBaseUser, PermissionsMixin):
@@ -179,7 +184,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     ]
     CENTER_CHOICES = [('DS', 'ศูนย์ DS'), ('KM', 'ศูนย์ KM')]
 
-    camp1_code = models.CharField('รหัสค่าย 1', max_length=10, unique=True)
+    camp1_code = models.CharField('รหัสค่าย 1', max_length=32, unique=True)
+    exam_code = models.CharField('รหัสสอบ', max_length=30, null=True, blank=True, unique=True, db_index=True)
     camp2_code = models.CharField('รหัสค่าย 2', max_length=10, null=True, blank=True, unique=True,
                                   validators=[camp_code_validator])
     first_name = models.CharField('ชื่อ', max_length=150, blank=True)
@@ -197,6 +203,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     year_plus_5 = models.CharField('ระดับชั้น +5 ปี', max_length=30, blank=True)
     role = models.CharField('บทบาท', max_length=10, choices=ROLE_CHOICES, default=ROLE_MEMBER, db_index=True)
     is_first_login = models.BooleanField('ต้องเปลี่ยนรหัสผ่านครั้งแรก', default=True)
+    has_seen_camp1_rules = models.BooleanField('รับทราบประกาศข้อกำหนดค่าย 1 แล้ว', default=False)
     is_active = models.BooleanField('เปิดใช้งาน', default=True)
     student_phone = models.CharField('เบอร์โทรนักเรียน', max_length=30, blank=True)
     parent_phone = models.CharField('เบอร์โทรผู้ปกครอง', max_length=30, blank=True)
@@ -206,12 +213,13 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_muslim = models.BooleanField('ศาสนาอิสลาม', default=False)
     profile_photo = models.ImageField('รูปภาพประจำตัว', upload_to='profiles/', null=True, blank=True)
     # สิทธิ์รายบุคคลสำหรับเจ้าหน้าที่ (Staff) — Admin มีสิทธิ์ทั้งหมดโดยอัตโนมัติ
-    staff_can_view_users = models.BooleanField('ผู้ใช้ (นักเรียน/สมาชิก) — ดูอย่างเดียว', default=False)
+    staff_can_view_users = models.BooleanField('นักเรียน — ดูอย่างเดียว', default=False)
     staff_can_attendance = models.BooleanField('บันทึกเวลาเรียน', default=True)
     staff_can_signin_sheet = models.BooleanField('แบบลงชื่อ', default=True)
     staff_can_manage_food = models.BooleanField('รายการอาหาร / แบบสอบถาม', default=True)
     staff_can_scores = models.BooleanField('บันทึกคะแนน / การประกาศผล', default=True)
     staff_can_exam_seating = models.BooleanField('จัดที่นั่งสอบ', default=False)
+    staff_can_activities = models.BooleanField('กิจกรรม (จับกลุ่ม / เกม)', default=False)
     note = models.TextField('หมายเหตุ', blank=True)
     current_session_key = models.CharField(max_length=64, blank=True, editable=False)
     created_at = models.DateTimeField('สร้างเมื่อ', auto_now_add=True)
@@ -228,25 +236,54 @@ class User(AbstractBaseUser, PermissionsMixin):
         ordering = ['camp1_code']
 
     def __str__(self):
-        return f'{self.camp1_code} {self.get_full_name()}'.strip()
+        return f'{self.display_code} {self.get_full_name()}'.strip()
+
+    @property
+    def has_camp1_code(self):
+        return bool(self.camp1_code and re.match(CAMP_CODE_REGEX, str(self.camp1_code).strip().upper()))
+
+    @property
+    def display_code(self):
+        if self.role != self.ROLE_MEMBER:
+            return self.camp1_code
+        if self.has_camp1_code:
+            return self.camp1_code
+        return self.exam_code or self.camp1_code
+
+    @property
+    def can_be_deleted(self):
+        if self.role != self.ROLE_MEMBER:
+            return True
+        return not (self.has_camp1_code or bool(self.camp2_code))
 
     # ---------- Validation ----------
     def clean(self):
         super().clean()
         if self.camp1_code:
             self.camp1_code = self.camp1_code.strip()
+        self.exam_code = (self.exam_code or '').strip().upper() or None
         if self.camp2_code:
             self.camp2_code = self.camp2_code.strip().upper()
         else:
             self.camp2_code = None
         if self.role == self.ROLE_MEMBER:
             self.camp1_code = (self.camp1_code or '').upper()
-            if not re.match(CAMP_CODE_REGEX, self.camp1_code):
+            is_exam_placeholder = bool(self.exam_code and self.camp1_code.startswith('EX-'))
+            if not is_exam_placeholder and not re.match(CAMP_CODE_REGEX, self.camp1_code):
                 raise ValidationError({'camp1_code': camp_code_validator.message})
         errors = {}
-        # รหัสค่ายต้อง Unique ทั้งระบบ (ข้ามคอลัมน์ camp1/camp2 ด้วย)
+        # รหัสค่ายและรหัสสอบต้อง Unique ทั้งระบบ
+        if self.camp1_code and User.objects.exclude(pk=self.pk).filter(camp1_code__iexact=self.camp1_code).exists():
+            errors['camp1_code'] = 'รหัสผู้ใช้นี้มีอยู่ในระบบแล้ว'
         if self.camp1_code and User.objects.exclude(pk=self.pk).filter(camp2_code__iexact=self.camp1_code).exists():
             errors['camp1_code'] = 'รหัสนี้ถูกใช้เป็นรหัสค่าย 2 ของผู้ใช้อื่นแล้ว'
+        if self.exam_code:
+            if User.objects.exclude(pk=self.pk).filter(exam_code__iexact=self.exam_code).exists():
+                errors['exam_code'] = 'รหัสสอบนี้มีอยู่ในระบบแล้ว'
+            elif User.objects.exclude(pk=self.pk).filter(
+                Q(camp1_code__iexact=self.exam_code) | Q(camp2_code__iexact=self.exam_code)
+            ).exists():
+                errors['exam_code'] = 'รหัสสอบนี้ซ้ำกับรหัสค่ายของผู้ใช้อื่นในระบบ'
         if self.camp2_code:
             if self.camp2_code == self.camp1_code:
                 errors['camp2_code'] = 'รหัสค่าย 2 ต้องไม่ซ้ำกับรหัสค่าย 1'
@@ -256,10 +293,12 @@ class User(AbstractBaseUser, PermissionsMixin):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
-        # camp2_code ว่าง ต้องเก็บเป็น NULL เพื่อไม่ชน unique
+        # camp2_code / exam_code ว่าง ต้องเก็บเป็น NULL เพื่อไม่ชน unique
         self.camp2_code = (self.camp2_code or '').strip().upper() or None
+        self.exam_code = (self.exam_code or '').strip().upper() or None
         if self.role == self.ROLE_MEMBER and self.camp1_code:
             self.camp1_code = self.camp1_code.strip().upper()
+        self.is_superuser = (self.role == self.ROLE_ADMIN)
         if self.school_name:
             self.school_name = normalize_school_name(self.school_name)
         if self.profile_photo and not getattr(self.profile_photo, '_committed', True):
@@ -334,6 +373,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     def can_exam_seating(self):
         return self.has_staff_perm('staff_can_exam_seating')
 
+    @property
+    def can_activities(self):
+        return self.has_staff_perm('staff_can_activities')
+
     def staff_permission_labels(self):
         """คืนรายการชื่อสิทธิ์ของ Staff ที่เปิดใช้งาน"""
         if self.role == self.ROLE_ADMIN:
@@ -342,7 +385,7 @@ class User(AbstractBaseUser, PermissionsMixin):
             return []
         items = []
         if self.staff_can_view_users:
-            items.append('ผู้ใช้ (นักเรียน/สมาชิก)')
+            items.append('นักเรียน')
         if self.staff_can_attendance:
             items.append('บันทึกเวลาเรียน')
         if self.staff_can_signin_sheet:
@@ -353,6 +396,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             items.append('บันทึกคะแนน')
         if self.staff_can_exam_seating:
             items.append('จัดที่นั่งสอบ')
+        if self.staff_can_activities:
+            items.append('กิจกรรม (จับกลุ่ม / เกม)')
         return items
 
     @property
@@ -433,6 +478,44 @@ DASHBOARD_WIDGET_CHOICES = [
     ('recent_logs', 'กิจกรรมล่าสุด (Audit Log)'),
 ]
 DEFAULT_DASHBOARD_WIDGETS = [k for k, _ in DASHBOARD_WIDGET_CHOICES]
+
+DASHBOARD_WIDGET_GROUPS = [
+    {
+        'key': 'control',
+        'label': 'ควบคุมระบบและภาพรวม',
+        'color': 'primary',
+        'icon': 'bi-toggles',
+        'widgets': ['quick_toggles', 'kpi_overview'],
+    },
+    {
+        'key': 'academic',
+        'label': 'นักเรียน การอบรม และคะแนน',
+        'color': 'success',
+        'icon': 'bi-mortarboard-fill',
+        'widgets': ['student_summary', 'attendance_summary', 'scores_certificates'],
+    },
+    {
+        'key': 'rights',
+        'label': 'การใช้สิทธิ์ และคำขอ',
+        'color': 'warning',
+        'icon': 'bi-award-fill',
+        'widgets': ['rights_summary', 'school_requests'],
+    },
+    {
+        'key': 'operations',
+        'label': 'อาหาร แบบสอบถาม และประวัติระบบ',
+        'color': 'info',
+        'icon': 'bi-activity',
+        'widgets': ['food_orders', 'survey_summary', 'recent_logs'],
+    },
+]
+
+DASHBOARD_PRESETS = [
+    ('all', 'แสดงทั้งหมด', 'bi-grid-fill', list(DEFAULT_DASHBOARD_WIDGETS)),
+    ('control', 'ควบคุมระบบ', 'bi-sliders', ['quick_toggles', 'kpi_overview', 'school_requests']),
+    ('academic', 'วิชาการ / คะแนน', 'bi-clipboard2-data', ['kpi_overview', 'student_summary', 'attendance_summary', 'scores_certificates']),
+    ('daily', 'งานประจำวัน', 'bi-calendar2-check', ['quick_toggles', 'attendance_summary', 'food_orders', 'survey_summary']),
+]
 
 MIN_ACADEMIC_YEAR = 2566
 MAX_ACADEMIC_YEAR = 2700
@@ -521,11 +604,14 @@ class SystemSetting(models.Model):
     announcement_indent_mm = models.FloatField('ระยะย่อหน้าเนื้อหา/วันที่ (มม.)', default=25.0)
     announcement_garuda_height_mm = models.FloatField('ความสูงตราครุฑ (มม.)', default=30.0)
     announcement_col_w_no = models.FloatField('ความกว้างคอลัมน์ ลำดับ (มม.)', default=14.0)
-    announcement_col_w_camp2 = models.FloatField('ความกว้างคอลัมน์ เลขค่าย 2 (มม.)', default=24.0)
     announcement_col_w_rights = models.FloatField('ความกว้างคอลัมน์ เลขค่าย 1/สิทธิ์ (มม.)', default=24.0)
     announcement_col_w_name = models.FloatField('ความกว้างคอลัมน์ ชื่อ-นามสกุล (มม.)', default=50.0)
     announcement_col_w_school = models.FloatField('ความกว้างคอลัมน์ โรงเรียน (มม.)', default=54.0)
     announcement_col_w_grade = models.FloatField('ความกว้างคอลัมน์ ระดับชั้น (มม.)', default=14.0)
+    exam_login_open = models.BooleanField(
+        'เปิดแท็บเข้าสู่ระบบนักเรียนใหม่ (รหัสสอบ)', default=True,
+        help_text='ปิดเมื่อสิ้นสุดช่วงลงทะเบียนแรกเข้า เพื่อบังคับให้ใช้รหัสผ่านปกติเท่านั้น',
+    )
     # การตั้งค่าหน้าอาหาร
     food_system_open = models.BooleanField('เปิดระบบเลือกอาหารสำหรับสมาชิก', default=True)
     food_closed_message = models.CharField('ข้อความเมื่อปิดระบบอาหาร', max_length=255,
@@ -812,6 +898,10 @@ class UseRecord(SoftDeleteModel):
         verbose_name = 'บันทึกการใช้สิทธิ์ (USE_RECORD)'
         verbose_name_plural = 'บันทึกการใช้สิทธิ์ (USE_RECORD)'
         ordering = ['-academic_year', 'camp_level', 'rights_code']
+        indexes = [
+            models.Index(fields=['academic_year', 'is_used'], name='idx_userec_year_used'),
+            models.Index(fields=['user', 'is_used'], name='idx_userec_user_used'),
+        ]
         constraints = [
             # รหัสใช้สิทธิ์ห้ามซ้ำในรายการที่ยังไม่ถูกลบในปีการศึกษาเดียวกัน
             models.UniqueConstraint(
@@ -917,3 +1007,144 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f'[{self.created_at:%Y-%m-%d %H:%M}] {self.user} {self.action}'
+
+
+# =============================================================================
+# ประกาศข้อกำหนด (เข้าค่าย 1 / สอบทฤษฎี / สอบปฏิบัติ)
+# =============================================================================
+class SiteAnnouncement(models.Model):
+    KEY_CAMP1_RULES = 'camp1_rules'
+    KEY_THEORY_EXAM = 'theory_exam'
+    KEY_PRACTICE_EXAM = 'practice_exam'
+    KEY_CHOICES = [
+        (KEY_CAMP1_RULES, 'ประกาศข้อกำหนดการเข้าค่าย 1'),
+        (KEY_THEORY_EXAM, 'ประกาศข้อกำหนดการสอบทฤษฎี'),
+        (KEY_PRACTICE_EXAM, 'ประกาศข้อกำหนดการสอบปฏิบัติ'),
+    ]
+    DEFAULT_TITLES = dict(KEY_CHOICES)
+
+    key = models.CharField('ประเภทประกาศ', max_length=30, unique=True, choices=KEY_CHOICES)
+    title = models.CharField('หัวข้อประกาศ', max_length=200)
+    content_html = models.TextField('เนื้อหาประกาศ (HTML)', blank=True, default='')
+    is_active = models.BooleanField('เปิดใช้งานประกาศนี้', default=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='updated_announcements', verbose_name='แก้ไขโดย',
+    )
+    updated_at = models.DateTimeField('แก้ไขเมื่อ', auto_now=True)
+
+    class Meta:
+        verbose_name = 'ประกาศข้อกำหนด'
+        verbose_name_plural = 'ประกาศข้อกำหนด'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.title or self.DEFAULT_TITLES.get(self.key, self.key)
+
+    def save(self, *args, **kwargs):
+        if not (self.title or '').strip():
+            self.title = self.DEFAULT_TITLES.get(self.key, self.key)
+        super().save(*args, **kwargs)
+        cache.delete('dscomposn:site_announcements')
+
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        cache.delete('dscomposn:site_announcements')
+
+    @classmethod
+    def get_all_map(cls):
+        cached = cache.get('dscomposn:site_announcements')
+        if cached is None:
+            by_key = {a.key: a for a in cls.objects.all()}
+            for k, default_title in cls.DEFAULT_TITLES.items():
+                if k not in by_key:
+                    by_key[k] = cls(key=k, title=default_title, content_html='', is_active=True)
+            cache.set('dscomposn:site_announcements', by_key, 120)
+            return by_key
+        return cached
+
+    @classmethod
+    def get_by_key(cls, key):
+        return cls.get_all_map().get(key)
+
+
+# =============================================================================
+# คลังข้อมูลรายปี (Year Archive) + การตั้งค่า Google Drive
+# =============================================================================
+class DriveBackupSetting(models.Model):
+    """ตั้งค่าปลายทาง Google Drive สำหรับไฟล์สำรองรายปี (มีแถวเดียว)"""
+    folder_url = models.CharField('ลิงก์โฟลเดอร์ Google Drive', max_length=500, blank=True)
+    folder_id = models.CharField('Folder ID', max_length=200, blank=True)
+    legacy_seeded = models.BooleanField('สั่งสร้างไฟล์ปีเก่า (2566-2568) แล้ว', default=False)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='อัปเดตโดย',
+    )
+    updated_at = models.DateTimeField('อัปเดตล่าสุด', auto_now=True)
+
+    class Meta:
+        verbose_name = 'ตั้งค่า Google Drive สำหรับไฟล์สำรอง'
+        verbose_name_plural = 'ตั้งค่า Google Drive สำหรับไฟล์สำรอง'
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.order_by('pk').first()
+        return obj or cls.objects.create()
+
+    @property
+    def is_configured(self):
+        return bool(self.folder_id)
+
+
+class YearArchive(models.Model):
+    """ไฟล์สำรองข้อมูลรายปีการศึกษา (กู้คืนได้) พร้อมสถานะการอัปโหลดขึ้น Google Drive"""
+    STATUS_QUEUED = 'queued'
+    STATUS_BUILDING = 'building'
+    STATUS_READY = 'ready'            # สร้างไฟล์แล้ว (ยังไม่ได้อัปโหลด Drive)
+    STATUS_UPLOADING = 'uploading'
+    STATUS_UPLOADED = 'uploaded'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_QUEUED, 'รอดำเนินการ'),
+        (STATUS_BUILDING, 'กำลังสร้างไฟล์'),
+        (STATUS_READY, 'สร้างไฟล์แล้ว (ยังไม่ขึ้น Drive)'),
+        (STATUS_UPLOADING, 'กำลังอัปโหลดขึ้น Drive'),
+        (STATUS_UPLOADED, 'อัปโหลดขึ้น Drive แล้ว'),
+        (STATUS_FAILED, 'ผิดพลาด'),
+    ]
+    ACTIVE_STATUSES = (STATUS_QUEUED, STATUS_BUILDING, STATUS_UPLOADING)
+
+    academic_year = models.IntegerField('ปีการศึกษา', unique=True, db_index=True)
+    status = models.CharField('สถานะ', max_length=20, choices=STATUS_CHOICES, default=STATUS_QUEUED)
+    message = models.TextField('ข้อความสถานะ/ข้อผิดพลาด', blank=True)
+    file_name = models.CharField('ชื่อไฟล์', max_length=255, blank=True)
+    size_bytes = models.BigIntegerField('ขนาดไฟล์ (ไบต์)', default=0)
+    counts_json = models.TextField('สรุปจำนวนข้อมูล', blank=True)
+    built_at = models.DateTimeField('สร้างไฟล์เมื่อ', null=True, blank=True)
+    drive_file_id = models.CharField('Drive File ID', max_length=200, blank=True)
+    drive_url = models.CharField('ลิงก์ไฟล์บน Drive', max_length=500, blank=True)
+    uploaded_at = models.DateTimeField('อัปโหลดเมื่อ', null=True, blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='สั่งโดย',
+    )
+    updated_at = models.DateTimeField('อัปเดตล่าสุด', auto_now=True)
+
+    class Meta:
+        verbose_name = 'ไฟล์สำรองข้อมูลรายปี'
+        verbose_name_plural = 'ไฟล์สำรองข้อมูลรายปี'
+        ordering = ['-academic_year']
+
+    def __str__(self):
+        return f'ไฟล์สำรองปี {self.academic_year}: {self.get_status_display()}'
+
+    @property
+    def counts(self):
+        try:
+            return json.loads(self.counts_json) if self.counts_json else {}
+        except ValueError:
+            return {}
+
+    @property
+    def is_active(self):
+        return self.status in self.ACTIVE_STATUSES

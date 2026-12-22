@@ -262,13 +262,8 @@ def process_logo_upload(uploaded_file, is_favicon=False):
         cf = ContentFile(png_bytes, name=f'{stem}.png')
         cf._already_compressed = True
         return cf
-    except Exception:
-        try:
-            if hasattr(uploaded_file, 'seek'):
-                uploaded_file.seek(0)
-        except Exception:
-            pass
-        return uploaded_file
+    except Exception as exc:
+        raise ValueError('ไฟล์ที่อัปโหลดไม่ใช่รูปภาพที่รองรับ (รองรับ PNG, JPG, GIF, WEBP)') from exc
 
 
 def convert_existing_setting_logos_to_transparent(setting):
@@ -304,12 +299,17 @@ def convert_existing_setting_logos_to_transparent(setting):
         except Exception:
             continue
 
+        old_name = fld.name
         png_bytes = _encode_compact_rgba_png(out_rgba, max_dim=max_dim)
         stem = _stem_from_filename(fld.name, default_stem=field_name)
         fld.save(f'{stem}.png', ContentFile(png_bytes), save=False)
         try:
             new_path = fld.path
-            if old_path != new_path and os.path.exists(old_path):
+            still_used = any(
+                f != field_name and getattr(getattr(setting, f, None), 'name', '') == old_name
+                for f in LOGO_FIELD_NAMES
+            )
+            if not still_used and old_path != new_path and os.path.exists(old_path):
                 os.remove(old_path)
         except Exception:
             pass
