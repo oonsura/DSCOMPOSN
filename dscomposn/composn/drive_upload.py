@@ -127,12 +127,43 @@ def credentials_status():
     return True, email, ''
 
 
+def friendly_drive_error(raw):
+    """แปลงข้อความ error จาก Google Drive / requests ให้สั้น กระชับ อ่านง่าย 1 บรรทัด"""
+    text = (raw or '').strip()
+    if not text:
+        return ''
+    if any(k in text for k in (
+        'Network is unreachable',
+        'NewConnectionError',
+        'NameResolutionError',
+        'Failed to establish a new connection',
+        'Connection refused',
+    )):
+        return 'เซิร์ฟเวอร์เชื่อมต่อ Google Drive (www.googleapis.com) ไม่ได้ (ติดข้อจำกัดเครือข่ายของเซิร์ฟเวอร์)'
+    if 'timed out' in text or 'Timeout' in text:
+        return 'การเชื่อมต่อ Google Drive หมดเวลา (Timeout)'
+    if 'storageQuotaExceeded' in text or 'do not have storage quota' in text:
+        return 'Service Account ไม่มีโควตาพื้นที่ของตัวเอง — กรุณาใช้โฟลเดอร์ใน "ไดรฟ์ที่แชร์ (Shared drives)"'
+    if any(k in text for k in ('HTTP 403', 'HTTP 404', 'insufficientFilePermissions', 'File not found')):
+        return 'ไม่มีสิทธิ์เข้าถึงโฟลเดอร์ (ตรวจว่าแชร์โฟลเดอร์ให้อีเมล Service Account เป็น Editor แล้ว)'
+    for prefix in ('สร้างไฟล์แล้ว แต่อัปโหลดขึ้น Drive ไม่สำเร็จ: ', 'อัปโหลดไม่สำเร็จ: '):
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+    text = re.sub(r'\s+', ' ', text).strip()
+    if len(text) > 110:
+        return text[:107] + '...'
+    return text
+
+
 def _session():
     from google.auth.transport.requests import AuthorizedSession
     from google.oauth2 import service_account
+    from requests.adapters import HTTPAdapter
     info = _load_credentials_info()
     creds = service_account.Credentials.from_service_account_info(info, scopes=[DRIVE_SCOPE])
-    return AuthorizedSession(creds)
+    sess = AuthorizedSession(creds)
+    sess.mount('https://', HTTPAdapter(max_retries=1))
+    return sess
 
 
 def _explain(resp):
@@ -164,11 +195,11 @@ def upload_file(path, name, folder_id, existing_file_id=''):
     try:
         init = None
         if existing_file_id:
-            init = session.patch(f'{base}/{existing_file_id}', params=params, json={'name': name})
+            init = session.patch(f'{base}/{existing_file_id}', params=params, json={'name': name}, timeout=(8, 60))
             if init.status_code == 404:
                 init = None
         if init is None:
-            init = session.post(base, params=params, json={'name': name, 'parents': [folder_id]})
+            init = session.post(base, params=params, json={'name': name, 'parents': [folder_id]}, timeout=(8, 60))
         if init.status_code >= 400:
             raise DriveUploadError(_explain(init))
         location = init.headers.get('Location')

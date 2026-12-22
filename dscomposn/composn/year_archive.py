@@ -383,18 +383,51 @@ def restore_year_archive(source_path_or_uploaded, media_root=None, backup_dir=No
 
 
 # ------------------------------------------------------------------ jobs
+def _current_academic_year():
+    from .models import SystemSetting
+    try:
+        return int(SystemSetting.get().current_academic_year)
+    except Exception:
+        return max(LEGACY_YEARS)
+
+
+def _archive_has_data(arch):
+    return sum((arch.counts or {}).values()) > 0
+
+
 def _years_for_listing():
     from .context_processors import get_academic_year_choices
-    from .models import SystemSetting, YearArchive
+    from .models import User, YearArchive
+    cur = _current_academic_year()
     years = set(LEGACY_YEARS)
-    years.update(YearArchive.objects.values_list('academic_year', flat=True))
+    years.add(cur)
     try:
-        cur = int(SystemSetting.get().current_academic_year)
-        years.add(cur)
-        years.update(get_academic_year_choices(cur))
+        for y in get_academic_year_choices(cur):
+            y = int(y)
+            if y <= cur or User.objects.filter(academic_year=y).exists():
+                years.add(y)
     except Exception:
         pass
+    for arch in YearArchive.objects.all():
+        if arch.academic_year <= cur or arch.is_active or _archive_has_data(arch):
+            years.add(arch.academic_year)
     return sorted(years, reverse=True)
+
+
+def cleanup_empty_future_archives():
+    """ลบแถว/ไฟล์สำรองของปีอนาคต (> ปีปัจจุบัน) ที่ไม่มีข้อมูลใดๆ อยู่"""
+    from .models import YearArchive
+    cur = _current_academic_year()
+    adir = get_archive_dir()
+    removed = 0
+    for arch in list(YearArchive.objects.filter(academic_year__gt=cur)):
+        if arch.is_active or _archive_has_data(arch):
+            continue
+        if arch.file_name:
+            (adir / arch.file_name).unlink(missing_ok=True)
+        arch.delete()
+        removed += 1
+    return removed
 
 
 def mark_stale_jobs():

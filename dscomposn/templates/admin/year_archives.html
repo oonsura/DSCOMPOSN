@@ -1,6 +1,21 @@
 {% extends 'base.html' %}
 {% load composn_tags %}
 {% block title %}คลังข้อมูลรายปี{% endblock %}
+{% block extra_css %}
+<style>
+/* รายละเอียดข้อมูลในไฟล์สำรอง: แสดงเมื่อ hover/focus เท่านั้น */
+.arch-hover { position: relative; display: inline-block; cursor: help; }
+.arch-hover .arch-pop {
+  display: none; position: absolute; top: 100%; left: 0;
+  z-index: 30; min-width: 220px; padding-top: 6px;
+}
+.arch-hover .arch-pop-card {
+  background: #fff; border: 1px solid rgba(0,0,0,.15); border-radius: .5rem;
+  box-shadow: 0 4px 16px rgba(0,0,0,.16); padding: .5rem .75rem; font-size: .78rem;
+}
+.arch-hover:hover .arch-pop, .arch-hover:focus-within .arch-pop { display: block; }
+</style>
+{% endblock %}
 {% block content %}
 {% include "admin/_backup_tabs.html" %}
 {% if has_active %}<meta http-equiv="refresh" content="6">{% endif %}
@@ -9,98 +24,106 @@
   {% info_tip "ไฟล์สำรองรายปีเก็บข้อมูลทั้งหมดของปีการศึกษานั้น (ข้อมูลส่วนตัว เวลาเรียน คะแนน ผลคัดเลือก เกียรติบัตร ที่นั่งสอบ อาหาร แบบสอบถาม กิจกรรม + ไฟล์แนบ) นำกลับมากู้คืนได้ และอัปโหลดขึ้น Google Drive อัตโนมัติ" %}
 </h4>
 
-<div class="card border-primary-subtle mb-4">
-  <div class="card-header bg-primary bg-opacity-10 fw-bold">
-    <i class="bi bi-google me-2 text-primary"></i>ปลายทาง Google Drive
-  </div>
-  <div class="card-body">
-    <form method="post" class="row g-2 align-items-end">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="save_drive">
-      <div class="col-lg-9">
-        <label class="form-label small fw-semibold mb-1">ลิงก์โฟลเดอร์ Google Drive</label>
-        <input type="url" name="folder_url" class="form-control" value="{{ drive.folder_url }}"
-               placeholder="https://drive.google.com/drive/folders/xxxxxxxxxxxxxxxx">
-      </div>
-      <div class="col-lg-3">
-        <button type="submit" class="btn btn-primary w-100 fw-semibold"><i class="bi bi-save me-1"></i>บันทึกลิงก์</button>
-      </div>
-    </form>
-    <div class="small mt-3 d-flex flex-column gap-1">
-      <div>
-        โฟลเดอร์ปลายทาง:
-        {% if drive.is_configured %}
-          <span class="badge bg-success">ตั้งค่าแล้ว</span> <code>{{ drive.folder_id }}</code>
-        {% else %}
-          <span class="badge bg-secondary">ยังไม่ได้ระบุ</span>
-        {% endif %}
-      </div>
-      <div>
-        การเชื่อมต่อ (Service Account):
-        {% if cred_ok %}
-          <span class="badge bg-success">พร้อมอัปโหลด</span>
-          แชร์โฟลเดอร์ Drive ให้อีเมล <code>{{ cred_email }}</code> เป็น <b>Editor</b>
-        {% else %}
-          <span class="badge bg-warning text-dark">ยังไม่พร้อม</span>
-          <span class="text-muted">{{ cred_error }}</span>
-        {% endif %}
-      </div>
-      {% if not cred_ok %}
-      <div class="text-muted">
-        ระหว่างนี้ระบบยังสร้างไฟล์สำรองเก็บบนเซิร์ฟเวอร์ได้ — กด "ดาวน์โหลด" แล้วนำไปวางในโฟลเดอร์ Drive ด้วยตนเองได้
-        (วิธีตั้งค่า: ดูหัวข้อ Google Drive ใน README)
-      </div>
+<div class="card border-primary-subtle mb-3">
+  <div class="card-header bg-primary bg-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <span class="fw-bold"><i class="bi bi-google me-1 text-primary"></i>ตั้งค่า Google Drive</span>
+      {% if drive.is_configured %}
+        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">โฟลเดอร์: ตั้งค่าแล้ว</span>
+      {% else %}
+        <span class="badge bg-secondary-subtle text-secondary-emphasis border">โฟลเดอร์: ยังไม่ระบุ</span>
       {% endif %}
-      <div class="text-muted">เมื่อบันทึกลิงก์ ระบบจะสร้างไฟล์สำรองข้อมูลปีเก่า <b>2566, 2567, 2568</b> ให้อัตโนมัติ</div>
+      {% if cred_ok %}
+        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Key: พร้อมใช้งาน</span>
+      {% else %}
+        <span class="badge bg-warning-subtle text-dark border border-warning-subtle">Key: ยังไม่ตั้งค่า</span>
+      {% endif %}
     </div>
+    <div class="d-flex align-items-center gap-2">
+      {% if drive.is_configured and drive.folder_url %}
+      <a href="{{ drive.folder_url }}" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm py-0 px-2">
+        <i class="bi bi-box-arrow-up-right me-1"></i>เปิดโฟลเดอร์
+      </a>
+      {% endif %}
+      <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2"
+              data-bs-toggle="collapse" data-bs-target="#driveSetupCollapse"
+              aria-expanded="{% if not drive.is_configured or not cred_ok %}true{% else %}false{% endif %}">
+        <i class="bi bi-gear me-1"></i>ตั้งค่า
+      </button>
+    </div>
+  </div>
+  <div class="collapse {% if not drive.is_configured or not cred_ok %}show{% endif %}" id="driveSetupCollapse">
+    <div class="card-body py-3">
+      <div class="row g-3 align-items-start">
+        <div class="col-lg-6">
+          <form method="post" class="row g-2 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_drive">
+            <div class="col-sm-8">
+              <label class="form-label small fw-semibold mb-1">ลิงก์โฟลเดอร์ Google Drive</label>
+              <input type="url" name="folder_url" class="form-control form-control-sm" value="{{ drive.folder_url }}"
+                     placeholder="https://drive.google.com/drive/folders/...">
+            </div>
+            <div class="col-sm-4">
+              <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">
+                <i class="bi bi-save me-1"></i>บันทึกลิงก์
+              </button>
+            </div>
+          </form>
+          <div class="small text-muted mt-1">
+            {% if drive.is_configured %}
+              Folder ID: <code>{{ drive.folder_id }}</code>
+            {% else %}
+              เมื่อบันทึกลิงก์ ระบบจะสร้างไฟล์สำรองข้อมูลปีเก่า <b>2566–2568</b> ให้อัตโนมัติ
+            {% endif %}
+          </div>
+        </div>
 
-    <hr class="my-3">
-    <div class="row g-3 align-items-end">
-      <div class="col-lg-8">
-        <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="upload_sa_key">
-          <div class="col-sm-8">
-            <label class="form-label small fw-semibold mb-1">
-              <i class="bi bi-key me-1"></i>อัปโหลด/เปลี่ยนไฟล์ Google Service Account Key (<code>.json</code>)
-            </label>
-            <input type="file" name="sa_key_file" accept=".json,application/json" class="form-control form-control-sm" required>
+        <div class="col-lg-6">
+          <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="upload_sa_key">
+            <div class="col-sm-8">
+              <label class="form-label small fw-semibold mb-1">
+                <i class="bi bi-key me-1"></i>Service Account Key (<code>.json</code>)
+              </label>
+              <input type="file" name="sa_key_file" accept=".json,application/json" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-sm-4">
+              <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
+                <i class="bi bi-upload me-1"></i>บันทึก Key
+              </button>
+            </div>
+          </form>
+          <div class="small text-muted mt-1 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>
+              {% if cred_ok %}
+                แชร์โฟลเดอร์ให้อีเมล <code>{{ cred_email }}</code> เป็น <b>Editor</b>
+              {% else %}
+                {{ cred_error }}
+              {% endif %}
+              {% if env_key_configured %}<span class="badge bg-light text-secondary border ms-1">ใช้จาก ENV</span>{% endif %}
+            </span>
+            {% if has_uploaded_key and not env_key_configured %}
+            <form method="post" class="d-inline-flex gap-1 align-items-center"
+                  onsubmit="return confirm('ยืนยันลบไฟล์ Service Account key ที่อัปโหลดไว้?');">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="delete_sa_key">
+              <input type="password" name="confirm_password" class="form-control form-control-sm py-0" style="width:120px" placeholder="รหัสผ่าน Admin" required autocomplete="current-password">
+              <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2 text-nowrap" title="ลบ Key">
+                <i class="bi bi-trash"></i> ลบ Key
+              </button>
+            </form>
+            {% endif %}
           </div>
-          <div class="col-sm-4">
-            <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
-              <i class="bi bi-upload me-1"></i>บันทึก Key
-            </button>
-          </div>
-        </form>
-        <div class="small text-muted mt-1">
-          {% if env_key_configured %}
-            ขณะนี้ใช้ค่าจาก Environment Variable <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> บนเซิร์ฟเวอร์ (มีลำดับความสำคัญสูงกว่าไฟล์ที่อัปโหลด)
-          {% elif has_uploaded_key %}
-            เก็บไฟล์ key ไว้บนเซิร์ฟเวอร์เรียบร้อยแล้ว{% if cred_email %} — อย่าลืมแชร์โฟลเดอร์ Drive ให้อีเมล <code>{{ cred_email }}</code> เป็น <b>Editor</b>{% endif %}
-          {% else %}
-            ไฟล์จะถูกเก็บในพื้นที่ถาวรของเซิร์ฟเวอร์ (ไม่แสดง private key ในหน้าเว็บหรือ log)
-          {% endif %}
         </div>
       </div>
-      {% if has_uploaded_key and not env_key_configured %}
-      <div class="col-lg-4">
-        <form method="post" class="d-flex gap-2 align-items-end"
-              onsubmit="return confirm('ยืนยันลบไฟล์ Service Account key ที่อัปโหลดไว้?');">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="delete_sa_key">
-          <input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="รหัสผ่าน Admin" required autocomplete="current-password">
-          <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap">
-            <i class="bi bi-trash"></i> ลบ Key
-          </button>
-        </form>
-      </div>
-      {% endif %}
     </div>
   </div>
 </div>
 
-<div class="card mb-4">
-  <div class="card-header fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+<div class="card mb-3">
+  <div class="card-header fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
     <span><i class="bi bi-archive me-2 text-primary"></i>ไฟล์สำรองรายปี
       {% if has_active %}<span class="badge bg-info text-dark ms-2"><span class="spinner-border spinner-border-sm me-1"></span>กำลังดำเนินการ (รีเฟรชอัตโนมัติ)</span>{% endif %}
     </span>
@@ -110,53 +133,90 @@
       <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>สร้าง/อัปโหลดทุกปี</button>
     </form>
   </div>
+  {% if drive_banner_error %}
+  <div class="alert alert-warning py-2 px-3 mb-0 border-0 border-bottom rounded-0 small">
+    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+    <b>Google Drive:</b> {{ drive_banner_error }} — ไฟล์สำรองถูกสร้างเก็บไว้บนเซิร์ฟเวอร์ครบแล้ว สามารถกด "ดาวน์โหลด" ได้ปกติ
+    {% if drive_banner_raw %}
+    <details class="d-inline ms-2">
+      <summary class="d-inline text-muted" style="cursor:pointer">รายละเอียดเทคนิค</summary>
+      <code class="d-block mt-1 small text-break">{{ drive_banner_raw }}</code>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="table-responsive">
     <table class="table table-sm table-hover align-middle mb-0">
       <thead class="table-light">
         <tr>
-          <th>ปีการศึกษา</th>
-          <th>สถานะ</th>
-          <th>สรุปข้อมูลในไฟล์</th>
-          <th class="text-end">ขนาด</th>
-          <th>สร้างเมื่อ</th>
-          <th>Google Drive</th>
-          <th class="text-end">จัดการ</th>
+          <th class="text-nowrap">ปีการศึกษา</th>
+          <th class="text-nowrap">ไฟล์สำรอง</th>
+          <th class="text-nowrap">ข้อมูลในไฟล์</th>
+          <th class="text-end text-nowrap">ขนาด</th>
+          <th class="text-nowrap">สร้างเมื่อ</th>
+          <th class="text-nowrap">Google Drive</th>
+          <th class="text-end text-nowrap">จัดการ</th>
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
         <tr>
-          <td class="fw-bold">{{ r.year }}
-            {% if r.year == current_year %}<span class="badge bg-success ms-1">ปีปัจจุบัน</span>{% endif %}
-            {% if r.is_legacy %}<span class="badge bg-secondary ms-1">ปีเก่า</span>{% endif %}
-          </td>
-          <td>
+          <td class="fw-bold text-nowrap">{{ r.year }}{% if r.year == current_year %}<span class="badge bg-success ms-1">ปัจจุบัน</span>{% endif %}</td>
+          <td class="text-nowrap">
             {% if not r.arch %}
               <span class="badge bg-light text-muted border">ยังไม่สร้าง</span>
+            {% elif r.arch.is_active and r.arch.status != 'uploading' %}
+              <span class="badge bg-info text-dark"><span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>{{ r.arch.get_status_display }}</span>
+            {% elif r.has_file %}
+              <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-check-circle-fill me-1"></i>พร้อมใช้งาน</span>
+            {% elif r.build_failed %}
+              <span class="badge bg-danger" title="{{ r.short_error }}"><i class="bi bi-x-circle me-1"></i>สร้างไม่สำเร็จ</span>
             {% else %}
-              <span class="badge
-                {% if r.arch.status == 'uploaded' %}bg-success
-                {% elif r.arch.status == 'ready' %}bg-primary
-                {% elif r.arch.status == 'failed' %}bg-danger
-                {% else %}bg-info text-dark{% endif %}">
-                {% if r.arch.is_active %}<span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>{% endif %}
-                {{ r.arch.get_status_display }}
-              </span>
-              {% if r.arch.message %}<div class="small text-muted" style="max-width:320px">{{ r.arch.message }}</div>{% endif %}
+              <span class="badge bg-secondary">{{ r.arch.get_status_display }}</span>
             {% endif %}
           </td>
-          <td class="small">
-            {% if r.arch and r.arch.counts %}
-              {% for label, n in r.arch.counts.items %}{% if n %}<span class="me-2">{{ label }} <b>{{ n }}</b></span>{% endif %}{% endfor %}
+          <td class="small text-nowrap">
+            {% if r.nonzero_counts %}
+              <span class="arch-hover" tabindex="0">
+                <span class="badge bg-light text-dark border fw-normal">
+                  {% if r.student_count %}
+                    นักเรียน <b>{{ r.student_count }}</b>{% if r.cert_count %} · เกียรติบัตร <b>{{ r.cert_count }}</b>{% endif %}{% if r.extra_cats %} · +{{ r.extra_cats }} หมวด{% endif %}
+                  {% else %}
+                    {% for label, n in r.nonzero_counts|slice:":2" %}{% if not forloop.first %} · {% endif %}{{ label }} <b>{{ n }}</b>{% endfor %}{% if r.nonzero_counts|length > 2 %} · +{{ r.nonzero_counts|length|add:"-2" }} หมวด{% endif %}
+                  {% endif %}
+                  <i class="bi bi-info-circle text-muted ms-1"></i>
+                </span>
+                <span class="arch-pop">
+                  <span class="arch-pop-card d-block">
+                    <span class="fw-bold d-block mb-1 border-bottom pb-1">ข้อมูลปีการศึกษา {{ r.year }}</span>
+                    {% for label, n in r.nonzero_counts %}
+                    <span class="d-flex justify-content-between gap-3">
+                      <span class="text-muted">{{ label }}</span><b>{{ n }}</b>
+                    </span>
+                    {% endfor %}
+                  </span>
+                </span>
+              </span>
+            {% elif r.has_file %}
+              <span class="text-muted">ไม่มีข้อมูล</span>
             {% else %}-{% endif %}
           </td>
-          <td class="text-end small">{% if r.arch and r.arch.size_bytes %}{{ r.arch.size_bytes|filesizeformat }}{% else %}-{% endif %}</td>
-          <td class="small">{% if r.arch and r.arch.built_at %}{{ r.arch.built_at|date:"d/m/Y H:i" }}{% else %}-{% endif %}</td>
-          <td class="small">
-            {% if r.arch and r.arch.drive_url %}
-              <a href="{{ r.arch.drive_url }}" target="_blank" rel="noopener" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>เปิดไฟล์บน Drive</a>
-              <div class="text-muted">{{ r.arch.uploaded_at|date:"d/m/Y H:i" }}</div>
-            {% else %}-{% endif %}
+          <td class="text-end small text-nowrap">{% if r.arch and r.arch.size_bytes %}{{ r.arch.size_bytes|filesizeformat }}{% else %}-{% endif %}</td>
+          <td class="small text-nowrap">{% if r.arch and r.arch.built_at %}{{ r.arch.built_at|date:"d/m/Y H:i" }}{% else %}-{% endif %}</td>
+          <td class="small text-nowrap">
+            {% if r.arch and r.arch.status == 'uploading' %}
+              <span class="badge bg-info text-dark"><span class="spinner-border spinner-border-sm me-1" style="width:.7rem;height:.7rem"></span>กำลังอัปโหลด...</span>
+            {% elif r.arch and r.arch.drive_url and r.arch.status == 'uploaded' %}
+              <a href="{{ r.arch.drive_url }}" target="_blank" rel="noopener" class="badge bg-success text-white text-decoration-none" title="อัปโหลดเมื่อ {{ r.arch.uploaded_at|date:'d/m/Y H:i' }}">
+                <i class="bi bi-box-arrow-up-right me-1"></i>เปิดบน Drive
+              </a>
+            {% elif r.drive_failed %}
+              <span class="badge bg-warning-subtle text-dark border border-warning-subtle" title="{{ r.short_error }}">
+                <i class="bi bi-cloud-slash text-warning me-1"></i>ยังไม่อัปโหลด <i class="bi bi-info-circle text-muted ms-1"></i>
+              </span>
+            {% else %}
+              <span class="text-muted">-</span>
+            {% endif %}
           </td>
           <td class="text-end text-nowrap">
             <form method="post" class="d-inline">
@@ -183,28 +243,24 @@
   </div>
 </div>
 
-<div class="card border-warning-subtle mb-4">
-  <div class="card-header bg-warning bg-opacity-10 fw-bold"><i class="bi bi-upload me-2 text-warning"></i>กู้คืนจากไฟล์ที่อัปโหลด (.zip รายปี)</div>
-  <div class="card-body">
-    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end"
+<div class="card border-warning-subtle mb-3">
+  <div class="card-header bg-warning bg-opacity-10 fw-bold py-2">
+    <i class="bi bi-upload me-2 text-warning"></i>กู้คืนจากไฟล์ที่อัปโหลด (.zip รายปี)
+    {% info_tip "กู้คืนแบบ upsert ตามรหัสข้อมูลเดิม (ภายใน transaction เดียว — ผิดพลาดจะย้อนกลับทั้งหมด) ไม่ลบข้อมูลอื่นที่ไม่อยู่ในไฟล์ และไม่เขียนทับบัญชี Admin/Staff ที่มีอยู่ · สำรองฐานข้อมูลปัจจุบันอัตโนมัติ (pre_year_restore_*.zip) ก่อนกู้คืนทุกครั้ง · ไฟล์สำรองมีข้อมูลส่วนบุคคล โปรดตั้งโฟลเดอร์ Drive เป็นส่วนตัว" %}
+  </div>
+  <div class="card-body py-3">
+    <form method="post" enctype="multipart/form-data" class="row g-2 align-items-center"
           onsubmit="return confirm('ยืนยันกู้คืนข้อมูลจากไฟล์นี้? ข้อมูลที่มี pk ตรงกันจะถูกเขียนทับ');">
       {% csrf_token %}
       <input type="hidden" name="action" value="restore_upload">
       <div class="col-lg-4"><input type="file" name="archive_file" accept=".zip" class="form-control form-control-sm" required></div>
       <div class="col-lg-3"><input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="รหัสผ่าน Admin เพื่อยืนยัน" required autocomplete="current-password"></div>
       <div class="col-lg-3">
-        <div class="form-check small"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="cr1" required>
+        <div class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="cr1" required>
           <label class="form-check-label" for="cr1">ยืนยันการกู้คืน</label></div>
       </div>
       <div class="col-lg-2"><button class="btn btn-warning btn-sm w-100 fw-semibold" type="submit">กู้คืน</button></div>
     </form>
-    <div class="small text-muted mt-2">
-      กู้คืนแบบ <b>upsert</b> ตามรหัสข้อมูลเดิม (ภายใน transaction เดียว — ผิดพลาดจะย้อนกลับทั้งหมด) ไม่ลบข้อมูลอื่นที่ไม่อยู่ในไฟล์
-      และไม่เขียนทับบัญชี Admin/Staff ที่มีอยู่ · ระบบสำรองฐานข้อมูลปัจจุบันอัตโนมัติ (<code>pre_year_restore_*.zip</code>) ก่อนกู้คืนทุกครั้ง
-    </div>
-    <div class="alert alert-secondary small mt-2 mb-0 py-2">
-      <i class="bi bi-shield-lock me-1"></i>ไฟล์สำรองมีข้อมูลส่วนบุคคลของนักเรียนและรหัสผ่านที่เข้ารหัสแล้ว — โปรดตั้งโฟลเดอร์ Drive เป็นส่วนตัว (ไม่แชร์สาธารณะ)
-    </div>
   </div>
 </div>
 

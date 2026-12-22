@@ -152,13 +152,47 @@ def year_archives(request):
         return redirect('composn:admin_year_archives')
 
     year_archive.mark_stale_jobs()
+    year_archive.cleanup_empty_future_archives()
     by_year = {a.academic_year: a for a in YearArchive.objects.all()}
-    rows = [{'year': y, 'arch': by_year.get(y), 'is_legacy': y in year_archive.LEGACY_YEARS}
-            for y in year_archive._years_for_listing()]
+    rows = []
+    drive_banner_error = ''
+    drive_banner_raw = ''
+    for y in year_archive._years_for_listing():
+        arch = by_year.get(y)
+        has_file = bool(arch and arch.file_name)
+        build_failed = bool(arch and arch.status == YearArchive.STATUS_FAILED and not arch.file_name)
+        drive_failed = bool(arch and arch.status == YearArchive.STATUS_FAILED and arch.file_name)
+        short_error = drive_upload.friendly_drive_error(arch.message) if (
+            arch and arch.status == YearArchive.STATUS_FAILED
+        ) else ''
+        nonzero_counts = [(label, n) for label, n in (arch.counts.items() if arch else []) if n]
+        student_count = arch.counts.get('ผู้ใช้/นักเรียน', 0) if arch else 0
+        cert_count = arch.counts.get('เกียรติบัตร', 0) if arch else 0
+        extra_cats = sum(
+            1 for label, _n in nonzero_counts if label not in ('ผู้ใช้/นักเรียน', 'เกียรติบัตร')
+        )
+        if drive_failed and short_error and not drive_banner_error:
+            drive_banner_error = short_error
+            drive_banner_raw = arch.message
+        rows.append({
+            'year': y,
+            'arch': arch,
+            'is_legacy': y in year_archive.LEGACY_YEARS,
+            'has_file': has_file,
+            'build_failed': build_failed,
+            'drive_failed': drive_failed,
+            'short_error': short_error,
+            'nonzero_counts': nonzero_counts,
+            'student_count': student_count,
+            'cert_count': cert_count,
+            'extra_cats': extra_cats,
+        })
     ok, email, err = drive_upload.credentials_status()
     return render(request, 'admin/year_archives.html', {
         'drive': drive,
         'rows': rows,
+        'drive_banner_error': drive_banner_error,
+        'drive_banner_raw': drive_banner_raw,
         'has_active': any(r['arch'] and r['arch'].is_active for r in rows),
         'cred_ok': ok, 'cred_email': email, 'cred_error': err,
         'has_uploaded_key': drive_upload.has_uploaded_key(),

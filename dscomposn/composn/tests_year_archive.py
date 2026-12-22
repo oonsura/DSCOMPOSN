@@ -308,6 +308,51 @@ class YearArchiveTests(TestCase):
             self.assertEqual(bad.status_code, 302)
             self.assertEqual(DriveBackupSetting.get().folder_id, fid)
 
+    def test_friendly_drive_error(self):
+        raw = (
+            "สร้างไฟล์แล้ว แต่อัปโหลดขึ้น Drive ไม่สำเร็จ: อัปโหลดไม่สำเร็จ: "
+            "HTTPSConnectionPool(host='www.googleapis.com', port=443): Max retries exceeded with url: "
+            "/upload/drive/v3/files (Caused by NewConnectionError('[Errno 101] Network is unreachable'))"
+        )
+        short = drive_upload.friendly_drive_error(raw)
+        self.assertNotIn('HTTPSConnectionPool', short)
+        self.assertIn('www.googleapis.com', short)
+        self.assertIn('Timeout', drive_upload.friendly_drive_error('Read timed out'))
+        self.assertIn('Shared drives', drive_upload.friendly_drive_error('storageQuotaExceeded'))
+        self.assertIn('Editor', drive_upload.friendly_drive_error('HTTP 403: forbidden'))
+
+    def test_empty_future_year_excluded_and_error_not_dumped_in_table(self):
+        self.client.login(username='admin', password='1234')
+        raw_err = (
+            "สร้างไฟล์แล้ว แต่อัปโหลดขึ้น Drive ไม่สำเร็จ: อัปโหลดไม่สำเร็จ: "
+            "HTTPSConnectionPool(host='www.googleapis.com', port=443): NewConnectionError('[Errno 101] Network is unreachable')"
+        )
+        YearArchive.objects.create(
+            academic_year=2570,
+            status=YearArchive.STATUS_FAILED,
+            file_name='dscomposn_year_2570_empty.zip',
+            counts_json='{}',
+            message=raw_err,
+        )
+        YearArchive.objects.create(
+            academic_year=2569,
+            status=YearArchive.STATUS_FAILED,
+            file_name='dscomposn_year_2569_ok.zip',
+            counts_json='{"ผู้ใช้/นักเรียน": 89, "เกียรติบัตร": 3, "คะแนน": 100}',
+            size_bytes=75000,
+            message=raw_err,
+        )
+        with override_settings(BACKUP_DIR=Path(self.tmp.name) / 'bk'):
+            page = self.client.get(reverse('composn:admin_year_archives'))
+        self.assertEqual(page.status_code, 200)
+        self.assertFalse(YearArchive.objects.filter(academic_year=2570).exists())
+        html = page.content.decode('utf-8')
+        table_html = html[html.index('<table'):html.index('</table>')]
+        self.assertNotIn('2570', table_html)
+        self.assertNotIn('HTTPSConnectionPool', table_html)
+        self.assertIn('พร้อมใช้งาน', table_html)
+        self.assertIn('ยังไม่อัปโหลด', table_html)
+
     def test_view_requires_admin(self):
         resp = self.client.get(reverse('composn:admin_year_archives'))
         self.assertNotEqual(resp.status_code, 200)
