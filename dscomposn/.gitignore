@@ -55,3 +55,4 @@ desktop.ini
 # ไฟล์สำรองรายปี / Google service account key (ห้ามขึ้น Git)
 backups/year_archives/
 *service-account*.json
+.google_service_account.json

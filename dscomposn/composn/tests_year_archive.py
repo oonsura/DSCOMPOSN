@@ -106,9 +106,73 @@ class DriveHelperTests(TestCase):
 
     @override_settings(GOOGLE_SERVICE_ACCOUNT_JSON='')
     def test_credentials_missing(self):
-        ok, _email, err = drive_upload.credentials_status()
-        self.assertFalse(ok)
-        self.assertIn('GOOGLE_SERVICE_ACCOUNT_JSON', err)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(BACKUP_DIR=Path(tmpdir)):
+                ok, _email, err = drive_upload.credentials_status()
+                self.assertFalse(ok)
+                self.assertIn('Service Account', err)
+
+    def test_save_and_delete_uploaded_key(self):
+        import json
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        admin.set_password('1234')
+        admin.is_first_login = False
+        admin.save()
+        self.client.login(username='admin', password='1234')
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with override_settings(GOOGLE_SERVICE_ACCOUNT_JSON='', BACKUP_DIR=Path(tmpdir)):
+                # invalid JSON
+                with self.assertRaises(drive_upload.DriveUploadError):
+                    drive_upload.save_uploaded_key(b'{not json')
+                # missing fields
+                with self.assertRaises(drive_upload.DriveUploadError):
+                    drive_upload.save_uploaded_key(json.dumps({'client_email': 'a@b.com'}).encode('utf-8'))
+                # non-dict JSON
+                with self.assertRaises(drive_upload.DriveUploadError):
+                    drive_upload.save_uploaded_key(b'[]')
+                # valid JSON (mocked Google credential parse)
+                payload = json.dumps({
+                    'type': 'service_account',
+                    'client_email': 'backup@test.iam.gserviceaccount.com',
+                    'private_key': '-----BEGIN PRIVATE KEY-----\nFAKE\n-----END PRIVATE KEY-----\n',
+                }).encode('utf-8')
+                with mock.patch('google.oauth2.service_account.Credentials.from_service_account_info'):
+                    email = drive_upload.save_uploaded_key(payload)
+                self.assertEqual(email, 'backup@test.iam.gserviceaccount.com')
+                self.assertTrue(drive_upload.has_uploaded_key())
+                ok, loaded_email, err = drive_upload.credentials_status()
+                self.assertTrue(ok, err)
+                self.assertEqual(loaded_email, 'backup@test.iam.gserviceaccount.com')
+
+                # delete via helper
+                drive_upload.delete_uploaded_key()
+                self.assertFalse(drive_upload.has_uploaded_key())
+
+                # upload via view
+                upload = SimpleUploadedFile('sa.json', payload, content_type='application/json')
+                with mock.patch('google.oauth2.service_account.Credentials.from_service_account_info'):
+                    resp = self.client.post(reverse('composn:admin_year_archives'), {
+                        'action': 'upload_sa_key', 'sa_key_file': upload,
+                    })
+                self.assertEqual(resp.status_code, 302)
+                self.assertTrue(drive_upload.has_uploaded_key())
+                page = self.client.get(reverse('composn:admin_year_archives'))
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, 'backup@test.iam.gserviceaccount.com')
+                self.assertNotContains(page, 'BEGIN PRIVATE KEY')
+
+                # delete via view requires correct password
+                self.client.post(reverse('composn:admin_year_archives'), {
+                    'action': 'delete_sa_key', 'confirm_password': 'wrong',
+                })
+                self.assertTrue(drive_upload.has_uploaded_key())
+                self.client.post(reverse('composn:admin_year_archives'), {
+                    'action': 'delete_sa_key', 'confirm_password': '1234',
+                })
+                self.assertFalse(drive_upload.has_uploaded_key())
 
 
 class YearArchiveTests(TestCase):

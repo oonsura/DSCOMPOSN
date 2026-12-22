@@ -793,7 +793,7 @@
           </a>
         </li>
         <li class="nav-item">
-          <a class="nav-link {% if url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' %}active{% endif %}" href="{% url 'composn:admin_backups' %}">
+          <a class="nav-link {% if url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' or url_name == 'admin_year_archives' %}active{% endif %}" href="{% url 'composn:admin_backups' %}">
             <i class="bi bi-hdd-stack"></i>บันทึกสำรอง
           </a>
         </li>
@@ -1042,7 +1042,7 @@
 
         <!-- ตั้งค่าระบบ (รวมการตั้งค่าทุกส่วนไว้ที่เดียว) -->
         <div class="dropdown">
-          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_settings' or url_name == 'admin_announcements' or url_name == 'admin_users_settings' or url_name == 'admin_school_requests' or url_name == 'score_categories' or url_name == 'food_settings' or url_name == 'admin_rights_settings' or url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' or 'staff_game_settings' in url_name %}active{% endif %}" type="button" data-bs-toggle="dropdown">
+          <button class="top-nav-btn dropdown-toggle {% if url_name == 'admin_settings' or url_name == 'admin_announcements' or url_name == 'admin_users_settings' or url_name == 'admin_school_requests' or url_name == 'score_categories' or url_name == 'food_settings' or url_name == 'admin_rights_settings' or url_name == 'admin_backups' or url_name == 'admin_exports' or url_name == 'admin_audit_logs' or url_name == 'admin_trash' or url_name == 'admin_year_archives' or 'staff_game_settings' in url_name %}active{% endif %}" type="button" data-bs-toggle="dropdown">
             <i class="bi bi-gear-fill"></i>ตั้งค่าระบบ
           </button>
           <ul class="dropdown-menu dropdown-menu-end shadow-sm">

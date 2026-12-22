@@ -53,6 +53,49 @@
       {% endif %}
       <div class="text-muted">เมื่อบันทึกลิงก์ ระบบจะสร้างไฟล์สำรองข้อมูลปีเก่า <b>2566, 2567, 2568</b> ให้อัตโนมัติ</div>
     </div>
+
+    <hr class="my-3">
+    <div class="row g-3 align-items-end">
+      <div class="col-lg-8">
+        <form method="post" enctype="multipart/form-data" class="row g-2 align-items-end">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="upload_sa_key">
+          <div class="col-sm-8">
+            <label class="form-label small fw-semibold mb-1">
+              <i class="bi bi-key me-1"></i>อัปโหลด/เปลี่ยนไฟล์ Google Service Account Key (<code>.json</code>)
+            </label>
+            <input type="file" name="sa_key_file" accept=".json,application/json" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-sm-4">
+            <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
+              <i class="bi bi-upload me-1"></i>บันทึก Key
+            </button>
+          </div>
+        </form>
+        <div class="small text-muted mt-1">
+          {% if env_key_configured %}
+            ขณะนี้ใช้ค่าจาก Environment Variable <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> บนเซิร์ฟเวอร์ (มีลำดับความสำคัญสูงกว่าไฟล์ที่อัปโหลด)
+          {% elif has_uploaded_key %}
+            เก็บไฟล์ key ไว้บนเซิร์ฟเวอร์เรียบร้อยแล้ว{% if cred_email %} — อย่าลืมแชร์โฟลเดอร์ Drive ให้อีเมล <code>{{ cred_email }}</code> เป็น <b>Editor</b>{% endif %}
+          {% else %}
+            ไฟล์จะถูกเก็บในพื้นที่ถาวรของเซิร์ฟเวอร์ (ไม่แสดง private key ในหน้าเว็บหรือ log)
+          {% endif %}
+        </div>
+      </div>
+      {% if has_uploaded_key and not env_key_configured %}
+      <div class="col-lg-4">
+        <form method="post" class="d-flex gap-2 align-items-end"
+              onsubmit="return confirm('ยืนยันลบไฟล์ Service Account key ที่อัปโหลดไว้?');">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="delete_sa_key">
+          <input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="รหัสผ่าน Admin" required autocomplete="current-password">
+          <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap">
+            <i class="bi bi-trash"></i> ลบ Key
+          </button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
   </div>
 </div>
 

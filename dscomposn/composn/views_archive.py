@@ -29,7 +29,42 @@ def year_archives(request):
     if request.method == 'POST':
         action = request.POST.get('action')
 
-        if action == 'save_drive':
+        if action == 'upload_sa_key':
+            f = request.FILES.get('sa_key_file')
+            if not f:
+                messages.error(request, 'กรุณาเลือกไฟล์ Service Account key (.json)')
+                return redirect('composn:admin_year_archives')
+            raw = f.read(drive_upload.MAX_SA_KEY_BYTES + 1)
+            try:
+                email = drive_upload.save_uploaded_key(raw)
+            except drive_upload.DriveUploadError as exc:
+                messages.error(request, str(exc))
+                return redirect('composn:admin_year_archives')
+            log_action(request.user, 'full_backup', target_model='DriveBackupSetting',
+                       new_value={'service_account_email': email}, request=request)
+            messages.success(request, f'บันทึก Service Account ({email}) เรียบร้อยแล้ว — '
+                                      'อย่าลืมแชร์โฟลเดอร์ Google Drive ให้อีเมลนี้เป็น Editor')
+            if drive.is_configured:
+                pending = list(YearArchive.objects.filter(
+                    status__in=[YearArchive.STATUS_READY, YearArchive.STATUS_FAILED]
+                ).values_list('academic_year', flat=True))
+                if not pending and not drive.legacy_seeded:
+                    pending = list(year_archive.LEGACY_YEARS)
+                    drive.legacy_seeded = True
+                    drive.save(update_fields=['legacy_seeded', 'updated_at'])
+                if pending:
+                    year_archive.queue_years(pending, request.user, run_async=_run_async())
+
+        elif action == 'delete_sa_key':
+            if not request.user.check_password(request.POST.get('confirm_password', '')):
+                messages.error(request, 'รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง')
+            else:
+                drive_upload.delete_uploaded_key()
+                log_action(request.user, 'delete_backup', target_model='DriveBackupSetting',
+                           new_value={'deleted_sa_key': True}, request=request)
+                messages.info(request, 'ลบไฟล์ Service Account key ที่อัปโหลดไว้แล้ว')
+
+        elif action == 'save_drive':
             raw = (request.POST.get('folder_url') or '').strip()
             if raw and not drive_upload.parse_folder_id(raw):
                 messages.error(request, 'ลิงก์ไม่ถูกต้อง กรุณาวางลิงก์โฟลเดอร์ Google Drive '
@@ -126,6 +161,8 @@ def year_archives(request):
         'rows': rows,
         'has_active': any(r['arch'] and r['arch'].is_active for r in rows),
         'cred_ok': ok, 'cred_email': email, 'cred_error': err,
+        'has_uploaded_key': drive_upload.has_uploaded_key(),
+        'env_key_configured': bool((getattr(settings, 'GOOGLE_SERVICE_ACCOUNT_JSON', '') or '').strip()),
         'current_year': SystemSetting.get().current_academic_year,
         'summary_labels': list(year_archive.SUMMARY_LABELS.values()),
     })

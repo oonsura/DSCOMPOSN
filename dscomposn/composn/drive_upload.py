@@ -8,12 +8,15 @@
   4) นำลิงก์โฟลเดอร์ไปใส่ในหน้า "คลังข้อมูลรายปี"
 """
 import json
+import os
 import re
 from pathlib import Path
 
 from django.conf import settings
 
 DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
+MAX_SA_KEY_BYTES = 64 * 1024
+SA_KEY_FILENAME = '.google_service_account.json'
 _FOLDER_RE = re.compile(r'/folders/([A-Za-z0-9_-]{10,})')
 _ID_PARAM_RE = re.compile(r'[?&]id=([A-Za-z0-9_-]{10,})')
 _BARE_ID_RE = re.compile(r'^[A-Za-z0-9_-]{15,}$')
@@ -36,19 +39,75 @@ def parse_folder_id(value):
     return ''
 
 
+def stored_key_path():
+    return Path(settings.BACKUP_DIR) / SA_KEY_FILENAME
+
+
+def has_uploaded_key():
+    return stored_key_path().is_file()
+
+
+def save_uploaded_key(raw_bytes):
+    """ตรวจสอบและบันทึกไฟล์ Service Account JSON ลงโฟลเดอร์ข้อมูลถาวร (BACKUP_DIR) คืน client_email"""
+    if not raw_bytes or len(raw_bytes) > MAX_SA_KEY_BYTES:
+        raise DriveUploadError('ไฟล์ Service Account key ต้องไม่ว่างเปล่าและมีขนาดไม่เกิน 64 KB')
+    try:
+        info = json.loads(raw_bytes.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise DriveUploadError(f'ไฟล์ JSON ไม่ถูกต้อง: {exc}') from exc
+    if not isinstance(info, dict):
+        raise DriveUploadError('ไฟล์ JSON ไม่ใช่ Service Account key ที่ถูกต้อง (ต้องมี client_email และ private_key)')
+    email = info.get('client_email')
+    private_key = info.get('private_key')
+    if not isinstance(email, str) or not email.strip() or not isinstance(private_key, str) or not private_key.strip():
+        raise DriveUploadError('ไฟล์ JSON ไม่ใช่ Service Account key ที่ถูกต้อง (ต้องมี client_email และ private_key)')
+    try:
+        from google.oauth2 import service_account
+        service_account.Credentials.from_service_account_info(info, scopes=[DRIVE_SCOPE])
+    except ImportError as exc:
+        raise DriveUploadError('เซิร์ฟเวอร์ยังไม่ได้ติดตั้งไลบรารี google-auth') from exc
+    except (ValueError, TypeError) as exc:
+        raise DriveUploadError(f'ไฟล์ Service Account key ไม่ถูกต้อง: {exc}') from exc
+
+    target = stored_key_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f'.{target.name}.{os.getpid()}.tmp')
+    try:
+        tmp.write_text(json.dumps(info, ensure_ascii=False), encoding='utf-8')
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(target)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise DriveUploadError(f'ไม่สามารถบันทึกไฟล์ Service Account key ได้: {exc}') from exc
+    return email.strip()
+
+
+def delete_uploaded_key():
+    stored_key_path().unlink(missing_ok=True)
+
+
 def _load_credentials_info():
     raw = (getattr(settings, 'GOOGLE_SERVICE_ACCOUNT_JSON', '') or '').strip()
-    if not raw:
-        raise DriveUploadError('ยังไม่ได้ตั้งค่า GOOGLE_SERVICE_ACCOUNT_JSON บนเซิร์ฟเวอร์')
-    try:
-        if raw.startswith('{'):
-            return json.loads(raw)
-        p = Path(raw).expanduser()
-        if not p.is_file():
-            raise DriveUploadError('ไม่พบไฟล์ Service Account key ตาม path ที่ตั้งไว้')
-        return json.loads(p.read_text(encoding='utf-8'))
-    except (ValueError, OSError) as exc:
-        raise DriveUploadError(f'อ่านไฟล์ Service Account key ไม่ได้: {exc}') from exc
+    if raw:
+        try:
+            if raw.startswith('{'):
+                return json.loads(raw)
+            p = Path(raw).expanduser()
+            if not p.is_file():
+                raise DriveUploadError('ไม่พบไฟล์ Service Account key ตาม path ที่ตั้งไว้')
+            return json.loads(p.read_text(encoding='utf-8'))
+        except (ValueError, OSError) as exc:
+            raise DriveUploadError(f'อ่านไฟล์ Service Account key ไม่ได้: {exc}') from exc
+    key_path = stored_key_path()
+    if key_path.is_file():
+        try:
+            return json.loads(key_path.read_text(encoding='utf-8'))
+        except (ValueError, OSError) as exc:
+            raise DriveUploadError(f'อ่านไฟล์ Service Account key ที่อัปโหลดไว้ไม่ได้: {exc}') from exc
+    raise DriveUploadError('ยังไม่ได้อัปโหลดไฟล์ Service Account Key (.json) หรือตั้งค่า GOOGLE_SERVICE_ACCOUNT_JSON')
 
 
 def credentials_status():
