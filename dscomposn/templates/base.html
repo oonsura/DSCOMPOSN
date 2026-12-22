@@ -885,11 +885,13 @@
           {% endif %}
         </a>
       </li>
+      {% if not member_hide_event_menus %}
       <li class="nav-item">
         <a class="nav-link {% if url_name == 'display' or url_name == 'display_center' %}active{% endif %}" href="{% url 'composn:display' %}">
           <i class="bi bi-list-check"></i>แสดงรายชื่อผู้ใช้สิทธิ์
         </a>
       </li>
+      {% endif %}
       {% if is_current_activity_member %}
       <li class="nav-item">
         <a class="nav-link {% if url_name == 'student_lobby' or url_name == 'student_groups' or url_name == 'student_masterlogic' or url_name == 'student_positionx' or url_name == 'student_trophyline' or url_name == 'student_fruitbasket' or url_name == 'student_custom_game' %}active{% endif %}"

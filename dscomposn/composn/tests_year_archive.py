@@ -86,12 +86,22 @@ class MemberMenuHidingTests(TestCase):
         html = self.client.get(reverse('composn:profile')).content.decode()
         self.assertIn(reverse('food:member_exam_seating'), html)
         self.assertIn('bi-cup-hot-fill', html)
+        self.assertIn(reverse('composn:display'), html)
         CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
         html = self.client.get(reverse('composn:profile')).content.decode()
         self.assertNotIn(reverse('food:member_exam_seating'), html)
         self.assertNotIn('bi-cup-hot-fill', html)
         self.assertNotIn(reverse('food:member_training_schedule'), html)
         self.assertNotIn(reverse('composn:member_camp1_rules'), html)
+        self.assertNotIn(reverse('composn:display'), html)
+
+        old = User.objects.create_user('68DS02', role=User.ROLE_MEMBER, academic_year=2568)
+        old.set_password('x1234567')
+        old.is_first_login = False
+        old.save()
+        self.client.login(username='68DS02', password='x1234567')
+        html_old = self.client.get(reverse('composn:profile')).content.decode()
+        self.assertNotIn(reverse('composn:display'), html_old)
 
 
 class DriveHelperTests(TestCase):
