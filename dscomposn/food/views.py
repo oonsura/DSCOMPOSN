@@ -2780,9 +2780,16 @@ def score_categories(request):
                 new_value={'current_academic_year': setting.current_academic_year, 'max_absences': setting.max_absences},
                 request=request,
             )
+            auto_note = ''
+            if int(setting.current_academic_year) != int(old_year):
+                from composn import year_archive
+                year_archive.trigger_new_year_auto_backups(
+                    setting.current_academic_year, actor=request.user, request=request,
+                )
+                auto_note = ' และเริ่มสำรองข้อมูลทั้งหมดอัตโนมัติในบันทึกสำรองแล้ว'
             messages.success(
                 request,
-                f'บันทึกการตั้งค่าปีการศึกษาเรียบร้อยแล้ว (ปีการศึกษาปัจจุบัน: {setting.current_academic_year})',
+                f'บันทึกการตั้งค่าปีการศึกษาเรียบร้อยแล้ว (ปีการศึกษาปัจจุบัน: {setting.current_academic_year}){auto_note}',
             )
             return redirect(f"{reverse('food:score_categories')}?year={setting.current_academic_year}&tab={tab}")
 

@@ -4,15 +4,22 @@
 {% block content %}
 {% include "admin/_backup_tabs.html" %}
 <h4 class="mb-3">
-  บันทึกสำรอง & กู้คืนข้อมูล
-  {% info_tip "สามารถสำรองและกู้คืนฐานข้อมูลทั้งระบบ (.zip หรือ .sqlite3) และสำรองรายการใช้สิทธิ์เป็นไฟล์ Excel (backups/)" %}
+  บันทึกสำรอง &amp; กู้คืนข้อมูล
+  {% info_tip "สำรองฐานข้อมูลและรูปภาพทั้งระบบ และกู้คืนได้ทั้งไฟล์เต็มระบบหรือเลือกหลายไฟล์รายปีพร้อมกัน (รวมข้อมูลการใช้สิทธิ์)" %}
 </h4>
 
-{% if sqlite_backup_supported %}
+{% if not sqlite_backup_supported %}
+<div class="alert alert-info small mb-3">
+  <i class="bi bi-info-circle me-1"></i>การสำรองและกู้คืนไฟล์ทั้งระบบ (.zip) ผ่านหน้าเว็บใช้งานได้เฉพาะโหมดฐานข้อมูล SQLite เท่านั้น (ยังสามารถอัปโหลดไฟล์คลังข้อมูลรายปี .zip หลายไฟล์พร้อมกันเพื่อกู้คืนได้)
+</div>
+{% endif %}
+
 <div class="card border-primary-subtle mb-4">
   <div class="card-header bg-primary bg-opacity-10 fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
     <span><i class="bi bi-database-fill-gear me-2 text-primary"></i>สำรองและกู้คืนฐานข้อมูลทั้งระบบ (Database + Media)</span>
+    {% if sqlite_backup_supported %}
     <span class="badge bg-primary-subtle text-primary border border-primary-subtle">SQLite</span>
+    {% endif %}
   </div>
   <div class="card-body">
     <div class="row g-3">
@@ -23,8 +30,10 @@
             <h6 class="fw-bold mb-1"><i class="bi bi-cloud-download me-1 text-primary"></i>สำรองฐานข้อมูลทั้งระบบ (.zip)</h6>
             <p class="small text-muted mb-3">
               สร้างไฟล์ <code>.zip</code> ที่รวมฐานข้อมูล <code>db.sqlite3</code> (snapshot สมบูรณ์รองรับโหมด WAL) และไฟล์สื่อในโฟลเดอร์ <code>media/</code> ทั้งหมด
+              — ระบบจะสำรองอัตโนมัติทุกครั้งที่มีการเปิดปีการศึกษาใหม่
             </p>
           </div>
+          {% if sqlite_backup_supported %}
           <form method="post">
             {% csrf_token %}
             <input type="hidden" name="action" value="full_backup">
@@ -32,27 +41,33 @@
               <i class="bi bi-archive-fill me-1"></i>สำรองฐานข้อมูล + รูปภาพทั้งระบบ (.zip)
             </button>
           </form>
+          {% else %}
+          <div class="small text-muted">
+            <i class="bi bi-info-circle me-1"></i>ปิดใช้งานปุ่มสร้างไฟล์เต็มระบบเนื่องจากไม่ได้ใช้ SQLite แบบไฟล์
+          </div>
+          {% endif %}
         </div>
       </div>
 
-      <!-- กู้คืนจากไฟล์อัปโหลด -->
+      <!-- กู้คืนจากไฟล์อัปโหลด (รองรับทั้งไฟล์เต็มระบบ 1 ไฟล์ หรือหลายไฟล์รายปีพร้อมกัน) -->
       <div class="col-lg-7">
         <div class="p-3 rounded border border-warning-subtle bg-warning bg-opacity-10 h-100">
           <h6 class="fw-bold mb-1 text-dark"><i class="bi bi-upload me-1 text-warning"></i>กู้คืนฐานข้อมูลจากการอัปโหลดไฟล์ (Restore)</h6>
           <p class="small text-muted mb-2">
-            รองรับไฟล์ <code>.zip</code> จากระบบสำรอง หรือไฟล์ <code>.sqlite3</code> / <code>.db</code> สูงสุด 200 MB
+            เลือกไฟล์เต็มระบบ (<code>.zip</code> / <code>.sqlite3</code> / <code>.db</code>) <b>1 ไฟล์</b> หรือเลือกไฟล์คลังข้อมูลรายปี (<code>.zip</code>) <b>ได้มากกว่า 1 ไฟล์พร้อมกัน</b> เพื่อกู้คืนข้อมูลทั้งฐานข้อมูลรวมข้อมูลการใช้สิทธิ์ (สูงสุดไฟล์ละ 200 MB)
           </p>
           <form method="post" enctype="multipart/form-data" class="row g-2">
             {% csrf_token %}
             <input type="hidden" name="action" value="restore_upload">
             <div class="col-12">
-              <input type="file" name="backup_file" class="form-control form-control-sm" accept=".zip,.sqlite3,.db" required>
+              <input type="file" name="backup_file" id="backupUploadInput" class="form-control form-control-sm" accept=".zip,.sqlite3,.db" multiple required>
+              <div class="small text-muted mt-1" id="backupUploadHint"></div>
             </div>
             <div class="col-12">
               <div class="form-check">
                 <input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="confirmRestoreUpload" required>
                 <label class="form-check-label small" for="confirmRestoreUpload">
-                  ยืนยันการเขียนทับฐานข้อมูลปัจจุบัน (ระบบจะสำรองข้อมูลเดิมเป็นไฟล์ <code>pre_restore_*.zip</code> ให้อัตโนมัติก่อนกู้คืน)
+                  ยืนยันการกู้คืนฐานข้อมูล (ระบบจะสำรองข้อมูลเดิมเป็นไฟล์ <code>pre_restore_*.zip</code> / <code>pre_year_restore_*.zip</code> ให้อัตโนมัติก่อนกู้คืน)
                 </label>
               </div>
             </div>
@@ -87,17 +102,21 @@
               <i class="bi bi-file-earmark-zip text-primary me-1"></i>{{ f.name }}
               {% if f.is_pre_restore %}
                 <span class="badge bg-secondary-subtle text-secondary border ms-1">อัตโนมัติก่อนกู้คืน</span>
+              {% elif f.is_auto_year %}
+                <span class="badge bg-info-subtle text-info-emphasis border ms-1">อัตโนมัติเมื่อเปิดปีใหม่</span>
               {% endif %}
             </td>
             <td class="small">{{ f.size|filesizeformat }}</td>
             <td class="small">{{ f.modified|datetime_thai }}</td>
             <td class="text-end text-nowrap">
               <a class="btn btn-sm btn-outline-primary" href="{% url 'composn:admin_backup_download' f.name %}">ดาวน์โหลด</a>
+              {% if sqlite_backup_supported %}
               <button type="button" class="btn btn-sm btn-outline-warning js-restore-existing-btn"
                       data-backup-name="{{ f.name }}"
                       data-bs-toggle="modal" data-bs-target="#restoreExistingModal">
                 กู้คืน
               </button>
+              {% endif %}
               <form class="d-inline" method="post" onsubmit="return confirm('ลบไฟล์สำรอง {{ f.name }}?')">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete_full_backup">
@@ -117,6 +136,7 @@
   </div>
 </div>
 
+{% if sqlite_backup_supported %}
 <!-- Modal ยืนยันการกู้คืนจากไฟล์ที่มีอยู่ -->
 <div class="modal fade" id="restoreExistingModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -156,45 +176,7 @@
     </div>
   </div>
 </div>
-{% else %}
-<div class="alert alert-info small mb-4">
-  <i class="bi bi-info-circle me-1"></i>การสำรองและกู้คืนไฟล์ทั้งระบบ (.zip) ผ่านหน้าเว็บใช้งานได้เฉพาะโหมดฐานข้อมูล SQLite เท่านั้น
-</div>
 {% endif %}
-
-<!-- ส่วนสำรองข้อมูลการใช้สิทธิ์ (Excel) เดิม -->
-<h5 class="mb-2">
-  <i class="bi bi-file-earmark-excel me-1 text-success"></i>สำรองข้อมูลการใช้สิทธิ์ (Excel)
-  {% info_tip "เมื่อปิดรอบใช้สิทธิ์ ระบบจะสำรองไฟล์ Excel ให้อัตโนมัติ (backups/)" %}
-</h5>
-<div class="card mb-3"><div class="card-body">
-  <form method="post" class="row g-2 align-items-end">{% csrf_token %}<input type="hidden" name="action" value="backup">
-    <div class="col-auto">
-      <label class="form-label small fw-semibold">ปีการศึกษา</label>
-      <select class="form-select form-select-sm" name="year">
-        {% for y in academic_year_choices %}
-        <option value="{{ y }}" {% if y == year %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-auto">
-      <label class="form-label small fw-semibold">ค่าย (ถ้าต้องการระบุ)</label>
-      <select class="form-select form-select-sm" name="camp">
-        <option value="">ตามรอบปัจจุบัน (อัตโนมัติ)</option>
-        <option value="1">ค่าย 1</option>
-        <option value="2">ค่าย 2</option>
-      </select>
-    </div>
-    <div class="col-auto"><button class="btn btn-sm btn-primary">สำรองข้อมูลตอนนี้</button></div>
-  </form>
-</div></div>
-<div class="card"><div class="card-body p-0"><div class="table-responsive"><table class="table mb-0">
-  <thead class="table-light"><tr><th>ชื่อไฟล์</th><th>ขนาด</th><th>แก้ไขล่าสุด</th><th></th></tr></thead>
-  {% for f in files %}<tr><td>{{ f.name }}</td><td>{{ f.size|filesizeformat }}</td><td>{{ f.modified|datetime_thai }}</td>
-    <td class="text-nowrap"><a class="btn btn-sm btn-outline-primary" href="{% url 'composn:admin_backup_download' f.name %}">ดาวน์โหลด</a>
-    <form class="d-inline" method="post" onsubmit="return confirm('ลบไฟล์ {{ f.name }}?')">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ f.name }}"><button class="btn btn-sm btn-outline-danger">ลบ</button></form></td></tr>
-  {% empty %}<tr><td colspan="4" class="text-center text-muted py-4">ยังไม่มีบันทึกสำรอง</td></tr>{% endfor %}
-</table></div></div></div>
 {% endblock %}
 {% block extra_js %}
 <script>
@@ -212,6 +194,21 @@ document.addEventListener('DOMContentLoaded', function () {
       if (pwInput) pwInput.value = '';
     });
   });
+
+  var uploadInput = document.getElementById('backupUploadInput');
+  var uploadHint = document.getElementById('backupUploadHint');
+  if (uploadInput && uploadHint) {
+    uploadInput.addEventListener('change', function () {
+      var files = uploadInput.files || [];
+      if (files.length === 0) {
+        uploadHint.textContent = '';
+      } else if (files.length === 1) {
+        uploadHint.textContent = 'เลือกแล้ว 1 ไฟล์: ' + files[0].name;
+      } else {
+        uploadHint.textContent = 'เลือกแล้ว ' + files.length + ' ไฟล์ (ระบบจะเรียงลำดับจากปีเก่า → ใหม่และกู้คืนพร้อมกัน)';
+      }
+    });
+  }
 });
 </script>
 {% endblock %}

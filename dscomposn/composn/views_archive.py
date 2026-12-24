@@ -112,26 +112,51 @@ def year_archives(request):
                 else:
                     messages.info(request, 'ปีที่เลือกกำลังดำเนินการอยู่แล้ว')
 
-        elif action in ('restore_upload', 'restore_existing'):
+        elif action in ('restore_upload', 'restore_existing', 'restore_selected'):
             if request.POST.get('confirm_restore') != '1':
                 messages.error(request, 'กรุณาติ๊กยืนยันก่อนกู้คืนข้อมูล')
             elif not request.user.check_password(request.POST.get('confirm_password', '')):
                 messages.error(request, 'รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง')
             else:
-                expected = None
+                sources = []
+                expected_years = None
                 if action == 'restore_upload':
-                    source = request.FILES.get('archive_file')
-                    if not source:
-                        messages.error(request, 'กรุณาเลือกไฟล์สำรองรายปี (.zip)')
+                    sources = request.FILES.getlist('archive_file')
+                    if not sources:
+                        messages.error(request, 'กรุณาเลือกไฟล์สำรองรายปี (.zip) อย่างน้อย 1 ไฟล์')
+                elif action == 'restore_selected':
+                    years = sorted({y for y in (_int_year(r) for r in request.POST.getlist('years')) if y})
+                    if not years:
+                        messages.error(request, 'กรุณาเลือกปีการศึกษาที่ต้องการกู้คืนอย่างน้อย 1 ปี')
+                    else:
+                        missing = []
+                        resolved = []
+                        for y in years:
+                            arch = YearArchive.objects.filter(academic_year=y).first()
+                            p = year_archive.safe_archive_path(arch.file_name) if arch and arch.file_name else None
+                            if not p:
+                                missing.append(str(y))
+                            else:
+                                resolved.append(p)
+                        if missing:
+                            messages.error(request, f'ไม่พบไฟล์สำรองบนเซิร์ฟเวอร์สำหรับปี: {", ".join(missing)}')
+                        else:
+                            sources = resolved
+                            expected_years = years
                 else:
                     expected = _int_year(request.POST.get('year'))
                     arch = YearArchive.objects.filter(academic_year=expected).first() if expected else None
                     source = year_archive.safe_archive_path(arch.file_name) if arch and arch.file_name else None
                     if not source:
                         messages.error(request, 'ไม่พบไฟล์สำรองของปีที่เลือกบนเซิร์ฟเวอร์')
-                if source:
+                    else:
+                        sources = [source]
+                        expected_years = [expected]
+                if sources:
                     try:
-                        res = year_archive.restore_year_archive(source, expected_year=expected)
+                        res = year_archive.restore_multiple_year_archives(
+                            sources, expected_years=expected_years,
+                        )
                     except SystemBackupError as exc:
                         messages.error(request, str(exc))
                     else:
@@ -141,10 +166,12 @@ def year_archives(request):
                                        new_value={k: v for k, v in res.items() if k != 'counts'}, request=request)
                         except Exception:
                             pass
+                        years_text = ', '.join(str(y) for y in res['academic_years'])
+                        file_note = f' ({res["files_count"]} ไฟล์)' if res['files_count'] > 1 else ''
                         messages.success(
                             request,
-                            f'กู้คืนข้อมูลปีการศึกษา {res["academic_year"]} สำเร็จ: {res["objects_restored"]} รายการ'
-                            f' · ไฟล์แนบ {res["media_restored"]} ไฟล์'
+                            f'กู้คืนข้อมูลปีการศึกษา {years_text}{file_note} สำเร็จ: {res["objects_restored"]} รายการ'
+                            f' (รวมข้อมูลการใช้สิทธิ์) · ไฟล์แนบ {res["media_restored"]} ไฟล์'
                             + (f' · ข้ามบัญชี Admin/Staff ที่มีอยู่ {res["skipped_staff_accounts"]} บัญชี'
                                if res['skipped_staff_accounts'] else '')
                             + (f' · สำรองข้อมูลเดิมไว้ที่ {res["safety_backup"]}' if res['safety_backup'] else ''),

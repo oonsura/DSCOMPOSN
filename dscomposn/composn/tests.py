@@ -4151,7 +4151,7 @@ class SmokeTests(TestCase):
         self.assertNotIn('ไปหน้ากรอกคะแนน', sc_cat_html)
 
         bak_html = ac.get(reverse('composn:admin_backups')).content.decode('utf-8')
-        bak_head = bak_html[bak_html.index('class="content-area"'):bak_html.index('<div class="card mb-3">')]
+        bak_head = bak_html[bak_html.index('class="content-area"'):bak_html.index('<div class="card ')]
         self.assertIn('บันทึกสำรอง', bak_head)
         self.assertNotIn('ไฟล์สำรอง', bak_head)
 

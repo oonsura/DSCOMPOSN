@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import levels, rights
+from . import levels, rights, year_archive
 from .audit import ACTION_LABELS, diff_snapshot, log_action, model_snapshot
 from .context_processors import get_academic_year_choices
 from .decorators import admin_required, staff_perm_required
@@ -2075,16 +2075,20 @@ def handle_add_academic_year_post(request, setting):
         },
         request=request,
     )
+    auto_res = year_archive.trigger_new_year_auto_backups(new_year, actor=request.user, request=request)
+    auto_note = ' และเริ่มสำรองข้อมูลทั้งหมดอัตโนมัติในบันทึกสำรองแล้ว' if (
+        auto_res.get('full_backup_file') or auto_res.get('year_archives')
+    ) else ''
     if set_as_current:
         messages.success(
             request,
             f'เพิ่มปีการศึกษา {new_year} และสลับเป็นปีการศึกษาปัจจุบันเรียบร้อยแล้ว '
-            f'สามารถเริ่มนำเข้านักเรียน ตั้งวันอบรม และกำหนดคะแนนของปี {new_year} ได้ทันที',
+            f'สามารถเริ่มนำเข้านักเรียน ตั้งวันอบรม และกำหนดคะแนนของปี {new_year} ได้ทันที{auto_note}',
         )
     else:
         messages.success(
             request,
-            f'เพิ่มปีการศึกษา {new_year} เข้าระบบเรียบร้อยแล้ว สามารถเลือกใช้งานจากตัวเลือกปีการศึกษาได้ทันที',
+            f'เพิ่มปีการศึกษา {new_year} เข้าระบบเรียบร้อยแล้ว สามารถเลือกใช้งานจากตัวเลือกปีการศึกษาได้ทันที{auto_note}',
         )
     return True
 
@@ -2254,6 +2258,14 @@ def system_settings(request):
 
         log_action(request.user, 'update_settings', target=setting, new_value='บันทึกการตั้งค่าระบบทั้งหมด',
                    request=request)
+        if int(setting.current_academic_year) != int(old_year):
+            year_archive.trigger_new_year_auto_backups(
+                setting.current_academic_year, actor=request.user, request=request,
+            )
+            messages.info(
+                request,
+                f'ระบบได้เริ่มสำรองข้อมูลทั้งหมดอัตโนมัติในบันทึกสำรองเนื่องจากการสลับปีการศึกษาเป็น {setting.current_academic_year}',
+            )
         messages.success(request, 'บันทึกการตั้งค่าระบบทั้งหมดเรียบร้อย')
         return redirect('composn:admin_settings')
 
@@ -2300,6 +2312,14 @@ def system_settings(request):
         )
         old, new = diff_snapshot(before, model_snapshot(obj, list(before)))
         log_action(request.user, 'update_settings', target=obj, old_value=old, new_value=new, request=request)
+        if int(obj.current_academic_year) != int(old_year):
+            year_archive.trigger_new_year_auto_backups(
+                obj.current_academic_year, actor=request.user, request=request,
+            )
+            messages.info(
+                request,
+                f'ระบบได้เริ่มสำรองข้อมูลทั้งหมดอัตโนมัติในบันทึกสำรองเนื่องจากการสลับปีการศึกษาเป็น {obj.current_academic_year}',
+            )
         messages.success(request, 'บันทึกการตั้งค่าเรียบร้อย')
         return redirect('composn:admin_settings')
     available_years_desc = get_academic_year_choices(setting.current_academic_year, setting=setting)
@@ -2323,15 +2343,7 @@ def system_settings(request):
 def backups(request):
     if request.method == 'POST':
         action = request.POST.get('action')
-        if action == 'delete':
-            p = safe_backup_path(request.POST.get('name', ''))
-            if p:
-                p.unlink()
-                log_action(request.user, 'delete_backup', target_model='Backup', old_value=p.name, request=request)
-                messages.success(request, f'ลบไฟล์ {p.name} แล้ว')
-            else:
-                messages.error(request, 'ไม่พบไฟล์')
-        elif action == 'delete_full_backup':
+        if action == 'delete_full_backup':
             p = safe_full_backup_path(request.POST.get('name', ''))
             if p:
                 p.unlink()
@@ -2353,17 +2365,11 @@ def backups(request):
                 messages.error(request, 'กรุณาติ๊กยืนยันก่อนกู้คืนฐานข้อมูล')
             elif not request.user.check_password(request.POST.get('confirm_password', '')):
                 messages.error(request, 'รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง')
-            else:
-                source = None
-                if action == 'restore_upload':
-                    source = request.FILES.get('backup_file')
-                    if not source:
-                        messages.error(request, 'กรุณาเลือกไฟล์สำรอง (.zip หรือ .sqlite3)')
+            elif action == 'restore_existing':
+                source = safe_full_backup_path(request.POST.get('name', ''))
+                if not source:
+                    messages.error(request, 'ไม่พบไฟล์สำรองที่เลือก')
                 else:
-                    source = safe_full_backup_path(request.POST.get('name', ''))
-                    if not source:
-                        messages.error(request, 'ไม่พบไฟล์สำรองที่เลือก')
-                if source is not None:
                     actor_code = request.user.camp1_code
                     try:
                         res = restore_full_backup(source)
@@ -2383,22 +2389,68 @@ def backups(request):
                             f'(ผู้ใช้ {res["users_count"]} คน · สำรองข้อมูลเดิมไว้ที่ {res["pre_restore_file"]}) '
                             f'หากระบบออกจากระบบอัตโนมัติ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Admin จากฐานข้อมูลที่กู้คืน',
                         )
-        elif action == 'backup':
-            try:
-                year = int(request.POST.get('year') or SystemSetting.get().current_academic_year)
-                camp_raw = request.POST.get('camp')
-                camp = int(camp_raw) if camp_raw in ('1', '2') else rights.get_active_camp_for_year(year)[0]
-                assert camp in (1, 2)
-            except (TypeError, ValueError, AssertionError):
-                messages.error(request, 'ข้อมูลไม่ถูกต้อง')
             else:
-                p = backup_use_records(year, camp)
-                log_action(request.user, 'backup', target_model='UseRecord', new_value={'file': p.name},
-                           request=request)
-                messages.success(request, f'สำรองข้อมูลเป็น {p.name} แล้ว')
+                uploaded_files = request.FILES.getlist('backup_file')
+                if not uploaded_files:
+                    messages.error(request, 'กรุณาเลือกไฟล์สำรอง (.zip หรือ .sqlite3)')
+                else:
+                    kinds = [year_archive.classify_backup_upload(f) for f in uploaded_files]
+                    if len(uploaded_files) == 1 and kinds[0] == 'full_db':
+                        actor_code = request.user.camp1_code
+                        try:
+                            res = restore_full_backup(uploaded_files[0])
+                        except SystemBackupError as e:
+                            messages.error(request, str(e))
+                        else:
+                            try:
+                                actor = User.objects.filter(camp1_code=actor_code).first()
+                                log_action(actor, 'restore_backup', target_model='Backup',
+                                           new_value=res, request=request)
+                            except Exception:
+                                pass
+                            media_msg = ' และไฟล์สื่อ (media)' if res['media_restored'] else ''
+                            messages.success(
+                                request,
+                                f'กู้คืนฐานข้อมูล{media_msg}เรียบร้อยแล้ว '
+                                f'(ผู้ใช้ {res["users_count"]} คน · สำรองข้อมูลเดิมไว้ที่ {res["pre_restore_file"]}) '
+                                f'หากระบบออกจากระบบอัตโนมัติ กรุณาเข้าสู่ระบบใหม่ด้วยบัญชี Admin จากฐานข้อมูลที่กู้คืน',
+                            )
+                    elif all(k == 'year_archive' for k in kinds):
+                        try:
+                            res = year_archive.restore_multiple_year_archives(uploaded_files)
+                        except SystemBackupError as e:
+                            messages.error(request, str(e))
+                        else:
+                            try:
+                                actor = User.objects.filter(pk=request.user.pk).first()
+                                log_action(actor, 'restore_backup', target_model='YearArchive',
+                                           new_value={k: v for k, v in res.items() if k != 'counts'},
+                                           request=request)
+                            except Exception:
+                                pass
+                            years_text = ', '.join(str(y) for y in res['academic_years'])
+                            messages.success(
+                                request,
+                                f'กู้คืนข้อมูลปีการศึกษา {years_text} ({res["files_count"]} ไฟล์) เรียบร้อยแล้ว: '
+                                f'{res["objects_restored"]} รายการ (รวมข้อมูลการใช้สิทธิ์) · ไฟล์แนบ {res["media_restored"]} ไฟล์'
+                                + (f' · ข้ามบัญชี Admin/Staff ที่มีอยู่ {res["skipped_staff_accounts"]} บัญชี'
+                                   if res['skipped_staff_accounts'] else '')
+                                + (f' · สำรองข้อมูลเดิมไว้ที่ {res["safety_backup"]}' if res['safety_backup'] else ''),
+                            )
+                    elif 'full_db' in kinds and len(uploaded_files) > 1:
+                        messages.error(
+                            request,
+                            'ไฟล์สำรองทั้งระบบ (db.sqlite3) มีข้อมูลทุกปีรวมอยู่ในไฟล์เดียวแล้ว '
+                            'กรุณาเลือกเพียง 1 ไฟล์ หรือเลือกเฉพาะไฟล์สำรองรายปี (.zip) หลายไฟล์พร้อมกัน',
+                        )
+                    else:
+                        messages.error(
+                            request,
+                            'ไฟล์ที่อัปโหลดไม่ถูกต้อง กรุณาเลือกไฟล์สำรองทั้งระบบ (.zip/.sqlite3) 1 ไฟล์ '
+                            'หรือไฟล์คลังข้อมูลรายปี (.zip) 1 ไฟล์ขึ้นไป',
+                        )
         return redirect('composn:admin_backups')
     return render(request, 'admin/backups.html', {
-        'files': list_backups(),
         'full_backups': list_full_backups(),
         'sqlite_backup_supported': is_sqlite_backup_supported(),
         'year': SystemSetting.get().current_academic_year,

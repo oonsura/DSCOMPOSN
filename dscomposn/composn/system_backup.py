@@ -81,7 +81,8 @@ def list_full_backups(backup_dir=None):
             'name': p.name,
             'size': st.st_size,
             'modified': timezone.make_aware(dt.datetime.fromtimestamp(st.st_mtime)),
-            'is_pre_restore': p.name.startswith('pre_restore_'),
+            'is_pre_restore': p.name.startswith(('pre_restore_', 'pre_year_restore_')),
+            'is_auto_year': p.name.startswith('auto_year_'),
         })
     return files
 

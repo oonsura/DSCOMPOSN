@@ -633,3 +633,268 @@ class AutoLevelAndLevelRequestTests(TestCase):
         })
         mc.post(reverse('composn:level_request'), {'new_level': 'ม.6'})
         self.assertEqual(LevelChangeRequest.objects.filter(user=self.m68).count(), 2)
+
+
+class BackupAuditMultiRestoreAndAutoYearTests(TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bdir = Path(self.tmp.name) / 'backups'
+        self.adir = self.bdir / 'year_archives'
+        self.media = Path(self.tmp.name) / 'media'
+        self.media.mkdir(parents=True)
+        self.bdir.mkdir(parents=True)
+        self.adir.mkdir(parents=True)
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('1234')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.client.login(username='admin', password='1234')
+
+    def test_backups_page_removes_excel_section_and_enables_multi_upload(self):
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            resp = self.client.get(reverse('composn:admin_backups'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertNotIn('สำรองข้อมูลการใช้สิทธิ์ (Excel)', html)
+        self.assertNotIn('name="action" value="backup"', html)
+        self.assertIn('name="backup_file"', html)
+        self.assertIn('multiple', html)
+
+    def test_year_archive_completeness_and_m2m_restore(self):
+        import datetime as dt
+        import json
+        from activities.models import ActivityGameApp
+        from composn.models import ArchiveRecord, RightsRound, SchoolChangeRequest, SiteAnnouncement, UseRecord
+        from food.models import (AbsenceReason, CertificateSetting, ExamRoom, ExamSeat,
+                                 TrainingDate, TrainingScheduleSlot, WarningColor)
+
+        # สร้างข้อมูลครบทุกหมวดที่เคยขาดในไฟล์สำรองรายปี
+        cohort_null_user = User.objects.create_user(
+            '68DS99', role=User.ROLE_MEMBER, first_name='ไม่มีปี', last_name='แต่รหัส68', academic_year=None,
+        )
+        rr = RightsRound.objects.create(academic_year=2568, camp_level=1, title='รอบ68')
+        ur = UseRecord.objects.create(
+            user=cohort_null_user, rights_round=rr, academic_year=2568, camp_level=1,
+            rights_code='68R99', is_used=True, full_name_snapshot='ไม่มีปี แต่รหัส68',
+        )
+        ar = ArchiveRecord.objects.create(
+            user=cohort_null_user, use_record=ur, academic_year=2568, camp_level=1, rights_code='68R99',
+        )
+        scr = SchoolChangeRequest.objects.create(
+            user=cohort_null_user, old_school_name='โรงเรียนเดิม', new_school_name='โรงเรียนใหม่', reason='ย้าย',
+        )
+        ann = SiteAnnouncement.objects.create(
+            key='test_camp1_rules', title='ข้อกำหนดทดสอบ', content_html='<p>ทดสอบ</p>', updated_by=self.admin,
+        )
+        bg_dir = self.media / 'cert_bg'
+        bg_dir.mkdir(parents=True, exist_ok=True)
+        bg_file = bg_dir / 'bg.png'
+        bg_file.write_bytes(b'PNGFAKEBYTES')
+        cert_cfg = CertificateSetting.objects.create(background_image='cert_bg/bg.png', header1_text='หัวเกียรติบัตรทดสอบ')
+        reason = AbsenceReason.objects.create(name='ป่วยทดสอบ', order=99)
+        wc = WarningColor.objects.create(name='เตือนทดสอบ', color='#FF0000', min_absences=9)
+        room = ExamRoom.objects.create(name='ห้องทดสอบ 101')
+        seat = ExamSeat.objects.create(room=room, seat_label='A1', seat_number=1, row_index=0, col_index=0)
+        td = TrainingDate.objects.create(academic_year=2568, date=dt.date(2025, 10, 1), title='วันอบรม1')
+        lecturer = CertificateRecipient.objects.create(
+            academic_year=2568, recipient_type=CertificateRecipient.TYPE_LECTURER, full_name='อ.ทดสอบ',
+        )
+        slot = TrainingScheduleSlot.objects.create(
+            training_date=td, start_time=dt.time(9, 0), end_time=dt.time(12, 0), detail='หัวข้อทดสอบ',
+        )
+        slot.lecturers.add(lecturer)
+        game = ActivityGameApp.objects.create(slug='test-game-audit', title='เกมทดสอบ')
+
+        path, manifest = year_archive.build_year_archive(2568, archive_dir=self.adir, media_root=self.media)
+        with zipfile.ZipFile(path, 'r') as zf:
+            names = set(zf.namelist())
+            self.assertIn('media/cert_bg/bg.png', names)
+            data = json.loads(zf.read('data.json').decode('utf-8'))
+        models_in_zip = {row['model'] for row in data}
+        for expected_model in (
+            'composn.user', 'composn.rightsround', 'composn.userecord', 'composn.archiverecord',
+            'composn.schoolchangerequest', 'composn.siteannouncement', 'food.certificatesetting',
+            'food.absencereason', 'food.warningcolor', 'food.examroom', 'food.examseat',
+            'food.trainingdate', 'food.trainingscheduleslot', 'food.certificaterecipient',
+            'activities.activitygameapp',
+        ):
+            self.assertIn(expected_model, models_in_zip, f'Missing {expected_model} in archive')
+        self.assertIn('ประวัติใช้สิทธิ์ถาวร', manifest['summary'])
+        self.assertEqual(manifest['summary']['ประวัติใช้สิทธิ์ถาวร'], 1)
+
+        # ล้างข้อมูลทั้งหมดแล้วกู้คืน -> M2M lecturers และ background_image ต้องกลับมาครบ
+        slot.delete()
+        td.delete()
+        lecturer.delete()
+        ar.hard_delete()
+        ur.hard_delete()
+        rr.delete()
+        scr.delete()
+        cohort_null_user.delete()
+        ann.delete()
+        cert_cfg.delete()
+        reason.delete()
+        wc.delete()
+        seat.delete()
+        room.delete()
+        game.delete()
+        bg_file.unlink()
+
+        res = year_archive.restore_year_archive(path, media_root=self.media, make_safety_backup=False)
+        self.assertGreater(res['objects_restored'], 0)
+        self.assertTrue((self.media / 'cert_bg' / 'bg.png').is_file())
+        self.assertTrue(User.objects.filter(camp1_code='68DS99').exists())
+        self.assertTrue(ArchiveRecord.objects.filter(rights_code='68R99').exists())
+        self.assertTrue(SchoolChangeRequest.objects.filter(new_school_name='โรงเรียนใหม่').exists())
+        self.assertTrue(SiteAnnouncement.objects.filter(key='test_camp1_rules').exists())
+        self.assertTrue(CertificateSetting.objects.filter(header1_text='หัวเกียรติบัตรทดสอบ').exists())
+        self.assertTrue(AbsenceReason.objects.filter(name='ป่วยทดสอบ').exists())
+        self.assertTrue(WarningColor.objects.filter(name='เตือนทดสอบ').exists())
+        self.assertTrue(ExamSeat.objects.filter(seat_label='A1').exists())
+        self.assertTrue(ActivityGameApp.objects.filter(slug='test-game-audit').exists())
+        restored_slot = TrainingScheduleSlot.objects.get(detail='หัวข้อทดสอบ')
+        self.assertEqual(list(restored_slot.lecturers.values_list('full_name', flat=True)), ['อ.ทดสอบ'])
+
+    def test_multi_file_restore_merges_chronologically_and_includes_rights(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from composn.models import ArchiveRecord, RightsRound, UseRecord
+
+        # ปี 2568: นักเรียน 68DS01 อยู่ "โรงเรียนเดิม" และใช้สิทธิ์ปี 2568
+        s68 = User.objects.create_user(
+            '68DS01', role=User.ROLE_MEMBER, first_name='เก่า', last_name='ปี68',
+            school_name='โรงเรียนเดิม', academic_year=2568,
+        )
+        rr68 = RightsRound.objects.create(academic_year=2568, camp_level=1, title='รอบ2568')
+        ur68 = UseRecord.objects.create(
+            user=s68, rights_round=rr68, academic_year=2568, camp_level=1,
+            rights_code='R68-01', is_used=True,
+        )
+        ArchiveRecord.objects.create(user=s68, use_record=ur68, academic_year=2568, camp_level=1, rights_code='R68-01')
+        p68, _ = year_archive.build_year_archive(2568, archive_dir=self.adir, media_root=self.media)
+
+        # ปี 2569: นักเรียน 68DS01 เปลี่ยนเป็น "โรงเรียนใหม่" และใช้สิทธิ์ปี 2569 + มีนักเรียน 69DS01
+        s68.school_name = 'โรงเรียนใหม่'
+        s68.save(update_fields=['school_name'])
+        s69 = User.objects.create_user(
+            '69DS01', role=User.ROLE_MEMBER, first_name='ใหม่', last_name='ปี69',
+            school_name='โรงเรียน69', academic_year=2569,
+        )
+        rr69 = RightsRound.objects.create(academic_year=2569, camp_level=2, title='รอบ2569')
+        ur69 = UseRecord.objects.create(
+            user=s68, rights_round=rr69, academic_year=2569, camp_level=2,
+            rights_code='R69-01', is_used=True,
+        )
+        ArchiveRecord.objects.create(user=s68, use_record=ur69, academic_year=2569, camp_level=2, rights_code='R69-01')
+        p69, _ = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+
+        raw68 = p68.read_bytes()
+        raw69 = p69.read_bytes()
+
+        def wipe():
+            ArchiveRecord.all_objects.all().hard_delete()
+            UseRecord.all_objects.all().hard_delete()
+            RightsRound.objects.all().delete()
+            User.objects.filter(role=User.ROLE_MEMBER).delete()
+
+        # 1. ทดสอบอัปโหลดหลายไฟล์สลับลำดับ (2569 ก่อน 2568) ผ่านหน้า /admin/year-archives/
+        wipe()
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            r = self.client.post(reverse('composn:admin_year_archives'), {
+                'action': 'restore_upload',
+                'confirm_restore': '1',
+                'confirm_password': '1234',
+                'archive_file': [
+                    SimpleUploadedFile('y2569.zip', raw69, content_type='application/zip'),
+                    SimpleUploadedFile('y2568.zip', raw68, content_type='application/zip'),
+                ],
+            }, follow=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('2568, 2569', r.content.decode('utf-8'))
+        self.assertEqual(User.objects.get(camp1_code='68DS01').school_name, 'โรงเรียนใหม่')
+        self.assertTrue(User.objects.filter(camp1_code='69DS01').exists())
+        self.assertEqual(set(UseRecord.objects.values_list('rights_code', flat=True)), {'R68-01', 'R69-01'})
+        self.assertEqual(set(ArchiveRecord.objects.values_list('rights_code', flat=True)), {'R68-01', 'R69-01'})
+
+        # 2. ทดสอบอัปโหลดหลายไฟล์ผ่านหน้า /admin/backups/
+        wipe()
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            r2 = self.client.post(reverse('composn:admin_backups'), {
+                'action': 'restore_upload',
+                'confirm_restore': '1',
+                'confirm_password': '1234',
+                'backup_file': [
+                    SimpleUploadedFile('y2569.zip', raw69, content_type='application/zip'),
+                    SimpleUploadedFile('y2568.zip', raw68, content_type='application/zip'),
+                ],
+            }, follow=True)
+        self.assertEqual(r2.status_code, 200)
+        self.assertIn('2568, 2569', r2.content.decode('utf-8'))
+        self.assertEqual(User.objects.get(camp1_code='68DS01').school_name, 'โรงเรียนใหม่')
+        self.assertEqual(UseRecord.objects.count(), 2)
+        self.assertEqual(ArchiveRecord.objects.count(), 2)
+
+        # 3. ทดสอบกู้คืนปีที่เลือกบนเซิร์ฟเวอร์หลายปีพร้อมกัน (restore_selected)
+        YearArchive.objects.update_or_create(academic_year=2568, defaults={'file_name': p68.name, 'status': 'ready'})
+        YearArchive.objects.update_or_create(academic_year=2569, defaults={'file_name': p69.name, 'status': 'ready'})
+        wipe()
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            r3 = self.client.post(reverse('composn:admin_year_archives'), {
+                'action': 'restore_selected',
+                'confirm_restore': '1',
+                'confirm_password': '1234',
+                'years': ['2569', '2568'],
+            }, follow=True)
+        self.assertEqual(r3.status_code, 200)
+        self.assertIn('2568, 2569', r3.content.decode('utf-8'))
+        self.assertEqual(User.objects.filter(role=User.ROLE_MEMBER).count(), 2)
+        self.assertEqual(UseRecord.objects.count(), 2)
+
+        # 4. ทดสอบปฏิเสธการอัปโหลดผสม full_db + year_archive
+        fake_sqlite = SimpleUploadedFile('db.sqlite3', b'SQLite format 3\x00' + b'\x00' * 100)
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            r4 = self.client.post(reverse('composn:admin_backups'), {
+                'action': 'restore_upload',
+                'confirm_restore': '1',
+                'confirm_password': '1234',
+                'backup_file': [
+                    fake_sqlite,
+                    SimpleUploadedFile('y2568.zip', raw68, content_type='application/zip'),
+                ],
+            }, follow=True)
+        self.assertIn('ไฟล์สำรองทั้งระบบ (db.sqlite3)', r4.content.decode('utf-8'))
+
+    def test_auto_backup_triggered_on_opening_new_academic_year(self):
+        fake_full_path = self.bdir / 'auto_year_2570_20261224_000000.zip'
+        fake_full_path.write_bytes(b'PK\x05\x06' + b'\x00' * 18)
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            with mock.patch('composn.year_archive.is_sqlite_backup_supported', return_value=True), \
+                 mock.patch('composn.year_archive.create_full_backup', return_value=fake_full_path) as m_full:
+                r = self.client.post(reverse('composn:admin_settings'), {
+                    'action': 'add_academic_year',
+                    'new_academic_year': '2570',
+                    'set_as_current': '1',
+                }, follow=True)
+        self.assertEqual(r.status_code, 200)
+        m_full.assert_called_once_with(prefix='auto_year_2570')
+        self.assertTrue(YearArchive.objects.filter(academic_year=2569, file_name__startswith='dscomposn_year_2569_').exists())
+        self.assertTrue(YearArchive.objects.filter(academic_year=2570, file_name__startswith='dscomposn_year_2570_').exists())
+        self.assertIn('อัตโนมัติในบันทึกสำรอง', r.content.decode('utf-8'))
+
+        # สลับปีการศึกษาในหน้ากำหนดปีการศึกษา (food:score_categories) -> ต้องสั่งสำรองอัตโนมัติด้วย
+        fake_switch_path = self.bdir / 'auto_year_2568_20261224_000001.zip'
+        fake_switch_path.write_bytes(b'PK\x05\x06' + b'\x00' * 18)
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            with mock.patch('composn.year_archive.is_sqlite_backup_supported', return_value=True), \
+                 mock.patch('composn.year_archive.create_full_backup', return_value=fake_switch_path) as m_switch:
+                r2 = self.client.post(reverse('food:score_categories'), {
+                    'action': 'save_academic_year_settings',
+                    'current_academic_year': '2568',
+                    'max_absences': '5',
+                }, follow=True)
+        self.assertEqual(r2.status_code, 200)
+        m_switch.assert_called_once_with(prefix='auto_year_2568')
+        self.assertIn('อัตโนมัติในบันทึกสำรอง', r2.content.decode('utf-8'))

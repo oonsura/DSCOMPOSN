@@ -127,11 +127,17 @@
     <span><i class="bi bi-archive me-2 text-primary"></i>ไฟล์สำรองรายปี
       {% if has_active %}<span class="badge bg-info text-dark ms-2"><span class="spinner-border spinner-border-sm me-1"></span>กำลังดำเนินการ (รีเฟรชอัตโนมัติ)</span>{% endif %}
     </span>
-    <form method="post" class="d-inline">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="build_all">
-      <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>สร้าง/อัปโหลดทุกปี</button>
-    </form>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" id="restoreSelectedBtn"
+              data-bs-toggle="modal" data-bs-target="#restoreSelectedModal" disabled>
+        <i class="bi bi-arrow-counterclockwise me-1"></i>กู้คืนปีที่เลือก
+      </button>
+      <form method="post" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="build_all">
+        <button type="submit" class="btn btn-sm btn-primary fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>สร้าง/อัปโหลดทุกปี</button>
+      </form>
+    </div>
   </div>
   {% if drive_banner_error %}
   <div class="alert alert-warning py-2 px-3 mb-0 border-0 border-bottom rounded-0 small">
@@ -149,6 +155,9 @@
     <table class="table table-sm table-hover align-middle mb-0">
       <thead class="table-light">
         <tr>
+          <th style="width:32px" class="text-center">
+            <input type="checkbox" class="form-check-input" id="selectAllArchiveYears" title="เลือกทั้งหมด">
+          </th>
           <th class="text-nowrap">ปีการศึกษา</th>
           <th class="text-nowrap">ไฟล์สำรอง</th>
           <th class="text-nowrap">ข้อมูลในไฟล์</th>
@@ -161,6 +170,11 @@
       <tbody>
         {% for r in rows %}
         <tr>
+          <td class="text-center">
+            {% if r.has_file and not r.arch.is_active %}
+            <input type="checkbox" class="form-check-input js-archive-year-cb" value="{{ r.year }}" aria-label="เลือกปี {{ r.year }}">
+            {% endif %}
+          </td>
           <td class="fw-bold text-nowrap">{{ r.year }}{% if r.year == current_year %}<span class="badge bg-success ms-1">ปัจจุบัน</span>{% endif %}</td>
           <td class="text-nowrap">
             {% if not r.arch %}
@@ -245,21 +259,46 @@
 
 <div class="card border-warning-subtle mb-3">
   <div class="card-header bg-warning bg-opacity-10 fw-bold py-2">
-    <i class="bi bi-upload me-2 text-warning"></i>กู้คืนจากไฟล์ที่อัปโหลด (.zip รายปี)
-    {% info_tip "กู้คืนแบบ upsert ตามรหัสข้อมูลเดิม (ภายใน transaction เดียว — ผิดพลาดจะย้อนกลับทั้งหมด) ไม่ลบข้อมูลอื่นที่ไม่อยู่ในไฟล์ และไม่เขียนทับบัญชี Admin/Staff ที่มีอยู่ · สำรองฐานข้อมูลปัจจุบันอัตโนมัติ (pre_year_restore_*.zip) ก่อนกู้คืนทุกครั้ง · ไฟล์สำรองมีข้อมูลส่วนบุคคล โปรดตั้งโฟลเดอร์ Drive เป็นส่วนตัว" %}
+    <i class="bi bi-upload me-2 text-warning"></i>กู้คืนจากไฟล์ที่อัปโหลด (.zip รายปี — เลือกได้มากกว่า 1 ไฟล์พร้อมกัน)
+    {% info_tip "เลือกไฟล์ .zip รายปีได้หลายไฟล์พร้อมกันเพื่อกู้คืนทั้งฐานข้อมูลรวมข้อมูลการใช้สิทธิ์ (เรียงจากปีเก่า → ใหม่ ภายใน transaction เดียว) ไม่ลบข้อมูลอื่นที่ไม่อยู่ในไฟล์ และไม่เขียนทับบัญชี Admin/Staff ที่มีอยู่ · สำรองฐานข้อมูลปัจจุบันอัตโนมัติ (pre_year_restore_*.zip) ก่อนกู้คืนทุกครั้ง · ไฟล์สำรองมีข้อมูลส่วนบุคคล โปรดตั้งโฟลเดอร์ Drive เป็นส่วนตัว" %}
   </div>
   <div class="card-body py-3">
     <form method="post" enctype="multipart/form-data" class="row g-2 align-items-center"
-          onsubmit="return confirm('ยืนยันกู้คืนข้อมูลจากไฟล์นี้? ข้อมูลที่มี pk ตรงกันจะถูกเขียนทับ');">
+          onsubmit="return confirm('ยืนยันกู้คืนข้อมูลจากไฟล์ที่เลือก? ข้อมูลที่มี pk ตรงกันจะถูกอัปเดตตามลำดับปีเก่า → ใหม่');">
       {% csrf_token %}
       <input type="hidden" name="action" value="restore_upload">
-      <div class="col-lg-4"><input type="file" name="archive_file" accept=".zip" class="form-control form-control-sm" required></div>
+      <div class="col-lg-4">
+        <input type="file" name="archive_file" id="archiveUploadInput" accept=".zip" class="form-control form-control-sm" multiple required>
+        <div class="small text-muted mt-1" id="archiveUploadHint"></div>
+      </div>
       <div class="col-lg-3"><input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="รหัสผ่าน Admin เพื่อยืนยัน" required autocomplete="current-password"></div>
       <div class="col-lg-3">
         <div class="form-check small mb-0"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="cr1" required>
           <label class="form-check-label" for="cr1">ยืนยันการกู้คืน</label></div>
       </div>
       <div class="col-lg-2"><button class="btn btn-warning btn-sm w-100 fw-semibold" type="submit">กู้คืน</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="restoreSelectedModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form method="post" class="modal-content" id="restoreSelectedForm">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="restore_selected">
+      <div id="restoreSelectedYearsInputs"></div>
+      <div class="modal-header"><h5 class="modal-title">กู้คืนข้อมูลหลายปีพร้อมกัน</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted mb-2">
+          ปีการศึกษาที่เลือก: <strong id="restoreSelectedYearsLabel">-</strong>
+          <br>ระบบจะเรียงลำดับกู้คืนจากปีเก่า → ใหม่ พร้อมข้อมูลการใช้สิทธิ์ทั้งหมด ภายใน transaction เดียว
+        </p>
+        <input type="password" name="confirm_password" class="form-control mb-2" placeholder="รหัสผ่าน Admin เพื่อยืนยัน" required autocomplete="current-password">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="confirm_restore" value="1" id="crSelected" required>
+          <label class="form-check-label" for="crSelected">ยืนยันการกู้คืน</label></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-warning fw-semibold" type="submit">กู้คืนทั้งหมดที่เลือก</button></div>
     </form>
   </div>
 </div>
@@ -288,5 +327,49 @@ document.getElementById('restoreModal').addEventListener('show.bs.modal', functi
   document.getElementById('restoreYear').value = y;
   document.getElementById('restoreYearLabel').textContent = y;
 });
+
+(function () {
+  var selectAll = document.getElementById('selectAllArchiveYears');
+  var btn = document.getElementById('restoreSelectedBtn');
+  var label = document.getElementById('restoreSelectedYearsLabel');
+  var container = document.getElementById('restoreSelectedYearsInputs');
+  function cbs() { return Array.prototype.slice.call(document.querySelectorAll('.js-archive-year-cb')); }
+  function update() {
+    var picked = cbs().filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    picked.sort();
+    btn.disabled = picked.length === 0;
+    btn.innerHTML = '<i class="bi bi-arrow-counterclockwise me-1"></i>กู้คืนปีที่เลือก' + (picked.length ? ' (' + picked.length + ')' : '');
+    if (selectAll) {
+      var all = cbs();
+      selectAll.checked = all.length > 0 && picked.length === all.length;
+    }
+    if (label) label.textContent = picked.length ? picked.join(', ') : '-';
+    if (container) {
+      container.innerHTML = '';
+      picked.forEach(function (y) {
+        var inp = document.createElement('input');
+        inp.type = 'hidden';
+        inp.name = 'years';
+        inp.value = y;
+        container.appendChild(inp);
+      });
+    }
+  }
+  if (selectAll) {
+    selectAll.addEventListener('change', function () {
+      cbs().forEach(function (c) { c.checked = selectAll.checked; });
+      update();
+    });
+  }
+  cbs().forEach(function (c) { c.addEventListener('change', update); });
+  var up = document.getElementById('archiveUploadInput');
+  var hint = document.getElementById('archiveUploadHint');
+  if (up && hint) {
+    up.addEventListener('change', function () {
+      var n = (up.files || []).length;
+      hint.textContent = n > 1 ? ('เลือกแล้ว ' + n + ' ไฟล์ (เรียงกู้คืนจากปีเก่า → ใหม่)') : (n === 1 ? 'เลือกแล้ว 1 ไฟล์' : '');
+    });
+  }
+})();
 </script>
 {% endblock %}
