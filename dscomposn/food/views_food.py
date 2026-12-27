@@ -512,6 +512,8 @@ def my_food(request):
     if request.user.camp2_code:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
+    from composn.decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูรายการอาหารถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     setting = getattr(request, '_site_setting', None) or SystemSetting.get()
     year = int(setting.current_academic_year)
     today = timezone.localdate()
@@ -576,6 +578,8 @@ def my_selections(request):
     if request.user.camp2_code:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
+    from composn.decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูรายการอาหารถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     return redirect('food:my_food')
 
 
@@ -584,6 +588,8 @@ def my_food_detail(request, pk):
     if request.user.camp2_code:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied('เมนูรายการอาหารถูกปิดสำหรับนักเรียนค่าย 2')
+    from composn.decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูรายการอาหารถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     setting = getattr(request, '_site_setting', None) or SystemSetting.get()
     food_closed = not bool(getattr(setting, 'food_system_open', True))
     food_closed_message = (getattr(setting, 'food_closed_message', '') or '').strip() or 'ระบบสั่งอาหารปิดให้บริการชั่วคราว'

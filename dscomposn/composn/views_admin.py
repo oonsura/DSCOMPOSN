@@ -26,9 +26,9 @@ from .context_processors import get_academic_year_choices
 from .decorators import admin_required, staff_perm_required
 from .middleware import append_view_as_param, make_view_as_token
 from .excel import (STUDENT_COLUMNS, STUDENT_COLUMNS_TH, USE_RECORD_HEADERS,
-                    _make_placeholder_camp1_code, backup_use_records, build_workbook, history_workbook,
-                    import_students, import_students_from_preview, list_backups, parse_rights_pasted_text,
-                    preview_students, read_rights_codes, read_rights_codes_with_meta,
+                    _make_placeholder_camp1_code, annual_summary_workbook, backup_use_records, build_workbook,
+                    history_workbook, import_students, import_students_from_preview, list_backups,
+                    parse_rights_pasted_text, preview_students, read_rights_codes, read_rights_codes_with_meta,
                     rights_template_workbook, safe_backup_path, students_template_workbook, students_workbook,
                     template_workbook, use_record_rows, use_records_queryset, workbook_response)
 from .face_photo import FacePhotoError, process_and_validate_profile_photo
@@ -42,8 +42,9 @@ from .models import (ArchiveRecord, AuditLog, CAMP_CODE_REGEX, DASHBOARD_PRESETS
                      PROFILE_EDITABLE_CHOICES, RightsRound,
                      SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User)
 from .roster import current_cohort_q, rights_user_ids_for_year
-from .system_backup import (SystemBackupError, create_full_backup, is_sqlite_backup_supported,
-                            list_full_backups, restore_full_backup, safe_full_backup_path)
+from .system_backup import (SystemBackupError, create_full_backup, get_system_health_stats,
+                            is_sqlite_backup_supported, list_full_backups, prune_auto_backups,
+                            repair_sqlite_and_clean_sessions, restore_full_backup, safe_full_backup_path)
 from .utils import parse_dt_local as _parse_dt_local
 
 
@@ -901,6 +902,7 @@ def users(request):
         u.display_level = u.level_for_year(year_int) or u.current_level
         u.is_current_student = bool(u.camp1_code.upper().startswith(yy) or (u.academic_year == year_int))
 
+    first_login_pending_count = qs.filter(is_first_login=True).count() if pw_status != 'changed' else 0
     params = request.GET.copy()
     params.pop('page', None)
 
@@ -909,6 +911,10 @@ def users(request):
         p['tab'] = t
         return '?' + p.urlencode()
 
+    p_first = params.copy()
+    p_first['pw_status'] = 'first'
+    first_login_filter_url = '?' + p_first.urlencode()
+
     return render(request, 'admin/users.html', {
         'page': page, 'q': q, 'role': role, 'year': year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
@@ -916,6 +922,8 @@ def users(request):
         'current_count': current_count,
         'rights_count': rights_count,
         'all_count': all_count,
+        'first_login_pending_count': first_login_pending_count,
+        'first_login_filter_url': first_login_filter_url,
         'tab_url_current': tab_url('current'),
         'tab_url_rights': tab_url('rights'),
         'tab_url_all': tab_url('all'),
@@ -1312,7 +1320,7 @@ def users_bulk_action(request):
 @require_POST
 def user_set_password(request, pk):
     user = get_object_or_404(User, pk=pk)
-    form = AdminSetPasswordForm(request.POST)
+    form = AdminSetPasswordForm(request.POST, target_user=user)
     if form.is_valid():
         user.set_password(form.cleaned_data['new_password'])
         user.is_first_login = form.cleaned_data['force_change']
@@ -1320,7 +1328,8 @@ def user_set_password(request, pk):
         log_action(request.user, 'set_password', target=user, request=request)
         messages.success(request, f'เปลี่ยนรหัสผ่านให้ {user.camp1_code} เรียบร้อย')
     else:
-        messages.error(request, 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร')
+        err_msg = ' '.join(e for errs in form.errors.values() for e in errs) or 'รหัสผ่านไม่ถูกต้อง'
+        messages.error(request, err_msg)
     return redirect('composn:admin_user_detail', pk=pk)
 
 
@@ -2360,6 +2369,32 @@ def backups(request):
                 log_action(request.user, 'full_backup', target_model='Backup',
                            new_value={'file': p.name}, request=request)
                 messages.success(request, f'สำรองฐานข้อมูลและไฟล์แนบทั้งระบบเป็น {p.name} แล้ว')
+        elif action == 'repair_health':
+            try:
+                res = repair_sqlite_and_clean_sessions()
+            except SystemBackupError as e:
+                messages.error(request, str(e))
+            else:
+                log_action(request.user, 'update_settings', target_model='SystemHealth',
+                           new_value=res, request=request)
+                if res['integrity_ok']:
+                    messages.success(
+                        request,
+                        f'ซ่อมดัชนีฐานข้อมูลเรียบร้อย (Integrity: ปกติ · ล้าง Session หมดอายุ {res["sessions_deleted"]} รายการ)',
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        f'ดำเนินการแล้วแต่ยังพบปัญหาในฐานข้อมูล: {"; ".join(res["integrity_details"][:3])}',
+                    )
+        elif action == 'prune_backups':
+            removed = prune_auto_backups()
+            log_action(request.user, 'delete_backup', target_model='Backup',
+                       new_value={'pruned': removed}, request=request)
+            if removed:
+                messages.success(request, f'ล้างไฟล์สำรองอัตโนมัติเก่าออกแล้ว {len(removed)} ไฟล์')
+            else:
+                messages.info(request, 'ไม่มีไฟล์สำรองอัตโนมัติเก่าที่ต้องล้าง')
         elif action in ('restore_upload', 'restore_existing'):
             if request.POST.get('confirm_restore') != '1':
                 messages.error(request, 'กรุณาติ๊กยืนยันก่อนกู้คืนฐานข้อมูล')
@@ -2454,6 +2489,7 @@ def backups(request):
         'full_backups': list_full_backups(),
         'sqlite_backup_supported': is_sqlite_backup_supported(),
         'year': SystemSetting.get().current_academic_year,
+        'health': get_system_health_stats(),
     })
 
 
@@ -2483,6 +2519,13 @@ def exports(request):
             return redirect('composn:admin_exports')
         log_action(request.user, 'export', target=user, new_value='ประวัติการใช้สิทธิ์รายบุคคล', request=request)
         return workbook_response(history_workbook(user), f'ประวัติใช้สิทธิ์_{user.camp1_code}.xlsx')
+    if kind == 'annual_summary':
+        try:
+            rep_year = int(request.GET.get('year') or SystemSetting.get().current_academic_year)
+        except (TypeError, ValueError):
+            rep_year = SystemSetting.get().current_academic_year
+        log_action(request.user, 'export', target_model='AnnualSummary', new_value={'year': rep_year}, request=request)
+        return workbook_response(annual_summary_workbook(rep_year), f'สรุปภาพรวมประจำปี_{rep_year}.xlsx')
     if kind == 'all_history':
         rows = [[a.user.camp1_code, a.user.get_full_name(), a.academic_year, a.camp_level, a.rights_code, a.used_at]
                 for a in ArchiveRecord.objects.select_related('user').order_by('user__camp1_code', 'used_at')]

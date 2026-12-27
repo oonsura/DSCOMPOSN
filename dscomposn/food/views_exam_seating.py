@@ -964,6 +964,8 @@ def member_exam_seating(request):
     user = request.user
     if user.camp2_code:
         raise PermissionDenied('เมนูที่นั่งสอบค่าย 1 ถูกปิดสำหรับนักเรียนค่าย 2')
+    from composn.decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูที่นั่งสอบถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
 
     assignments = list(
         ExamSeatAssignment.objects.filter(

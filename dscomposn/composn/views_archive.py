@@ -64,6 +64,26 @@ def year_archives(request):
                            new_value={'deleted_sa_key': True}, request=request)
                 messages.info(request, 'ลบไฟล์ Service Account key ที่อัปโหลดไว้แล้ว')
 
+        elif action == 'test_drive':
+            if not drive.is_configured:
+                messages.error(request, 'ยังไม่ได้ระบุลิงก์โฟลเดอร์ Google Drive')
+            else:
+                try:
+                    info = drive_upload.test_connection(drive.folder_id)
+                except drive_upload.DriveUploadError as exc:
+                    messages.warning(request, f'เชื่อมต่อ Google Drive ไม่สำเร็จ: {drive_upload.friendly_drive_error(str(exc))}')
+                else:
+                    notes = []
+                    if not info['can_write']:
+                        notes.append('แต่ยังไม่มีสิทธิ์เขียนไฟล์ (กรุณาตั้งสิทธิ์ Editor)')
+                    if not info['is_shared_drive']:
+                        notes.append('หมายเหตุ: โฟลเดอร์นี้ไม่ได้อยู่ในไดรฟ์ที่แชร์ (Shared drive) Service Account อาจติดโควตา')
+                    extra = (' · ' + ' · '.join(notes)) if notes else ''
+                    messages.success(
+                        request,
+                        f'เชื่อมต่อ Google Drive สำเร็จ — โฟลเดอร์ "{info["folder_name"] or drive.folder_id}"{extra}',
+                    )
+
         elif action == 'save_drive':
             raw = (request.POST.get('folder_url') or '').strip()
             if raw and not drive_upload.parse_folder_id(raw):
@@ -218,6 +238,7 @@ def year_archives(request):
     return render(request, 'admin/year_archives.html', {
         'drive': drive,
         'rows': rows,
+        'ready_count': sum(1 for r in rows if r['has_file'] and not (r['arch'] and r['arch'].is_active)),
         'drive_banner_error': drive_banner_error,
         'drive_banner_raw': drive_banner_raw,
         'has_active': any(r['arch'] and r['arch'].is_active for r in rows),
@@ -237,3 +258,37 @@ def year_archive_download(request, year):
         raise Http404
     log_action(request.user, 'export', target_model='YearArchive', new_value={'download': p.name}, request=request)
     return FileResponse(open(p, 'rb'), as_attachment=True, filename=p.name)
+
+
+@admin_required
+def year_archive_download_all(request):
+    """รวมไฟล์สำรองรายปีที่พร้อมใช้งานทั้งหมดบนเซิร์ฟเวอร์เป็นไฟล์ .zip เดียวเพื่อดาวน์โหลด"""
+    import tempfile
+    import zipfile
+    from django.utils import timezone
+
+    archives = list(YearArchive.objects.order_by('-academic_year'))
+    valid_files = []
+    for arch in archives:
+        if arch.is_active or not arch.file_name:
+            continue
+        p = year_archive.safe_archive_path(arch.file_name)
+        if p:
+            valid_files.append((arch.academic_year, p))
+    if not valid_files:
+        messages.warning(request, 'ยังไม่มีไฟล์สำรองรายปีที่พร้อมดาวน์โหลด')
+        return redirect('composn:admin_year_archives')
+
+    stamp = timezone.localtime().strftime('%Y%m%d_%H%M%S')
+    bundle_name = f'dscomposn_all_years_{stamp}.zip'
+    tmp = tempfile.TemporaryFile()
+    with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_STORED) as zf:
+        for _yr, p in valid_files:
+            zf.write(p, arcname=p.name)
+    tmp.seek(0)
+    log_action(
+        request.user, 'export', target_model='YearArchive',
+        new_value={'download_all': bundle_name, 'years': [y for y, _p in valid_files]},
+        request=request,
+    )
+    return FileResponse(tmp, as_attachment=True, filename=bundle_name)

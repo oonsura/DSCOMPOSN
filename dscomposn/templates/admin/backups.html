@@ -136,6 +136,92 @@
   </div>
 </div>
 
+<!-- สุขภาพระบบ & พื้นที่จัดเก็บ -->
+<div class="card border-secondary-subtle mb-4">
+  <div class="card-header bg-light fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+    <span><i class="bi bi-heart-pulse me-2 text-success"></i>สุขภาพระบบ &amp; พื้นที่จัดเก็บ</span>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="repair_health">
+        <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2"
+                title="ซ่อมแซมดัชนี SQLite (REINDEX) และล้าง Session หมดอายุ">
+          <i class="bi bi-wrench-adjustable me-1"></i>ซ่อมดัชนี DB &amp; ล้าง Session
+        </button>
+      </form>
+      <form method="post" class="d-inline"
+            onsubmit="return confirm('ยืนยันล้างไฟล์สำรองอัตโนมัติเก่าที่เกินโควตา (เก็บ pre_restore {{ health.keep_pre_restore }} ล่าสุด, auto_year {{ health.keep_auto_year }} ล่าสุด)?');">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="prune_backups">
+        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2"
+                {% if not health.prunable_count %}disabled{% endif %}
+                title="ไม่ลบไฟล์ที่สร้างเอง (dscomposn_backup_*)">
+          <i class="bi bi-broom me-1"></i>ล้างไฟล์อัตโนมัติเก่า{% if health.prunable_count %} ({{ health.prunable_count }}){% endif %}
+        </button>
+      </form>
+    </div>
+  </div>
+  <div class="card-body py-2">
+    <div class="row g-2 text-center small">
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">ฐานข้อมูล</div>
+          <div class="fw-bold mt-1">
+            {% if not health.db_supported %}
+              <span class="badge bg-secondary-subtle text-secondary border">ไม่ใช่ SQLite</span>
+            {% elif health.integrity_ok %}
+              <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">ปกติ</span>
+            {% else %}
+              <span class="badge bg-danger" title="{{ health.integrity_details|join:'; ' }}">พบปัญหาดัชนี</span>
+            {% endif %}
+          </div>
+          {% if health.db_size %}<div class="text-muted mt-1">{{ health.db_size|filesizeformat }}</div>{% endif %}
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">Media</div>
+          <div class="fw-bold mt-1">{{ health.media_bytes|filesizeformat }}</div>
+          <div class="text-muted">{{ health.media_files }} ไฟล์</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">Backups</div>
+          <div class="fw-bold mt-1">{{ health.backup_bytes|filesizeformat }}</div>
+          <div class="text-muted">{{ health.backup_files }} ไฟล์</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">Audit Logs</div>
+          <div class="fw-bold mt-1">{{ health.audit_bytes|filesizeformat }}</div>
+          <div class="text-muted">{{ health.audit_rows }} แถว</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">Session หมดอายุ</div>
+          <div class="fw-bold mt-1 {% if health.expired_sessions %}text-warning{% endif %}">{{ health.expired_sessions }}</div>
+          <div class="text-muted">จาก {{ health.total_sessions }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="border rounded py-2 px-1 h-100">
+          <div class="text-muted">โควตาอัตโนมัติ</div>
+          <div class="fw-bold mt-1">{{ health.pre_restore_count }}/{{ health.keep_pre_restore }} · {{ health.auto_year_count }}/{{ health.keep_auto_year }}</div>
+          <div class="text-muted">pre · auto</div>
+        </div>
+      </div>
+    </div>
+    {% if health.db_supported and not health.integrity_ok %}
+    <div class="alert alert-danger py-1 px-2 small mt-2 mb-0">
+      <i class="bi bi-exclamation-octagon me-1"></i>ตรวจพบปัญหาดัชนีฐานข้อมูล: {{ health.integrity_details|join:", " }} — แนะนำกดปุ่ม <b>ซ่อมดัชนี DB &amp; ล้าง Session</b>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
 {% if sqlite_backup_supported %}
 <!-- Modal ยืนยันการกู้คืนจากไฟล์ที่มีอยู่ -->
 <div class="modal fade" id="restoreExistingModal" tabindex="-1" aria-hidden="true">

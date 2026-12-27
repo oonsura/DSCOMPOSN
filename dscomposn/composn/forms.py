@@ -175,9 +175,22 @@ class AdminSetPasswordForm(BootstrapMixin, forms.Form):
     force_change = forms.BooleanField(label='บังคับเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป', required=False,
                                       initial=True)
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, target_user=None, **kwargs):
+        self.target_user = target_user
         super().__init__(*args, **kwargs)
+        if target_user is not None and getattr(target_user, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF):
+            self.fields['new_password'].min_length = 8
         self._bootstrap()
+
+    def clean_new_password(self):
+        pw = self.cleaned_data['new_password']
+        u = self.target_user
+        if u is not None and getattr(u, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF):
+            if len(pw) < 8:
+                raise forms.ValidationError('รหัสผ่านสำหรับผู้ดูแลระบบ/เจ้าหน้าที่ต้องมีอย่างน้อย 8 ตัวอักษร')
+            if pw.upper() in {(u.camp1_code or '').upper(), '1234', '12345678', 'PASSWORD'}:
+                raise forms.ValidationError('กรุณาตั้งรหัสผ่านที่ปลอดภัยกว่านี้สำหรับบัญชีผู้ดูแลระบบ/เจ้าหน้าที่')
+        return pw
 
 
 class AdminUserCreateForm(BootstrapMixin, forms.Form):
@@ -188,7 +201,7 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
         choices=[(User.ROLE_STAFF, 'เจ้าหน้าที่ (Staff)'), (User.ROLE_ADMIN, 'ผู้ดูแลระบบ (Admin)')],
         initial=User.ROLE_STAFF,
     )
-    password = forms.CharField(label='รหัสผ่าน', widget=forms.PasswordInput, strip=False, min_length=4)
+    password = forms.CharField(label='รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)', widget=forms.PasswordInput, strip=False, min_length=8)
     staff_can_view_users = forms.BooleanField(
         label='นักเรียน — ดูอย่างเดียว', required=False, initial=False,
     )
@@ -211,6 +224,14 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
         if User.objects.filter(Q(camp1_code__iexact=code) | Q(camp2_code__iexact=code)).exists():
             raise forms.ValidationError('รหัสผู้ใช้นี้มีอยู่ในระบบแล้ว')
         return code
+
+    def clean(self):
+        cd = super().clean()
+        pw = cd.get('password') or ''
+        code = (cd.get('camp1_code') or '').upper()
+        if pw and pw.upper() in {code, '1234', '12345678', 'PASSWORD'}:
+            self.add_error('password', 'กรุณาตั้งรหัสผ่านที่ปลอดภัยกว่านี้สำหรับบัญชีผู้ดูแลระบบ/เจ้าหน้าที่')
+        return cd
 
 
 STAFF_PERM_FIELDS = [

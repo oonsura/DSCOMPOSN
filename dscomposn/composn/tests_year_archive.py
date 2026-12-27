@@ -898,3 +898,172 @@ class BackupAuditMultiRestoreAndAutoYearTests(TestCase):
         self.assertEqual(r2.status_code, 200)
         m_switch.assert_called_once_with(prefix='auto_year_2568')
         self.assertIn('อัตโนมัติในบันทึกสำรอง', r2.content.decode('utf-8'))
+
+
+class AuditImprovementsTests(TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bdir = Path(self.tmp.name) / 'backups'
+        self.adir = self.bdir / 'year_archives'
+        self.media = Path(self.tmp.name) / 'media'
+        self.audit_dir = Path(self.tmp.name) / 'audit_logs'
+        for d in (self.bdir, self.adir, self.media, self.audit_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+    def test_hidden_event_menus_block_direct_url_access(self):
+        stu_old = User.objects.create_user('68DS55', role=User.ROLE_MEMBER, academic_year=2568, is_first_login=False)
+        stu_old.set_password('Pass!12345')
+        stu_old.save()
+        stu_cur = User.objects.create_user('69DS55', role=User.ROLE_MEMBER, academic_year=2569, is_first_login=False)
+        stu_cur.set_password('Pass!12345')
+        stu_cur.save()
+
+        hidden_urls = (
+            reverse('composn:member_camp1_rules'),
+            reverse('food:member_training_schedule'),
+            reverse('food:member_exam_seating'),
+            reverse('food:my_food'),
+            reverse('food:my_selections'),
+            reverse('composn:display'),
+            reverse('activities:student_lobby'),
+        )
+
+        # นักเรียนปีเก่า (2568) ต้องโดน 403 ทุกเมนูที่ซ่อน แต่เข้า profile และ surveys ได้ปกติ
+        c_old = Client()
+        c_old.force_login(stu_old)
+        for url in hidden_urls:
+            self.assertEqual(c_old.get(url).status_code, 403, f'Past-year student should be blocked from {url}')
+        self.assertEqual(c_old.get(reverse('composn:profile')).status_code, 200)
+        self.assertEqual(c_old.get(reverse('food:member_surveys')).status_code, 200)
+
+        # นักเรียนปีปัจจุบัน (2569): ยังไม่เปิดเกียรติบัตร -> เข้าได้ปกติ
+        c_cur = Client()
+        c_cur.force_login(stu_cur)
+        self.assertEqual(c_cur.get(reverse('food:my_food')).status_code, 200)
+        self.assertEqual(c_cur.get(reverse('composn:display')).status_code, 200)
+
+        # เปิดแสดงเกียรติบัตรปี 2569 -> โดน 403 ทุกเมนูที่ซ่อน ส่วน Admin ยังเข้า /display/ ได้ปกติ
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        for url in hidden_urls:
+            self.assertEqual(c_cur.get(url).status_code, 403, f'Published-year student should be blocked from {url}')
+        self.assertEqual(c_cur.get(reverse('composn:profile')).status_code, 200)
+        ac = Client()
+        ac.force_login(self.admin)
+        self.assertEqual(ac.get(reverse('composn:display')).status_code, 200)
+
+    def test_backup_retention_and_sqlite_health_repair(self):
+        import os
+        import sqlite3
+        import time
+        from composn import system_backup
+
+        # สร้างไฟล์ pre_restore (7), auto_year (12), manual (2) -> ต้องเหลือ 5, 10, 2
+        now = time.time()
+        for i in range(7):
+            p = self.bdir / f'pre_restore_2026010{i}_000000.zip'
+            p.write_bytes(b'PK\x05\x06' + b'\x00' * 18)
+            os.utime(p, (now - 100 + i, now - 100 + i))
+        for i in range(12):
+            p = self.bdir / f'auto_year_2569_202601{i:02d}_000000.zip'
+            p.write_bytes(b'PK\x05\x06' + b'\x00' * 18)
+            os.utime(p, (now - 100 + i, now - 100 + i))
+        for i in range(2):
+            p = self.bdir / f'dscomposn_backup_manual_{i}.zip'
+            p.write_bytes(b'PK\x05\x06' + b'\x00' * 18)
+            os.utime(p, (now - 500 + i, now - 500 + i))
+
+        removed = system_backup.prune_auto_backups(backup_dir=self.bdir)
+        self.assertEqual(len(removed), 4)
+        self.assertEqual(len(list(self.bdir.glob('pre_restore_*.zip'))), 5)
+        self.assertEqual(len(list(self.bdir.glob('auto_year_*.zip'))), 10)
+        self.assertEqual(len(list(self.bdir.glob('dscomposn_backup_manual_*.zip'))), 2)
+
+        # ทดสอบ check/repair SQLite บนไฟล์จริงชั่วคราว
+        db_file = Path(self.tmp.name) / 'test_health.sqlite3'
+        conn = sqlite3.connect(str(db_file))
+        conn.execute('CREATE TABLE composn_user (id INTEGER PRIMARY KEY)')
+        conn.execute('CREATE INDEX idx_u ON composn_user(id)')
+        conn.commit()
+        conn.close()
+        self.assertTrue(system_backup.check_sqlite_integrity(db_path=db_file)['ok'])
+        rep = system_backup.repair_sqlite_and_clean_sessions(db_path=db_file)
+        self.assertTrue(rep['integrity_ok'])
+
+        # ทดสอบหน้า /admin/backups/ แสดงการ์ดสุขภาพระบบ + กด prune_backups
+        ac = Client()
+        ac.force_login(self.admin)
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media, AUDIT_LOG_DIR=self.audit_dir):
+            html = ac.get(reverse('composn:admin_backups')).content.decode('utf-8')
+            self.assertIn('สุขภาพระบบ', html)
+            self.assertIn('repair_health', html)
+            self.assertIn('prune_backups', html)
+
+    def test_drive_test_connection_and_download_all_years(self):
+        ac = Client()
+        ac.force_login(self.admin)
+        DriveBackupSetting.objects.update_or_create(
+            pk=1, defaults={'folder_url': 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrSt',
+                            'folder_id': '1AbCdEfGhIjKlMnOpQrSt'},
+        )
+        fake_resp = mock.MagicMock(status_code=200)
+        fake_resp.json.return_value = {
+            'id': '1AbCdEfGhIjKlMnOpQrSt', 'name': 'DSCOMPOSN Backups',
+            'driveId': '0ADrive123', 'capabilities': {'canAddChildren': True},
+        }
+        fake_sess = mock.MagicMock()
+        fake_sess.get.return_value = fake_resp
+        with override_settings(BACKUP_DIR=self.bdir, MEDIA_ROOT=self.media):
+            with mock.patch('composn.drive_upload._session', return_value=fake_sess):
+                r = ac.post(reverse('composn:admin_year_archives'), {'action': 'test_drive'}, follow=True)
+            self.assertIn('เชื่อมต่อ Google Drive สำเร็จ', r.content.decode('utf-8'))
+
+            # สร้าง archive 2 ปี แล้วดาวน์โหลดรวมเป็น zip เดียว
+            p68, _ = year_archive.build_year_archive(2568, archive_dir=self.adir, media_root=self.media)
+            p69, _ = year_archive.build_year_archive(2569, archive_dir=self.adir, media_root=self.media)
+            YearArchive.objects.update_or_create(academic_year=2568, defaults={'file_name': p68.name, 'status': 'ready'})
+            YearArchive.objects.update_or_create(academic_year=2569, defaults={'file_name': p69.name, 'status': 'ready'})
+            dl = ac.get(reverse('composn:admin_year_archive_download_all'))
+            self.assertEqual(dl.status_code, 200)
+            import io
+            buf = io.BytesIO(b''.join(dl.streaming_content))
+            dl.close()
+            with zipfile.ZipFile(buf, 'r') as zf:
+                names = set(zf.namelist())
+                self.assertIn(p68.name, names)
+                self.assertIn(p69.name, names)
+
+    def test_stronger_admin_staff_passwords_and_annual_summary_export(self):
+        import io
+        import openpyxl
+        from composn.forms import AdminSetPasswordForm, AdminUserCreateForm
+
+        # AdminUserCreateForm: ปฏิเสธรหัสสั้น/ง่าย
+        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_short', 'role': 'staff', 'password': '1234'}).is_valid())
+        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_weak', 'role': 'staff', 'password': '12345678'}).is_valid())
+        self.assertTrue(AdminUserCreateForm({'camp1_code': 'stf_ok', 'role': 'staff', 'password': 'StrongPass!8'}).is_valid())
+
+        # AdminSetPasswordForm: บังคับ >=8 เฉพาะ Admin/Staff, นักเรียนยังตั้ง 4+ ตัวได้
+        staff = User.objects.create_user('stf_pw', role=User.ROLE_STAFF, is_first_login=False)
+        stu = User.objects.create_user('69DS77', role=User.ROLE_MEMBER, academic_year=2569, school_name='โรงเรียนทดสอบ')
+        self.assertFalse(AdminSetPasswordForm({'new_password': 'short', 'force_change': True}, target_user=staff).is_valid())
+        self.assertTrue(AdminSetPasswordForm({'new_password': 'SafePassword9', 'force_change': True}, target_user=staff).is_valid())
+        self.assertTrue(AdminSetPasswordForm({'new_password': '1234', 'force_change': True}, target_user=stu).is_valid())
+
+        # รายงานสรุปภาพรวมประจำปี (3 ชีต)
+        ac = Client()
+        ac.force_login(self.admin)
+        r_exp = ac.get(reverse('composn:admin_exports') + '?kind=annual_summary&year=2569')
+        self.assertEqual(r_exp.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r_exp.content))
+        self.assertEqual(len(wb.sheetnames), 3)
+        self.assertIn('สรุปภาพรวม 2569', wb.sheetnames)
+        self.assertIn('แยกตามโรงเรียน', wb.sheetnames)
+        self.assertIn('แยกตามระดับชั้น', wb.sheetnames)

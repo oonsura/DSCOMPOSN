@@ -177,6 +177,29 @@ def _explain(resp):
     return f'HTTP {resp.status_code}: {msg}'
 
 
+def test_connection(folder_id):
+    """ทดสอบการเชื่อมต่อ Google Drive และสิทธิ์เข้าถึงโฟลเดอร์ปลายทาง"""
+    if not folder_id:
+        raise DriveUploadError('ยังไม่ได้ระบุโฟลเดอร์ Google Drive')
+    session = _session()
+    url = f'https://www.googleapis.com/drive/v3/files/{folder_id}'
+    params = {'fields': 'id,name,driveId,capabilities(canAddChildren)', 'supportsAllDrives': 'true'}
+    try:
+        resp = session.get(url, params=params, timeout=(8, 15))
+    except Exception as exc:  # noqa: BLE001
+        raise DriveUploadError(f'เชื่อมต่อ Google Drive ไม่สำเร็จ: {exc}') from exc
+    if resp.status_code >= 400:
+        raise DriveUploadError(_explain(resp))
+    data = resp.json()
+    caps = data.get('capabilities') or {}
+    return {
+        'ok': True,
+        'folder_name': data.get('name', ''),
+        'can_write': bool(caps.get('canAddChildren', False)),
+        'is_shared_drive': bool(data.get('driveId')),
+    }
+
+
 def upload_file(path, name, folder_id, existing_file_id=''):
     """อัปโหลด (หรืออัปเดตทับไฟล์เดิม) คืน dict {'id', 'webViewLink'}"""
     path = Path(path)

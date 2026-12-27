@@ -72,6 +72,8 @@ urlpatterns = [
     path('admin/announcements/upload-image/', va.announcement_upload_image, name='admin_announcement_upload_image'),
     path('admin/backups/', va.backups, name='admin_backups'),
     path('admin/year-archives/', views_archive.year_archives, name='admin_year_archives'),
+    path('admin/year-archives/download-all/', views_archive.year_archive_download_all,
+         name='admin_year_archive_download_all'),
     path('admin/year-archives/download/<int:year>/', views_archive.year_archive_download,
          name='admin_year_archive_download'),
     path('admin/backups/download/<str:name>', va.backup_download, name='admin_backup_download'),

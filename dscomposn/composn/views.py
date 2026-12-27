@@ -654,6 +654,8 @@ def _display_data(center=None, year=None):
 
 @login_required
 def display(request, center=None):
+    from .decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูแสดงรายชื่อผู้ใช้สิทธิ์ถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     raw_center = (center or request.GET.get('center') or '').strip().upper()
     clean_center = raw_center if raw_center in ('DS', 'KM') else None
     year = request.GET.get('year')
@@ -681,8 +683,10 @@ def display_download(request):
 @role_required(User.ROLE_MEMBER)
 def member_camp1_rules(request):
     """หน้าประกาศข้อกำหนดการเข้าค่าย 1 (อ่านอย่างเดียว) — ซ่อน/ปิดสิทธิ์เมื่อนักเรียนได้รหัสค่าย 2 แล้ว"""
+    from .decorators import require_member_event_menu_open
     if request.user.camp2_code:
         raise PermissionDenied('เมนูข้อกำหนดการเข้าค่าย 1 สำหรับนักเรียนค่าย 1 เท่านั้น')
+    require_member_event_menu_open(request, 'เมนูข้อกำหนดการเข้าค่าย 1 ถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     ann = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_CAMP1_RULES)
     return render(request, 'member/camp1_rules.html', {'announcement': ann})
 
@@ -691,6 +695,8 @@ def member_camp1_rules(request):
 @require_POST
 def member_camp1_rules_ack(request):
     """บันทึกการรับทราบหน้าต่างลอยข้อกำหนดการเข้าค่าย 1 หลัง Login ครั้งแรก"""
+    from .decorators import require_member_event_menu_open
+    require_member_event_menu_open(request, 'เมนูข้อกำหนดการเข้าค่าย 1 ถูกปิดแล้ว')
     request.session.pop('show_camp1_rules_popup', None)
     if not getattr(request, 'is_view_as', False) and not request.user.has_seen_camp1_rules:
         User.objects.filter(pk=request.user.pk).update(has_seen_camp1_rules=True)

@@ -46,6 +46,12 @@ def current_student_required(view_func):
             if is_api:
                 return JsonResponse({'ok': False, 'error': 'เมนูนี้สำหรับนักเรียนปัจจุบันเท่านั้น'}, status=403)
             raise PermissionDenied('เมนูนี้สำหรับนักเรียนปัจจุบันเท่านั้น')
+        from composn.context_processors import is_member_event_menus_hidden
+        if is_member_event_menus_hidden(request):
+            msg = 'เมนูกิจกรรมถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)'
+            if is_api:
+                return JsonResponse({'ok': False, 'error': msg}, status=403)
+            raise PermissionDenied(msg)
         return view_func(request, *args, **kwargs)
 
     return _wrapped

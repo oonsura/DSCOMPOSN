@@ -30,6 +30,35 @@ def member_event_menus_hidden(user, cur_year, used_map=None):
     return CertificateYearStatus.is_year_published(rel_year)
 
 
+def is_member_event_menus_hidden(request_or_user, cur_year=None, used_map=None):
+    """ตรวจสอบว่าต้องปิดเมนู/หน้ากิจกรรม-อาหาร-ที่นั่งสอบ-ตารางอบรม-ข้อกำหนดค่าย 1-รายชื่อผู้ใช้สิทธิ์ ของนักเรียนหรือไม่
+    รองรับการส่ง request เพื่อแคชผลลัพธ์ต่อ request ลด SQL query ซ้ำ
+    """
+    req = request_or_user if hasattr(request_or_user, 'META') else None
+    user = req.user if req is not None else request_or_user
+    if not user or not getattr(user, 'is_authenticated', False) or getattr(user, 'role', '') != User.ROLE_MEMBER:
+        return False
+    if req is not None and cur_year is None and used_map is None and hasattr(req, '_member_hide_event_menus'):
+        return bool(req._member_hide_event_menus)
+    if cur_year is None:
+        setting = (getattr(req, '_site_setting', None) if req is not None else None) or SystemSetting.get()
+        cur_year = int(setting.current_academic_year)
+    if used_map is None:
+        if req is not None and hasattr(req, '_site_used_map'):
+            used_map = req._site_used_map
+        else:
+            used_map = {
+                int(y): lvl
+                for y, lvl in UseRecord.objects.filter(user=user, is_used=True).values_list('academic_year', 'camp_level')
+            }
+            if req is not None:
+                req._site_used_map = used_map
+    hidden = member_event_menus_hidden(user, cur_year, used_map)
+    if req is not None:
+        req._member_hide_event_menus = hidden
+    return hidden
+
+
 def _add_valid_years(target_set, values):
     for raw in values:
         if raw is None:
@@ -162,6 +191,7 @@ def site_context(request):
                     int(r.academic_year): r.camp_level
                     for r in UseRecord.objects.filter(user=user, is_used=True).only('academic_year', 'camp_level')
                 }
+                request._site_used_map = used_map
                 yr_set = set(used_map.keys())
                 if cohort_y:
                     yr_set.add(int(cohort_y))
@@ -195,6 +225,7 @@ def site_context(request):
                     hide_menus = member_event_menus_hidden(user, cur_year, used_map)
                 except Exception:
                     hide_menus = False
+            request._member_hide_event_menus = hide_menus
             ctx['member_hide_event_menus'] = hide_menus
             if cur_year is not None and user.is_active and not is_rights_cur and not member_has_camp2 and not hide_menus:
                 is_cur_stu = is_current_cohort_user(

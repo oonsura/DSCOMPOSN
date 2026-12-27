@@ -207,6 +207,15 @@
         </span>
       </a>
     </li>
+    {% if first_login_pending_count and pw_status != 'first' %}
+    <li class="nav-item">
+      <a class="nav-link bg-warning-subtle border border-warning-subtle text-dark px-3 py-2 shadow-sm"
+         href="{{ first_login_filter_url }}" title="กรองเฉพาะนักเรียนที่ยังไม่เคยเข้าสู่ระบบ/เปลี่ยนรหัสผ่านครั้งแรก">
+        <i class="bi bi-person-exclamation me-1 text-warning"></i>ยังไม่เคยเข้าระบบ
+        <span class="badge bg-warning text-dark ms-1">{{ first_login_pending_count }}</span>
+      </a>
+    </li>
+    {% endif %}
   </ul>
 </div>
 

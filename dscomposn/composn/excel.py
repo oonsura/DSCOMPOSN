@@ -1417,3 +1417,76 @@ def history_workbook(user):
     return build_workbook([('ข้อมูล', ['หัวข้อ', 'ค่า'], info),
                            ('ประวัติใช้สิทธิ์', headers, rows),
                            ('สถานะรายปี', year_headers, year_rows)])
+
+
+def annual_summary_workbook(academic_year):
+    """รายงานสรุปภาพรวมประจำปีการศึกษา (3 ชีต: สรุปภาพรวม / แยกตามโรงเรียน / แยกตามระดับชั้น)"""
+    from collections import Counter
+    from .models import LevelChangeRequest, SchoolChangeRequest
+    from .roster import current_cohort_q, rights_user_ids_for_year
+    from food.models import Attendance, CertificateRecord, QualificationResult
+
+    yr = int(academic_year)
+    rights_ids = rights_user_ids_for_year(yr)
+    cohort_qs = User.objects.filter(role=User.ROLE_MEMBER).filter(current_cohort_q(yr)).exclude(pk__in=rights_ids)
+    cohort_users = list(cohort_qs)
+    cohort_ids = {u.pk for u in cohort_users}
+    rights_count = len(rights_ids)
+    first_login_pending = sum(1 for u in cohort_users if u.is_first_login)
+    camp2_in_cohort = sum(1 for u in cohort_users if u.camp2_code)
+    qual_pass = QualificationResult.objects.filter(academic_year=yr, passed=True).count()
+    certs_student = CertificateRecord.objects.filter(
+        academic_year=yr, recipient_type=CertificateRecord.TYPE_STUDENT, is_revoked=False,
+    ).count()
+    certs_other = CertificateRecord.objects.filter(academic_year=yr, is_revoked=False).exclude(
+        recipient_type=CertificateRecord.TYPE_STUDENT,
+    ).count()
+    att_total = Attendance.objects.filter(academic_year=yr).count()
+    att_absent = Attendance.objects.filter(academic_year=yr, status__in=Attendance.ABSENT_STATUSES).count()
+    school_reqs = SchoolChangeRequest.objects.filter(user_id__in=cohort_ids).count() if cohort_ids else 0
+    level_reqs = LevelChangeRequest.objects.filter(academic_year=yr).count()
+
+    overview_rows = [
+        ['ปีการศึกษา', yr],
+        ['นักเรียนค่าย 1 (รุ่นปัจจุบัน)', len(cohort_users)],
+        ['นักเรียนใช้สิทธิ์ในปีนี้', rights_count],
+        ['นักเรียนยังไม่เคยเข้าสู่ระบบ (เปลี่ยนรหัสครั้งแรก)', first_login_pending],
+        ['นักเรียนที่ได้รหัสค่าย 2 (ในรุ่นนี้)', camp2_in_cohort],
+        ['ผู้ผ่านการคัดเลือกเข้าค่าย 2 (ตามผลประกาศ)', qual_pass],
+        ['เกียรติบัตรนักเรียนที่ออกแล้ว (ไม่ถูกเพิกถอน)', certs_student],
+        ['เกียรติบัตรวิทยากร/คณะกรรมการที่ออกแล้ว', certs_other],
+        ['บันทึกเวลาเรียนทั้งหมด (คาบ/รายการ)', att_total],
+        ['บันทึกขาด/ลาทั้งหมด (คาบ/รายการ)', att_absent],
+        ['คำขอแก้ไขชื่อโรงเรียน (ของรุ่นนี้)', school_reqs],
+        ['คำขอแก้ไขระดับชั้น (ในปีนี้)', level_reqs],
+    ]
+
+    cert_user_ids = set(
+        CertificateRecord.objects.filter(
+            academic_year=yr, recipient_type=CertificateRecord.TYPE_STUDENT, is_revoked=False,
+        ).values_list('user_id', flat=True)
+    )
+    school_stats = {}
+    level_counter = Counter()
+    for u in cohort_users:
+        sc = (u.school_name or '').strip() or '(ไม่ระบุโรงเรียน)'
+        st = school_stats.setdefault(sc, {'total': 0, 'camp2': 0, 'cert': 0})
+        st['total'] += 1
+        if u.camp2_code:
+            st['camp2'] += 1
+        if u.pk in cert_user_ids:
+            st['cert'] += 1
+        lv = (u.level_for_year(yr) or u.current_level or '').strip() or '(ไม่ระบุระดับชั้น)'
+        level_counter[lv] += 1
+
+    school_rows = [
+        [name, st['total'], st['camp2'], st['cert']]
+        for name, st in sorted(school_stats.items(), key=lambda item: (-item[1]['total'], item[0]))
+    ]
+    level_rows = [[lv, cnt] for lv, cnt in sorted(level_counter.items(), key=lambda item: item[0])]
+
+    return build_workbook([
+        (f'สรุปภาพรวม {yr}', ['รายการ', 'จำนวน/ค่า'], overview_rows),
+        ('แยกตามโรงเรียน', ['โรงเรียน', 'จำนวนนักเรียน', 'ได้รหัสค่าย 2', 'ได้รับเกียรติบัตร'], school_rows),
+        ('แยกตามระดับชั้น', ['ระดับชั้น', 'จำนวนนักเรียน'], level_rows),
+    ])

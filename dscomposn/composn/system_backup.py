@@ -27,6 +27,8 @@ from django.utils import timezone
 MAX_BACKUP_UPLOAD_BYTES = 200 * 1024 * 1024       # 200 MB
 MAX_ZIP_UNCOMPRESSED_BYTES = 500 * 1024 * 1024    # 500 MB
 MAX_ZIP_ENTRIES = 10000
+DEFAULT_KEEP_PRE_RESTORE = 5
+DEFAULT_KEEP_AUTO_YEAR = 10
 SQLITE_HEADER_MAGIC = b'SQLite format 3\x00'
 REQUIRED_TABLES = ('composn_user', 'composn_systemsetting', 'django_migrations')
 _RESTORE_LOCK = threading.Lock()
@@ -119,6 +121,194 @@ def _count_users_safe(sqlite_path):
         conn.close()
 
 
+def _is_index_only_integrity_error(details):
+    if not details:
+        return False
+    return all(
+        any(k in str(line).lower() for k in ('wrong # of entries in index', 'missing from index', 'row '))
+        and 'index' in str(line).lower()
+        for line in details
+    )
+
+
+def _check_sqlite_integrity_path(sqlite_path):
+    conn = sqlite3.connect(str(sqlite_path), timeout=15)
+    try:
+        rows = conn.execute('PRAGMA integrity_check;').fetchall()
+        details = [str(r[0]) for r in rows if r]
+        ok = len(details) == 1 and details[0].lower() == 'ok'
+        return ok, details
+    except sqlite3.Error as exc:
+        return False, [str(exc)]
+    finally:
+        conn.close()
+
+
+def check_sqlite_integrity(db_path=None):
+    """ตรวจสอบความสมบูรณ์ของฐานข้อมูล SQLite (PRAGMA integrity_check)"""
+    db_file = get_sqlite_db_path(db_path)
+    if db_file is None:
+        return {'supported': False, 'ok': True, 'details': ['ไม่ได้ใช้ SQLite แบบไฟล์']}
+    if not db_file.is_file():
+        return {'supported': True, 'ok': False, 'details': ['ไม่พบไฟล์ฐานข้อมูล SQLite']}
+    ok, details = _check_sqlite_integrity_path(db_file)
+    return {'supported': True, 'ok': ok, 'details': details}
+
+
+def repair_sqlite_and_clean_sessions(db_path=None):
+    """ซ่อมแซมดัชนี SQLite (REINDEX + PRAGMA optimize) และล้าง Session ที่หมดอายุ"""
+    from django.contrib.sessions.models import Session
+
+    is_live_db = db_path is None
+    expired_before = 0
+    expired_after = 0
+    try:
+        expired_before = Session.objects.filter(expire_date__lt=timezone.now()).count()
+    except Exception:
+        expired_before = 0
+
+    if is_live_db:
+        try:
+            call_command('clearsessions')
+        except Exception:
+            pass
+        try:
+            expired_after = Session.objects.filter(expire_date__lt=timezone.now()).count()
+        except Exception:
+            expired_after = 0
+
+    db_file = get_sqlite_db_path(db_path)
+    if db_file is None or not db_file.is_file():
+        cache.clear()
+        return {
+            'supported': False,
+            'integrity_ok': True,
+            'integrity_details': ['ไม่ได้ใช้ SQLite แบบไฟล์'],
+            'expired_sessions_before': expired_before,
+            'expired_sessions_after': expired_after,
+            'sessions_deleted': max(0, expired_before - expired_after),
+        }
+
+    if is_live_db:
+        connections.close_all()
+
+    conn = sqlite3.connect(str(db_file), timeout=30)
+    try:
+        conn.execute('PRAGMA busy_timeout = 30000;')
+        conn.execute('REINDEX;')
+        conn.execute('PRAGMA optimize;')
+        conn.commit()
+    except sqlite3.Error as exc:
+        raise SystemBackupError(f'ไม่สามารถซ่อมแซมดัชนีฐานข้อมูลได้: {exc}') from exc
+    finally:
+        conn.close()
+
+    if is_live_db:
+        connections.close_all()
+        cache.clear()
+
+    ok, details = _check_sqlite_integrity_path(db_file)
+    return {
+        'supported': True,
+        'integrity_ok': ok,
+        'integrity_details': details,
+        'expired_sessions_before': expired_before,
+        'expired_sessions_after': expired_after,
+        'sessions_deleted': max(0, expired_before - expired_after),
+    }
+
+
+def prune_auto_backups(backup_dir=None, keep_pre_restore=DEFAULT_KEEP_PRE_RESTORE,
+                       keep_auto_year=DEFAULT_KEEP_AUTO_YEAR):
+    """หมุนเวียนลบไฟล์สำรองอัตโนมัติที่เก่าเกินกำหนด (ไม่แตะต้องไฟล์สำรองที่สร้างเอง dscomposn_backup_*)"""
+    bdir = _get_backup_dir(backup_dir)
+    zips = sorted(bdir.glob('*.zip'), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    pre_files = [p for p in zips if p.name.startswith(('pre_restore_', 'pre_year_restore_'))]
+    auto_files = [p for p in zips if p.name.startswith('auto_year_')]
+
+    removed = []
+    for p in pre_files[max(0, int(keep_pre_restore)):]:
+        try:
+            p.unlink(missing_ok=True)
+            removed.append(p.name)
+        except OSError:
+            pass
+    for p in auto_files[max(0, int(keep_auto_year)):]:
+        try:
+            p.unlink(missing_ok=True)
+            removed.append(p.name)
+        except OSError:
+            pass
+    return removed
+
+
+def _dir_usage(path):
+    p = Path(path)
+    if not p.is_dir():
+        return {'files': 0, 'bytes': 0}
+    files = 0
+    total = 0
+    for item in p.rglob('*'):
+        if item.is_file() and not item.is_symlink():
+            files += 1
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+    return {'files': files, 'bytes': total}
+
+
+def get_system_health_stats(db_path=None, media_root=None, backup_dir=None, audit_dir=None):
+    """สรุปสุขภาพระบบและพื้นที่จัดเก็บสำหรับหน้า Admin บันทึกสำรอง"""
+    from django.contrib.sessions.models import Session
+    from .models import AuditLog
+
+    db_file = get_sqlite_db_path(db_path)
+    db_size = db_file.stat().st_size if (db_file is not None and db_file.is_file()) else 0
+    integrity = check_sqlite_integrity(db_path=db_path)
+
+    bdir = _get_backup_dir(backup_dir)
+    media_usage = _dir_usage(media_root if media_root is not None else settings.MEDIA_ROOT)
+    backup_usage = _dir_usage(bdir)
+    audit_usage = _dir_usage(audit_dir if audit_dir is not None else settings.AUDIT_LOG_DIR)
+
+    zips = list(bdir.glob('*.zip'))
+    pre_count = sum(1 for p in zips if p.name.startswith(('pre_restore_', 'pre_year_restore_')))
+    auto_count = sum(1 for p in zips if p.name.startswith('auto_year_'))
+
+    try:
+        expired_sessions = Session.objects.filter(expire_date__lt=timezone.now()).count()
+        total_sessions = Session.objects.count()
+    except Exception:
+        expired_sessions = 0
+        total_sessions = 0
+    try:
+        audit_rows = AuditLog.objects.count()
+    except Exception:
+        audit_rows = 0
+
+    return {
+        'db_supported': integrity['supported'],
+        'db_size': db_size,
+        'integrity_ok': integrity['ok'],
+        'integrity_details': integrity['details'],
+        'media_files': media_usage['files'],
+        'media_bytes': media_usage['bytes'],
+        'backup_files': backup_usage['files'],
+        'backup_bytes': backup_usage['bytes'],
+        'pre_restore_count': pre_count,
+        'auto_year_count': auto_count,
+        'prunable_count': max(0, pre_count - DEFAULT_KEEP_PRE_RESTORE) + max(0, auto_count - DEFAULT_KEEP_AUTO_YEAR),
+        'audit_files': audit_usage['files'],
+        'audit_bytes': audit_usage['bytes'],
+        'audit_rows': audit_rows,
+        'total_sessions': total_sessions,
+        'expired_sessions': expired_sessions,
+        'keep_pre_restore': DEFAULT_KEEP_PRE_RESTORE,
+        'keep_auto_year': DEFAULT_KEEP_AUTO_YEAR,
+    }
+
+
 def create_full_backup(prefix='dscomposn_backup', db_path=None, media_root=None, backup_dir=None):
     """สำรองฐานข้อมูล SQLite และไฟล์สื่อ (media/) ทั้งหมดเป็นไฟล์ .zip"""
     db_file = get_sqlite_db_path(db_path)
@@ -139,6 +329,18 @@ def create_full_backup(prefix='dscomposn_backup', db_path=None, media_root=None,
                 _snapshot_sqlite(db_file, tmp_db)
             except sqlite3.Error as exc:
                 raise SystemBackupError(f'ไม่สามารถสร้างสำเนาฐานข้อมูลได้: {exc}') from exc
+
+            # ตรวจความสมบูรณ์ของ snapshot และซ่อมดัชนีอัตโนมัติ (เฉพาะไฟล์สำเนาชั่วคราว) เพื่อให้ไฟล์สำรอง restore ได้เสมอ
+            snap_ok, snap_details = _check_sqlite_integrity_path(tmp_db)
+            if not snap_ok and _is_index_only_integrity_error(snap_details):
+                fix_conn = sqlite3.connect(str(tmp_db), timeout=30)
+                try:
+                    fix_conn.execute('REINDEX;')
+                    fix_conn.commit()
+                except sqlite3.Error:
+                    pass
+                finally:
+                    fix_conn.close()
 
             users_count = _count_users_safe(tmp_db)
             media_count = 0
@@ -168,6 +370,8 @@ def create_full_backup(prefix='dscomposn_backup', db_path=None, media_root=None,
                 )
 
         tmp_zip.replace(final_path)
+        if prefix.startswith(('pre_restore', 'pre_year_restore', 'auto_year_')):
+            prune_auto_backups(backup_dir=out_dir)
     except SystemBackupError:
         if tmp_zip.exists():
             tmp_zip.unlink(missing_ok=True)

@@ -20,5 +20,17 @@
       <button class="btn btn-primary">โหลด</button>
     </form>
   </div></div></div>
+  <div class="col-md-6 col-lg-3"><div class="card h-100 border-primary-subtle"><div class="card-body"><h6>รายงานสรุปภาพรวมประจำปี</h6>
+    <p class="small text-muted mb-2">สรุปยอดค่าย 1/2, ใช้สิทธิ์, เกียรติบัตร, เวลาเรียน แยกโรงเรียนและระดับชั้น</p>
+    <form method="get" class="input-group input-group-sm">
+      <input type="hidden" name="kind" value="annual_summary">
+      <select class="form-select" name="year">
+        {% for y in academic_year_choices %}
+        <option value="{{ y }}" {% if y == year %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn btn-primary">ดาวน์โหลด</button>
+    </form>
+  </div></div></div>
 </div>
 {% endblock %}

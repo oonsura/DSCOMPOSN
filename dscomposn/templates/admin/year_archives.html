@@ -40,6 +40,15 @@
       {% endif %}
     </div>
     <div class="d-flex align-items-center gap-2">
+      {% if drive.is_configured and cred_ok %}
+      <form method="post" class="d-inline">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="test_drive">
+        <button type="submit" class="btn btn-outline-info text-dark btn-sm py-0 px-2">
+          <i class="bi bi-wifi me-1"></i>ทดสอบเชื่อมต่อ
+        </button>
+      </form>
+      {% endif %}
       {% if drive.is_configured and drive.folder_url %}
       <a href="{{ drive.folder_url }}" target="_blank" rel="noopener" class="btn btn-outline-success btn-sm py-0 px-2">
         <i class="bi bi-box-arrow-up-right me-1"></i>เปิดโฟลเดอร์
@@ -128,6 +137,11 @@
       {% if has_active %}<span class="badge bg-info text-dark ms-2"><span class="spinner-border spinner-border-sm me-1"></span>กำลังดำเนินการ (รีเฟรชอัตโนมัติ)</span>{% endif %}
     </span>
     <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if ready_count %}
+      <a href="{% url 'composn:admin_year_archive_download_all' %}" class="btn btn-sm btn-outline-success fw-semibold">
+        <i class="bi bi-file-earmark-zip me-1"></i>ดาวน์โหลดทุกปี ({{ ready_count }})
+      </a>
+      {% endif %}
       <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" id="restoreSelectedBtn"
               data-bs-toggle="modal" data-bs-target="#restoreSelectedModal" disabled>
         <i class="bi bi-arrow-counterclockwise me-1"></i>กู้คืนปีที่เลือก

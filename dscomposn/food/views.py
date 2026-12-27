@@ -1712,6 +1712,7 @@ def admin_certificates(request):
             cert_status.is_published = not old_pub
             cert_status.updated_by = request.user
             cert_status.save(update_fields=['is_published', 'updated_by', 'updated_at'])
+            CertificateYearStatus.clear_cache(year)
             log_action(
                 request.user, 'toggle_cert_publish', target=cert_status,
                 old_value={'academic_year': year, 'is_published': old_pub},
@@ -3382,6 +3383,9 @@ def member_training_schedule(request):
     if user.role == User.ROLE_MEMBER and user.camp2_code:
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied('เมนูตารางการอบรมค่าย 1 ถูกปิดสำหรับนักเรียนค่าย 2')
+    if user.role == User.ROLE_MEMBER:
+        from composn.decorators import require_member_event_menu_open
+        require_member_event_menu_open(request, 'เมนูตารางการอบรมถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)')
     cur_year = int(setting.current_academic_year)
 
     if user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):

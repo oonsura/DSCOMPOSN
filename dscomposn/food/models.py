@@ -1698,6 +1698,26 @@ class CertificateYearStatus(models.Model):
         return f'เกียรติบัตร ปีการศึกษา {self.academic_year}: {st}'
 
     @classmethod
+    def clear_cache(cls, year=None):
+        from django.core.cache import cache
+        if year is None:
+            return
+        try:
+            cache.delete(f'dscomposn:cert_pub:{int(year)}')
+        except (TypeError, ValueError):
+            pass
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self.clear_cache(self.academic_year)
+
+    def delete(self, *args, **kwargs):
+        yr = self.academic_year
+        res = super().delete(*args, **kwargs)
+        self.clear_cache(yr)
+        return res
+
+    @classmethod
     def is_year_published(cls, year):
         if year is None:
             return False
@@ -1705,7 +1725,14 @@ class CertificateYearStatus(models.Model):
             y = int(year)
         except (TypeError, ValueError):
             return False
-        return cls.objects.filter(academic_year=y, is_published=True).exists()
+        from django.core.cache import cache
+        cache_key = f'dscomposn:cert_pub:{y}'
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return bool(cached)
+        published = cls.objects.filter(academic_year=y, is_published=True).exists()
+        cache.set(cache_key, published, 120)
+        return published
 
 
 class CertificateRecipient(models.Model):

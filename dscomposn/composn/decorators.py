@@ -73,3 +73,16 @@ def staff_perm_required(perm_field):
 admin_required = role_required('admin')
 staff_required = role_required('admin', 'staff')
 member_required = role_required('member')
+
+
+def require_member_event_menu_open(request, message='เมนูนี้ถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)'):
+    """บล็อกการเข้า URL ตรงของเมนูนักเรียนที่ซ่อนไว้เมื่อผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว"""
+    user = getattr(request, 'user', None)
+    if not user or not getattr(user, 'is_authenticated', False) or getattr(user, 'role', '') != 'member':
+        return
+    from .context_processors import is_member_event_menus_hidden
+    if is_member_event_menus_hidden(request):
+        _log_unauthorized(request, 'event_menus_hidden')
+        if _is_api_request(request):
+            raise PermissionDenied(message)
+        raise PermissionDenied(message)
