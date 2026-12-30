@@ -1736,6 +1736,85 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
         for old_code in ('66DS01', '67DS01', '68DS01'):
             self.assertNotIn(old_code, html_2569)
 
+    def test_users_rights_tab_switches_to_camp2_after_approval_and_counts_match_filters(self):
+        from composn.models import UseRecord
+        from food.models import ScoreApproval
+
+        User.objects.create_user(
+            '69DS01', role=User.ROLE_MEMBER, first_name='ปจ1', last_name='ทดสอบ',
+            school_name='โรงเรียน ก', academic_year=2569, current_level='ม.4', is_first_login=True,
+        )
+        User.objects.create_user(
+            '69DS02', role=User.ROLE_MEMBER, first_name='ปจ2', last_name='ทดสอบ',
+            school_name='โรงเรียน ข', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        r1_a = User.objects.create_user(
+            '68DS01', role=User.ROLE_MEMBER, first_name='ส1ก', last_name='ทดสอบ',
+            school_name='โรงเรียน ค', academic_year=2568, current_level='ม.4', is_first_login=True,
+        )
+        r1_b = User.objects.create_user(
+            '68DS02', role=User.ROLE_MEMBER, first_name='ส1ข', last_name='ทดสอบ',
+            school_name='โรงเรียน ง', academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        UseRecord.objects.create(user=r1_a, academic_year=2569, camp_level=1, is_used=True, rights_code='68DS01')
+        UseRecord.objects.create(user=r1_b, academic_year=2569, camp_level=1, is_used=True, rights_code='68DS02')
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. ก่อนประกาศผลค่าย 1: แสดงผู้ใช้สิทธิ์ค่าย 1 และตัวเลขแท็บตรงกับรายการที่กรองจริง
+        resp_all = ac.get(reverse('composn:admin_users') + '?year=2569&tab=rights')
+        self.assertEqual(resp_all.context['current_count'], 2)
+        self.assertEqual(resp_all.context['rights_count'], 2)
+        self.assertEqual(resp_all.context['all_count'], 4)
+        self.assertEqual(resp_all.context['page'].paginator.count, 2)
+        html_all = resp_all.content.decode('utf-8')
+        self.assertIn('68DS01', html_all)
+        self.assertIn('68DS02', html_all)
+
+        resp_filt = ac.get(reverse('composn:admin_users') + '?year=2569&tab=rights&pw_status=first')
+        self.assertEqual(resp_filt.context['current_count'], 1)
+        self.assertEqual(resp_filt.context['rights_count'], 1)
+        self.assertEqual(resp_filt.context['all_count'], 2)
+        self.assertEqual(resp_filt.context['page'].paginator.count, 1)
+        html_filt = resp_filt.content.decode('utf-8')
+        self.assertIn('68DS01', html_filt)
+        self.assertNotIn('68DS02', html_filt)
+
+        # 2. หลังประกาศผลค่าย 1: แท็บนักเรียนใช้สิทธิ์นับใหม่เฉพาะค่าย 2 (ไม่รวมค่าย 1 เดิม)
+        ScoreApproval.objects.create(academic_year=2569, is_approved=True, approved_by=self.admin)
+        resp_empty = ac.get(reverse('composn:admin_users') + '?year=2569&tab=rights')
+        self.assertEqual(resp_empty.context['rights_camp_level'], 2)
+        self.assertEqual(resp_empty.context['rights_count'], 0)
+        self.assertEqual(resp_empty.context['page'].paginator.count, 0)
+        self.assertIn('นักเรียนใช้สิทธิ์ (ค่าย 2)', resp_empty.content.decode('utf-8'))
+        self.assertNotIn('68DS01', resp_empty.content.decode('utf-8'))
+
+        # เพิ่มผู้ใช้สิทธิ์ค่าย 2 จำนวน 2 คน (ยังไม่เปลี่ยนรหัส 1 คน, เปลี่ยนแล้ว 1 คน)
+        r2_a = User.objects.create_user(
+            '67DS05', camp2_code='67KM05', role=User.ROLE_MEMBER, first_name='ส2ก', last_name='ทดสอบ',
+            school_name='โรงเรียน จ', academic_year=2567, current_level='ม.3', is_first_login=True,
+        )
+        r2_b = User.objects.create_user(
+            '67DS06', camp2_code='67KM06', role=User.ROLE_MEMBER, first_name='ส2ข', last_name='ทดสอบ',
+            school_name='โรงเรียน ฉ', academic_year=2567, current_level='ม.3', is_first_login=False,
+        )
+        UseRecord.objects.create(user=r2_a, academic_year=2569, camp_level=2, is_used=True, rights_code='67KM05')
+        UseRecord.objects.create(user=r2_b, academic_year=2569, camp_level=2, is_used=True, rights_code='67KM06')
+
+        resp_c2 = ac.get(reverse('composn:admin_users') + '?year=2569&tab=rights')
+        self.assertEqual(resp_c2.context['rights_count'], 2)
+        self.assertEqual(resp_c2.context['page'].paginator.count, 2)
+        self.assertIn('67KM05', resp_c2.content.decode('utf-8'))
+        self.assertIn('67KM06', resp_c2.content.decode('utf-8'))
+        self.assertNotIn('68DS01', resp_c2.content.decode('utf-8'))
+
+        resp_c2_f = ac.get(reverse('composn:admin_users') + '?year=2569&tab=rights&pw_status=first')
+        self.assertEqual(resp_c2_f.context['rights_count'], 1)
+        self.assertEqual(resp_c2_f.context['page'].paginator.count, 1)
+        self.assertIn('67KM05', resp_c2_f.content.decode('utf-8'))
+        self.assertNotIn('67KM06', resp_c2_f.content.decode('utf-8'))
+
     def test_camp1_and_camp2_initial_and_reset_password_pairing(self):
         m = User.objects.create_user(
             '68DS01', role=User.ROLE_MEMBER, camp2_code='68KM01',

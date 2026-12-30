@@ -199,9 +199,9 @@
     </li>
     <li class="nav-item">
       <a class="nav-link {% if tab == 'rights' %}active fw-bold bg-success text-white{% else %}bg-white border text-dark{% endif %} px-3 py-2 shadow-sm"
-         href="{{ tab_url_rights }}" title="นักเรียนใช้สิทธิ์">
+         href="{{ tab_url_rights }}" title="นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}">
         <i class="bi bi-award-fill me-1 {% if tab == 'rights' %}text-white{% else %}text-success{% endif %}"></i>
-        นักเรียนใช้สิทธิ์
+        นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}
         <span class="badge {% if tab == 'rights' %}bg-white text-success{% else %}bg-success{% endif %} ms-1">
           {{ rights_count }}
         </span>
@@ -237,7 +237,7 @@
       {% if tab == 'current' %}
         <i class="bi bi-person-fill text-primary me-1"></i><strong>นักเรียนปัจจุบัน</strong>
       {% elif tab == 'rights' %}
-        <i class="bi bi-award-fill text-success me-1"></i><strong>นักเรียนใช้สิทธิ์</strong>
+        <i class="bi bi-award-fill text-success me-1"></i><strong>นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}</strong>
       {% elif is_all_years %}
         <i class="bi bi-people-fill text-dark me-1"></i><strong>รายชื่อนักเรียนทุกปีการศึกษา</strong>
       {% else %}

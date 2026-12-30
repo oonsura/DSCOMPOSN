@@ -883,10 +883,12 @@ def admin_create(request):
     })
 
 
-def _is_student_rights_eligible(user, eval_year, max_rights):
+def _is_student_rights_eligible(user, eval_year, max_rights, confirmed_in_year_ids=None):
     """ตรวจสอบว่านักเรียนสามารถใช้สิทธิ์เข้าสอบท้ายค่ายในปีการศึกษา eval_year ได้หรือไม่"""
     if not user.is_active:
         return False
+    if confirmed_in_year_ids and user.pk in confirmed_in_year_ids:
+        return True
     used = getattr(user, 'used_count', None)
     if used is None:
         used = user.rights_used_count()
@@ -941,64 +943,76 @@ def users(request):
             tab = 'current'
 
     # แยกกลุ่มนักเรียนปัจจุบัน vs นักเรียนใช้สิทธิ์ในปีการศึกษานี้
-    used_ids = rights_user_ids_for_year(year_int)
+    # เมื่ออนุมัติประกาศผลค่าย 1 แล้ว แท็บนักเรียนใช้สิทธิ์จะนับเฉพาะการใช้สิทธิ์ค่าย 2
+    ScoreApproval, _, _, _, _ = _lock_helpers()
+    is_year_approved = ScoreApproval.is_year_approved(year_int)
+    rights_camp_level = 2 if is_year_approved else 1
+    used_ids = rights_user_ids_for_year(year_int, camp_level=rights_camp_level)
     is_current_q = current_cohort_q(year_int)
     is_rights_q = Q(pk__in=used_ids) & ~is_current_q
 
     is_non_member_role = bool(is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF))
     if is_non_member_role:
-        qs = qs.filter(role=role)
-        current_count = 0
-        rights_count = 0
-        all_count = qs.count()
+        base_qs = qs.filter(role=role)
+    elif is_all_years:
+        base_qs = qs.filter(role=User.ROLE_MEMBER)
     else:
-        if is_all_years:
-            member_base = qs.filter(role=User.ROLE_MEMBER)
-            current_count = member_base.filter(is_current_q).count()
-            rights_count = member_base.filter(is_rights_q).count()
-            all_count = member_base.count()
-            qs = member_base
-        else:
-            member_base = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids))
-            current_count = member_base.filter(is_current_q).count()
-            rights_count = member_base.filter(is_rights_q).count()
-            all_count = member_base.count()
+        base_qs = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids))
 
-            if tab == 'current':
-                qs = member_base.filter(is_current_q)
-            elif tab == 'rights':
-                qs = member_base.filter(is_rights_q)
-            else:
-                qs = member_base
-
+    # ใช้ตัวกรองทั้งหมดก่อน แล้วค่อยนับจำนวนบนปุ่มแท็บ เพื่อให้ตัวเลขตรงกับรายการที่แสดงจริง
     if q:
-        qs = qs.filter(Q(camp1_code__icontains=q) | Q(exam_code__icontains=q) | Q(camp2_code__icontains=q) |
-                       Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(nickname__icontains=q) |
-                       Q(school_name__icontains=q))
+        base_qs = base_qs.filter(
+            Q(camp1_code__icontains=q) | Q(exam_code__icontains=q) | Q(camp2_code__icontains=q) |
+            Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(nickname__icontains=q) |
+            Q(school_name__icontains=q)
+        )
     if camp == '2':
-        qs = qs.filter(camp2_code__isnull=False).exclude(camp2_code='')
+        base_qs = base_qs.filter(camp2_code__isnull=False).exclude(camp2_code='')
     elif camp == '1':
-        qs = qs.filter(Q(camp2_code__isnull=True) | Q(camp2_code=''))
+        base_qs = base_qs.filter(Q(camp2_code__isnull=True) | Q(camp2_code=''))
     if active in ('1', '0'):
-        qs = qs.filter(is_active=active == '1')
+        base_qs = base_qs.filter(is_active=active == '1')
     if pw_status == 'first':
-        qs = qs.filter(is_first_login=True)
+        base_qs = base_qs.filter(is_first_login=True)
     elif pw_status == 'changed':
-        qs = qs.filter(is_first_login=False)
+        base_qs = base_qs.filter(is_first_login=False)
     if health == 'disease':
-        qs = qs.exclude(chronic_disease='')
+        base_qs = base_qs.exclude(chronic_disease='')
     elif health == 'allergy':
-        qs = qs.exclude(food_allergy='')
+        base_qs = base_qs.exclude(food_allergy='')
     elif health == 'muslim':
-        qs = qs.filter(is_muslim=True)
+        base_qs = base_qs.filter(is_muslim=True)
 
     if not is_non_member_role and rights_eligible in ('eligible', 'ineligible'):
         want_eligible = (rights_eligible == 'eligible')
         matched_pks = [
-            u.pk for u in qs
-            if _is_student_rights_eligible(u, year_int, setting.max_rights) == want_eligible
+            u.pk for u in base_qs
+            if _is_student_rights_eligible(
+                u, year_int, setting.max_rights, confirmed_in_year_ids=used_ids,
+            ) == want_eligible
         ]
-        qs = qs.filter(pk__in=matched_pks)
+        base_qs = base_qs.filter(pk__in=matched_pks)
+
+    if is_non_member_role:
+        current_count = 0
+        rights_count = 0
+        all_count = base_qs.count()
+        qs = base_qs
+    elif is_all_years:
+        current_count = base_qs.filter(is_current_q).count()
+        rights_count = base_qs.filter(is_rights_q).count()
+        all_count = base_qs.count()
+        qs = base_qs
+    else:
+        current_count = base_qs.filter(is_current_q).count()
+        rights_count = base_qs.filter(is_rights_q).count()
+        all_count = base_qs.count()
+        if tab == 'current':
+            qs = base_qs.filter(is_current_q)
+        elif tab == 'rights':
+            qs = base_qs.filter(is_rights_q)
+        else:
+            qs = base_qs
 
     # เรียงลำดับ: เมื่อเลือกทุกปีการศึกษาเรียงจากปีล่าสุดลงไป ส่วนรายปีเรียงนักเรียนปัจจุบันขึ้นก่อน
     if is_all_years:
@@ -1022,8 +1036,10 @@ def users(request):
     for u in page:
         u.display_level = u.level_for_year(year_int) or u.current_level
         u.is_current_student = bool(u.camp1_code.upper().startswith(yy) or (u.academic_year == year_int))
-        u.is_rights_eligible = _is_student_rights_eligible(u, year_int, setting.max_rights)
-        u.is_max_rights_reached = (getattr(u, 'used_count', 0) >= setting.max_rights)
+        u.is_rights_eligible = _is_student_rights_eligible(
+            u, year_int, setting.max_rights, confirmed_in_year_ids=used_ids,
+        )
+        u.is_max_rights_reached = (getattr(u, 'used_count', 0) >= setting.max_rights and u.pk not in used_ids)
 
     first_login_pending_count = qs.filter(is_first_login=True).count() if pw_status != 'changed' else 0
     params = request.GET.copy()
@@ -1042,6 +1058,7 @@ def users(request):
         'page': page, 'q': q, 'role': role, 'year': year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
         'rights_eligible': rights_eligible,
+        'rights_camp_level': rights_camp_level,
         'tab': tab,
         'is_all_years': is_all_years,
         'current_count': current_count,
