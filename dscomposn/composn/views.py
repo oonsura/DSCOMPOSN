@@ -631,8 +631,10 @@ def _display_data(center=None, year=None):
             year = int(year)
         except (ValueError, TypeError):
             year = int(setting.current_academic_year)
-    open_rounds = list(RightsRound.objects.filter(is_open=True, academic_year=year))
-    records = UseRecord.objects.filter(academic_year=year, is_used=True).select_related('user')
+    vis = rights.visible_rights_camps_for_display(year)
+    visible_camps = vis['visible_camps']
+    open_rounds = [r for r in RightsRound.objects.filter(is_open=True, academic_year=year) if r.camp_level in visible_camps]
+    records = UseRecord.objects.filter(academic_year=year, is_used=True, camp_level__in=visible_camps).select_related('user') if visible_camps else UseRecord.objects.none()
     members = current_students_qs(year, require_active=True, exclude_rights=False)
     if center:
         records = records.filter(center_snapshot=center)
@@ -651,6 +653,7 @@ def _display_data(center=None, year=None):
     return {
         'year': year, 'rows': rows, 'stats': stats, 'open_rounds': open_rounds,
         'member_total': members.count(), 'center': center, 'setting': setting,
+        'camp1_hidden': vis['camp1_hidden'], 'camp2_hidden': vis['camp2_hidden'],
     }
 
 

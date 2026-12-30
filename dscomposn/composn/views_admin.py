@@ -1873,7 +1873,9 @@ def use_records_list(request):
     status = request.GET.get('status', 'used')
     q = request.GET.get('q', '').strip()
 
-    base_qs = UseRecord.objects.filter(academic_year=year_int)
+    vis = rights.visible_rights_camps_for_display(year_int)
+    visible_camps = vis['visible_camps']
+    base_qs = UseRecord.objects.filter(academic_year=year_int, camp_level__in=visible_camps) if visible_camps else UseRecord.objects.none()
     if is_c2:
         base_qs = base_qs.filter(camp_level=2)
     if center in ('DS', 'KM'):
@@ -1890,12 +1892,12 @@ def use_records_list(request):
     )
     if center in ('DS', 'KM'):
         members_qs = members_qs.filter(camp_center=center)
-    open_rounds = RightsRound.objects.filter(is_open=True, academic_year=year_int)
+    open_rounds = RightsRound.objects.filter(is_open=True, academic_year=year_int, camp_level__in=visible_camps) if visible_camps else RightsRound.objects.none()
     if is_c2:
         open_rounds = open_rounds.filter(camp_level=2)
     open_rounds = list(open_rounds)
 
-    qs = UseRecord.objects.select_related('user', 'rights_round').filter(academic_year=year_int)
+    qs = UseRecord.objects.select_related('user', 'rights_round').filter(academic_year=year_int, camp_level__in=visible_camps) if visible_camps else UseRecord.objects.none()
     if camp in ('1', '2'):
         qs = qs.filter(camp_level=int(camp))
     if center in ('DS', 'KM'):
@@ -1924,6 +1926,9 @@ def use_records_list(request):
         'stats': stats, 'member_total': members_qs.count(), 'open_rounds': open_rounds,
         'setting': setting,
         'is_camp2_staff': is_c2,
+        'camp1_hidden': vis['camp1_hidden'],
+        'camp2_hidden': vis['camp2_hidden'],
+        'visible_camps': visible_camps,
     })
 
 
@@ -2175,13 +2180,14 @@ def handle_add_academic_year_post(request, setting):
 def _apply_setting_logo_uploads(setting, request):
     logo_fields_list = (
         'login_logo', 'logo_school', 'logo_posn', 'logo_center',
-        'logo_obec', 'logo_garuda', 'site_favicon',
+        'logo_kmitl', 'logo_obec', 'logo_garuda', 'site_favicon',
     )
     for img_field, clear_key in (
         ('login_logo', 'clear_login_logo'),
         ('logo_school', 'clear_logo_school'),
         ('logo_posn', 'clear_logo_posn'),
         ('logo_center', 'clear_logo_center'),
+        ('logo_kmitl', 'clear_logo_kmitl'),
         ('logo_obec', 'clear_logo_obec'),
         ('logo_garuda', 'clear_logo_garuda'),
         ('site_favicon', 'clear_site_favicon'),

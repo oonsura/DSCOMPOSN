@@ -239,6 +239,7 @@ def build_announcement_docx(rows, year, setting):
     # 4 โลโก้
     logo_fields = [
         getattr(setting, 'logo_school', None),
+        getattr(setting, 'logo_kmitl', None),
         getattr(setting, 'logo_obec', None),
         getattr(setting, 'logo_posn', None),
         getattr(setting, 'logo_center', None),

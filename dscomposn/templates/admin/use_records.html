@@ -116,7 +116,16 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="11" class="text-center text-muted py-4">ไม่พบรายการใช้สิทธิ์</td></tr>
+        <tr><td colspan="11" class="text-center text-muted py-4">
+          {% if not visible_camps %}
+            ยังไม่มีรายชื่อผู้ใช้สิทธิ์ที่แสดงอยู่ในขณะนี้ (ค่าย 1 ประกาศผลแล้ว / ค่าย 2 ปิดรอบแล้ว)
+            <div class="small mt-1">สามารถตรวจสอบประวัติย้อนหลังและ Export ได้ที่เมนู <a href="{% url 'composn:admin_rounds' %}">ตั้งค่าการใช้สิทธิ์</a></div>
+          {% elif camp1_hidden and is_camp2_staff and camp2_hidden %}
+            ปิดรอบการใช้สิทธิ์ค่าย 2 แล้ว (สามารถตรวจสอบประวัติได้ที่เมนู <a href="{% url 'composn:admin_rounds' %}">ตั้งค่าการใช้สิทธิ์ค่าย 2</a>)
+          {% else %}
+            ไม่พบรายการใช้สิทธิ์
+          {% endif %}
+        </td></tr>
         {% endfor %}
       </tbody>
     </table>

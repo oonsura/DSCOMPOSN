@@ -691,6 +691,7 @@ class SystemSetting(models.Model):
     logo_school = models.ImageField('รูปตราโรงเรียน', upload_to='system/', null=True, blank=True)
     logo_posn = models.ImageField('รูปตรา สอวน.', upload_to='system/', null=True, blank=True)
     logo_center = models.ImageField('รูปตราศูนย์อบรม', upload_to='system/', null=True, blank=True)
+    logo_kmitl = models.ImageField('รูปตรา สจล.', upload_to='system/', null=True, blank=True)
     logo_obec = models.ImageField('รูปสพฐ.', upload_to='system/', null=True, blank=True)
     logo_garuda = models.ImageField('รูปตราครุฑ', upload_to='system/', null=True, blank=True)
     site_favicon = models.ImageField('ไอคอนหน้า Titlebar (Favicon)', upload_to='system/', null=True, blank=True)

@@ -14,6 +14,7 @@ LOGO_FIELD_NAMES = (
     'logo_school',
     'logo_posn',
     'logo_center',
+    'logo_kmitl',
     'logo_obec',
     'logo_garuda',
     'site_favicon',

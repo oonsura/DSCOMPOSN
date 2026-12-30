@@ -42,7 +42,7 @@
     <table class="table table-striped mb-0">
       <thead><tr><th>รหัสใช้สิทธิ์</th><th>ชื่อ</th><th>ค่าย</th><th>ระดับชั้น</th><th>เวลา</th></tr></thead>
       {% for r in rows %}<tr><td class="code">{{ r.rights_code }}</td><td>{{ r.name }}</td><td>{{ r.camp_level }}</td><td>{{ r.grade_level }}</td><td>{{ r.confirmed_at|datetime_thai }}</td></tr>
-      {% empty %}<tr><td colspan="5" class="text-center text-white-50">ยังไม่มีผู้ใช้สิทธิ์</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="5" class="text-center text-white-50">{% if camp1_hidden and camp2_hidden %}ไม่มีรอบการใช้สิทธิ์ที่เปิดแสดง (ค่าย 1 ประกาศผลแล้ว / ค่าย 2 ปิดรอบแล้ว){% else %}ยังไม่มีผู้ใช้สิทธิ์{% endif %}</td></tr>{% endfor %}
     </table>
     </div>
   </div></div>

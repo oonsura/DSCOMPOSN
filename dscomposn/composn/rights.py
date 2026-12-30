@@ -48,6 +48,28 @@ def _is_camp_rights_locked(academic_year, camp_level):
     return int(camp_level) == 1 and _is_year_approved(academic_year)
 
 
+def visible_rights_camps_for_display(academic_year):
+    """คืนค่า dict ระบุว่าค่าย 1 และค่าย 2 ควรแสดงรายชื่อในหน้า 'แสดงรายชื่อผู้ใช้สิทธิ์' หรือไม่
+    - ค่าย 1: ซ่อน (ว่างเปล่า) เมื่อมีการอนุมัติประกาศผลค่าย 1 แล้ว
+    - ค่าย 2: ซ่อน (ว่างเปล่า) เมื่อมีการกดปิดรอบใช้สิทธิ์ค่าย 2 แล้ว (ไม่มีรอบค่าย 2 เปิดอยู่ และมีรอบค่าย 2 ที่ปิดแล้ว)
+    """
+    yr = int(academic_year)
+    camp1_hidden = _is_year_approved(yr)
+    has_open_c2 = RightsRound.objects.filter(academic_year=yr, camp_level=2, is_open=True).exists()
+    has_closed_c2 = RightsRound.objects.filter(academic_year=yr, camp_level=2, is_open=False).exists()
+    camp2_hidden = (not has_open_c2) and has_closed_c2
+    visible_camps = []
+    if not camp1_hidden:
+        visible_camps.append(1)
+    if not camp2_hidden:
+        visible_camps.append(2)
+    return {
+        'visible_camps': visible_camps,
+        'camp1_hidden': camp1_hidden,
+        'camp2_hidden': camp2_hidden,
+    }
+
+
 def get_open_round(camp_level):
     return RightsRound.objects.filter(is_open=True, camp_level=camp_level).order_by('-opened_at').first()
 

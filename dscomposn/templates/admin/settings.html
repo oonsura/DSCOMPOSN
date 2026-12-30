@@ -180,7 +180,21 @@
           </div>
 
           <div class="col-md-6">
-            <label class="form-label small fw-semibold mb-1">4) รูปสพฐ.</label>
+            <label class="form-label small fw-semibold mb-1">4) รูปตรา สจล.</label>
+            <input form="master-settings-form" type="file" class="form-control form-control-sm" name="logo_kmitl" accept="image/*">
+            {% if setting.logo_kmitl %}
+            <div class="mt-2 text-center border rounded p-2 bg-transparent">
+              <img src="{{ setting.logo_kmitl.url }}" alt="ตรา สจล." style="max-height:60px;max-width:100%;object-fit:contain;background:transparent;">
+              <div class="form-check mt-1 text-start">
+                <input form="master-settings-form" class="form-check-input" type="checkbox" name="clear_logo_kmitl" value="1" id="clearLogoKmitl">
+                <label class="form-check-label small text-danger" for="clearLogoKmitl">ลบรูป</label>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold mb-1">5) รูปสพฐ.</label>
             <input form="master-settings-form" type="file" class="form-control form-control-sm" name="logo_obec" accept="image/*">
             {% if setting.logo_obec %}
             <div class="mt-2 text-center border rounded p-2 bg-transparent">
@@ -194,7 +208,7 @@
           </div>
 
           <div class="col-md-6">
-            <label class="form-label small fw-semibold mb-1">5) รูปตราครุฑ (สำหรับประกาศราชการ)</label>
+            <label class="form-label small fw-semibold mb-1">6) รูปตราครุฑ (สำหรับประกาศราชการ)</label>
             <input form="master-settings-form" type="file" class="form-control form-control-sm" name="logo_garuda" accept="image/*">
             {% if setting.logo_garuda %}
             <div class="mt-2 text-center border rounded p-2 bg-transparent">
@@ -209,7 +223,7 @@
 
           <div class="col-md-6">
             <label class="form-label small fw-semibold mb-1">
-              6) ไอคอนหน้า Titlebar (Favicon)
+              7) ไอคอนหน้า Titlebar (Favicon)
               {% info_tip "แนะนำขนาด 64×64 px, 128×128 px หรือ 256×256 px (สี่เหลี่ยมจัตุรัส 1:1) ไฟล์ PNG พื้นหลังโปร่งใส หรือ ICO" %}
             </label>
             <input form="master-settings-form" type="file" class="form-control form-control-sm" name="site_favicon" accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/svg+xml,image/webp,image/*">

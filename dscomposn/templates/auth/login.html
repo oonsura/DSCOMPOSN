@@ -30,8 +30,24 @@
       border-radius: 16px;
       padding: 2.25rem;
       width: 100%;
-      max-width: 420px;
+      max-width: 450px;
       box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    .login-logos-row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 0.55rem;
+      flex-wrap: nowrap;
+      margin-bottom: 1rem;
+    }
+    .login-logos-row img {
+      height: 48px;
+      max-width: 68px;
+      width: auto;
+      flex: 0 1 auto;
+      object-fit: contain;
+      background:transparent;
     }
     .login-icon {
       width: 72px;
@@ -69,12 +85,13 @@
 </head>
 <body>
 <div class="login-card">
-  {% if site_setting.logo_school or site_setting.logo_posn or site_setting.logo_center or site_setting.logo_obec %}
-  <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 gap-sm-3 mb-3">
-    {% if site_setting.logo_school %}<img src="{{ site_setting.logo_school.url }}" alt="ตราโรงเรียน" style="height:56px;max-width:85px;object-fit:contain;background:transparent;">{% endif %}
-    {% if site_setting.logo_posn %}<img src="{{ site_setting.logo_posn.url }}" alt="ตรา สอวน." style="height:56px;max-width:85px;object-fit:contain;background:transparent;">{% endif %}
-    {% if site_setting.logo_center %}<img src="{{ site_setting.logo_center.url }}" alt="ตราศูนย์อบรม" style="height:56px;max-width:85px;object-fit:contain;background:transparent;">{% endif %}
-    {% if site_setting.logo_obec %}<img src="{{ site_setting.logo_obec.url }}" alt="รูปสพฐ." style="height:56px;max-width:85px;object-fit:contain;background:transparent;">{% endif %}
+  {% if site_setting.logo_school or site_setting.logo_posn or site_setting.logo_center or site_setting.logo_kmitl or site_setting.logo_obec %}
+  <div class="login-logos-row">
+    {% if site_setting.logo_school %}<img src="{{ site_setting.logo_school.url }}" alt="ตราโรงเรียน">{% endif %}
+    {% if site_setting.logo_posn %}<img src="{{ site_setting.logo_posn.url }}" alt="ตรา สอวน.">{% endif %}
+    {% if site_setting.logo_center %}<img src="{{ site_setting.logo_center.url }}" alt="ตราศูนย์อบรม">{% endif %}
+    {% if site_setting.logo_kmitl %}<img src="{{ site_setting.logo_kmitl.url }}" alt="ตรา สจล.">{% endif %}
+    {% if site_setting.logo_obec %}<img src="{{ site_setting.logo_obec.url }}" alt="รูปสพฐ.">{% endif %}
   </div>
   {% elif site_setting.login_logo %}
   <div class="text-center mb-3">

@@ -340,7 +340,7 @@ def _draw_fallback_chrome(c, entry, year, setting, font_reg, font_bold, width, h
     logo_y = height - margin - 24 * mm
     readers = [r for r in (
         _load_logo_reader(field)
-        for field in (setting.logo_school, setting.logo_obec, setting.logo_posn, setting.logo_center)
+        for field in (setting.logo_school, setting.logo_kmitl, setting.logo_obec, setting.logo_posn, setting.logo_center)
     ) if r]
     if readers:
         spacing = 34 * mm

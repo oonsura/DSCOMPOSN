@@ -1221,3 +1221,131 @@ class Camp2StaffRoleAndRightsLockTests(TestCase):
         self.assertIn('id="rounds-approved-lock-banner"', rounds_html)
         r_bad_c1 = ac.post(reverse('composn:admin_open_round'), {'camp_level': '1', 'title': 'ค่าย1ซ้ำ'}, follow=True)
         self.assertIn('ไม่สามารถเปิดรอบใช้สิทธิ์ค่าย 1 ได้', r_bad_c1.content.decode('utf-8'))
+
+
+class KmitlLogoAndHiddenRightsDisplayTests(TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.media = Path(self.tmp.name) / 'media'
+        self.media.mkdir(parents=True, exist_ok=True)
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+    def test_logo_kmitl_upload_order_before_obec_and_clear(self):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        def make_png():
+            buf = io.BytesIO()
+            Image.new('RGB', (40, 40), (255, 120, 0)).save(buf, format='PNG')
+            return buf.getvalue()
+
+        ac = Client()
+        ac.force_login(self.admin)
+        with override_settings(MEDIA_ROOT=self.media):
+            r = ac.post(reverse('composn:admin_settings'), {
+                'action': 'save_all_settings',
+                'site_title': 'สอวน.คอมพิวเตอร์',
+                'current_academic_year': '2569',
+                'max_rights': '5',
+                'max_absences': '5',
+                'auto_logout_minutes': '15',
+                'display_title': 'สรุป',
+                'logo_kmitl': SimpleUploadedFile('kmitl.png', make_png(), content_type='image/png'),
+                'logo_obec': SimpleUploadedFile('obec.png', make_png(), content_type='image/png'),
+            }, follow=True)
+            self.assertEqual(r.status_code, 200)
+            s = SystemSetting.get()
+            self.assertTrue(bool(s.logo_kmitl))
+            self.assertTrue(bool(s.logo_obec))
+            self.assertTrue(s.logo_kmitl.name.lower().endswith('.png'))
+
+            # หน้า Settings แสดงช่อง ตรา สจล. ก่อน สพฐ.
+            set_html = ac.get(reverse('composn:admin_settings')).content.decode('utf-8')
+            self.assertIn('name="logo_kmitl"', set_html)
+            self.assertLess(set_html.index('รูปตรา สจล.'), set_html.index('รูปสพฐ.'))
+
+            # หน้า Login และ Verify เกียรติบัตร แสดงตรา สจล. ก่อน สพฐ.
+            anon = Client()
+            login_html = anon.get(reverse('composn:login')).content.decode('utf-8')
+            self.assertIn(s.logo_kmitl.url, login_html)
+            self.assertIn(s.logo_obec.url, login_html)
+            self.assertLess(login_html.index(s.logo_kmitl.url), login_html.index(s.logo_obec.url))
+
+            verify_html = anon.get(reverse('food:certificate_verify_index')).content.decode('utf-8')
+            self.assertLess(verify_html.index(s.logo_kmitl.url), verify_html.index(s.logo_obec.url))
+
+            # ลบโลโก้ สจล. ได้
+            ac.post(reverse('composn:admin_settings'), {
+                'action': 'save_all_settings',
+                'site_title': 'สอวน.คอมพิวเตอร์',
+                'current_academic_year': '2569',
+                'max_rights': '5',
+                'max_absences': '5',
+                'auto_logout_minutes': '15',
+                'display_title': 'สรุป',
+                'clear_logo_kmitl': '1',
+            })
+            self.assertFalse(bool(SystemSetting.get().logo_kmitl))
+
+    def test_use_records_and_display_hidden_after_camp1_approval_and_camp2_close(self):
+        from composn import rights
+        from food.models import ScoreApproval
+
+        m1 = User.objects.create_user(
+            '68DS11', role=User.ROLE_MEMBER, first_name='เอ', last_name='ค่ายหนึ่ง',
+            academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        m2 = User.objects.create_user(
+            '68DS12', camp2_code='68KM12', role=User.ROLE_MEMBER, first_name='บี', last_name='ค่ายสอง',
+            academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        rr1 = rights.open_round(2569, 1, self.admin, title='ค่าย1')
+        rights.confirm_rights(m1, rr1)
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. ก่อนประกาศผลค่าย 1 -> เห็น 68DS11 ทั้ง 2 หน้า
+        self.assertIn('68DS11', ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8'))
+        self.assertIn('68DS11', ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8'))
+
+        # 2. หลังประกาศผลค่าย 1 -> หน้าแสดงรายชื่อผู้ใช้สิทธิ์และ /display/ ต้องว่างเปล่า
+        ScoreApproval.objects.update_or_create(
+            academic_year=2569, defaults={'is_approved': True, 'approved_by': self.admin},
+        )
+        ur_c1_hidden = ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8')
+        dp_c1_hidden = ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8')
+        self.assertNotIn('68DS11', ur_c1_hidden)
+        self.assertNotIn('68DS11', dp_c1_hidden)
+
+        # 3. เปิดรอบค่าย 2 และยืนยันสิทธิ์ -> เห็นเฉพาะ 68KM12 (ไม่เห็น 68DS11)
+        rr2 = rights.open_round(2569, 2, self.admin, title='ค่าย2')
+        rights.confirm_rights(m2, rr2)
+        ur_c2_open = ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8')
+        dp_c2_open = ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8')
+        self.assertIn('68KM12', ur_c2_open)
+        self.assertIn('68KM12', dp_c2_open)
+        self.assertNotIn('68DS11', ur_c2_open)
+        self.assertNotIn('68DS11', dp_c2_open)
+
+        # 4. ปิดรอบค่าย 2 -> ว่างเปล่าทั้งหมด! (ทั้ง /admin/use-records/ และ /display/)
+        rights.close_round(rr2, self.admin, mark_waived=False)
+        ur_c2_closed = ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8')
+        dp_c2_closed = ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8')
+        self.assertNotIn('68KM12', ur_c2_closed)
+        self.assertNotIn('68KM12', dp_c2_closed)
+        self.assertIn('ค่าย 2 ปิดรอบแล้ว', ur_c2_closed)
+        self.assertIn('ค่าย 2 ปิดรอบแล้ว', dp_c2_closed)
+
+        # 5. เปิดรอบค่าย 2 ใหม่อีกครั้ง -> กลับมาแสดง 68KM12 ตามปกติ
+        rights.reopen_round(rr2, self.admin)
+        self.assertIn('68KM12', ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8'))
+        self.assertIn('68KM12', ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8'))

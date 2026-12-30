@@ -517,7 +517,7 @@ def draw_attached_students_page(c, rows, year, setting, width, height, font_reg,
     logo_w, logo_h = 16 * mm, 16 * mm
     logo_y = height - margin_top - logo_h
     readers = []
-    for field in (setting.logo_school, setting.logo_obec, setting.logo_posn, setting.logo_center):
+    for field in (setting.logo_school, setting.logo_kmitl, setting.logo_obec, setting.logo_posn, setting.logo_center):
         r = _load_logo_reader(field)
         if r:
             readers.append(r)
