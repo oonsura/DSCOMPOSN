@@ -5417,7 +5417,8 @@ class SmokeTests(TestCase):
             resp = ac.get(reverse(url_name))
             self.assertEqual(resp.status_code, 200, url_name)
             page_html = resp.content.decode('utf-8')
-            self.assertIn('ปีการศึกษา 2570', page_html, url_name)
+            expected_label = 'ปี 2570' if url_name == 'composn:admin_users' else 'ปีการศึกษา 2570'
+            self.assertIn(expected_label, page_html, url_name)
 
         # หน้ากำหนดปีการศึกษาต้องแนะนำปีถัดไปเป็น 2571 แล้ว
         html_after_add = ac.get(reverse('food:score_categories')).content.decode('utf-8')

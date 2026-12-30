@@ -87,53 +87,62 @@
   <div class="card-body py-3">
     <form class="row g-2 align-items-center" method="get">
       <input type="hidden" name="tab" value="{{ tab }}">
-      <div class="col-md-3">
-        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="ค้นหา รหัสสอบ / รหัสค่าย / ชื่อ / โรงเรียน">
+      <div class="col-12 col-md-3">
+        <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="ค้นหา รหัส / ชื่อ / โรงเรียน">
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="year"
                 onchange="var t=this.form.querySelector('input[name=tab]'); if(t){ t.value = (this.value === 'all') ? 'all' : (t.value === 'all' ? 'current' : t.value); } this.form.submit()"
-                title="เลือกปีการศึกษาที่มีข้อมูล">
-          <option value="all" {% if year == 'all' %}selected{% endif %}>ทุกปีการศึกษา (ศิษย์เก่าทั้งหมด)</option>
+                title="เลือกปีการศึกษา">
+          <option value="all" {% if year == 'all' %}selected{% endif %}>ทุกปีการศึกษา</option>
           {% for y in academic_year_choices %}
-            <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
+            <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปี {{ y }}</option>
           {% endfor %}
         </select>
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="rights_eligible" onchange="this.form.submit()" title="กรองสิทธิ์การเข้าสอบท้ายค่าย">
-          <option value="eligible" {% if rights_eligible == 'eligible' %}selected{% endif %}>สามารถใช้สิทธิ์ได้</option>
-          <option value="ineligible" {% if rights_eligible == 'ineligible' %}selected{% endif %}>ไม่สามารถใช้สิทธิ์ได้</option>
-          <option value="all" {% if rights_eligible == 'all' %}selected{% endif %}>-- ทุกสถานะสิทธิ์ --</option>
+          <option value="eligible" {% if rights_eligible == 'eligible' %}selected{% endif %}>ใช้สิทธิ์ได้</option>
+          <option value="ineligible" {% if rights_eligible == 'ineligible' %}selected{% endif %}>ใช้สิทธิ์ไม่ได้</option>
+          <option value="all" {% if rights_eligible == 'all' %}selected{% endif %}>ทุกสิทธิ์</option>
         </select>
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
+        <select class="form-select form-select-sm" name="rights_used"
+                onchange="var t=this.form.querySelector('input[name=tab]'); var y=this.form.querySelector('select[name=year]'); if(this.value==='used' && t && y && y.value!=='all'){t.value='rights';} this.form.submit()"
+                title="กรองการใช้สิทธิ์">
+          <option value="">ทุกการใช้สิทธิ์</option>
+          <option value="used" {% if rights_used == 'used' %}selected{% endif %}>ใช้สิทธิ์แล้ว</option>
+          <option value="unused" {% if rights_used == 'unused' %}selected{% endif %}>ยังไม่ใช้สิทธิ์</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="camp" onchange="this.form.submit()">
-          <option value="">-- ทุกกลุ่มค่าย --</option>
-          <option value="2" {% if camp == '2' %}selected{% endif %}>เฉพาะที่มีรหัสค่าย 2</option>
-          <option value="1" {% if camp == '1' %}selected{% endif %}>เฉพาะค่าย 1 (ไม่มีรหัสค่าย 2)</option>
+          <option value="">ทุกค่าย</option>
+          <option value="1" {% if camp == '1' %}selected{% endif %}>ค่าย 1</option>
+          <option value="2" {% if camp == '2' %}selected{% endif %}>ค่าย 2</option>
         </select>
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="active" onchange="var re=this.form.querySelector('select[name=rights_eligible]'); if(this.value==='0' && re && re.value==='eligible'){re.value='all';} this.form.submit()">
-          <option value="">-- ทุกสถานะบัญชี --</option>
+          <option value="">ทุกสถานะบัญชี</option>
           <option value="1" {% if active == '1' %}selected{% endif %}>ใช้งาน</option>
-          <option value="0" {% if active == '0' %}selected{% endif %}>ระงับการใช้งาน</option>
+          <option value="0" {% if active == '0' %}selected{% endif %}>ระงับใช้งาน</option>
         </select>
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="pw_status" onchange="this.form.submit()">
-          <option value="">-- สถานะรหัสผ่าน --</option>
-          <option value="first" {% if pw_status == 'first' %}selected{% endif %}>ยังไม่เปลี่ยน (รหัสเริ่มต้น)</option>
-          <option value="changed" {% if pw_status == 'changed' %}selected{% endif %}>เปลี่ยนรหัสผ่านแล้ว</option>
+          <option value="">ทุกรหัสผ่าน</option>
+          <option value="first" {% if pw_status == 'first' %}selected{% endif %}>ยังไม่เปลี่ยนรหัส</option>
+          <option value="changed" {% if pw_status == 'changed' %}selected{% endif %}>เปลี่ยนรหัสแล้ว</option>
         </select>
       </div>
-      <div class="col-md-2">
+      <div class="col-6 col-md-auto">
         <select class="form-select form-select-sm" name="health" onchange="this.form.submit()">
-          <option value="">-- ข้อมูลสุขภาพ/อาหาร --</option>
-          <option value="disease" {% if health == 'disease' %}selected{% endif %}>เฉพาะมีโรคประจำตัว</option>
-          <option value="allergy" {% if health == 'allergy' %}selected{% endif %}>เฉพาะแพ้อาหาร</option>
-          <option value="muslim" {% if health == 'muslim' %}selected{% endif %}>เฉพาะศาสนาอิสลาม</option>
+          <option value="">ทุกสุขภาพ/อาหาร</option>
+          <option value="disease" {% if health == 'disease' %}selected{% endif %}>โรคประจำตัว</option>
+          <option value="allergy" {% if health == 'allergy' %}selected{% endif %}>แพ้อาหาร</option>
+          <option value="muslim" {% if health == 'muslim' %}selected{% endif %}>อิสลาม</option>
         </select>
       </div>
       <div class="col-auto">
@@ -199,9 +208,9 @@
     </li>
     <li class="nav-item">
       <a class="nav-link {% if tab == 'rights' %}active fw-bold bg-success text-white{% else %}bg-white border text-dark{% endif %} px-3 py-2 shadow-sm"
-         href="{{ tab_url_rights }}" title="นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}">
+         href="{{ tab_url_rights }}" title="นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %}ค่าย 2{% endif %}">
         <i class="bi bi-award-fill me-1 {% if tab == 'rights' %}text-white{% else %}text-success{% endif %}"></i>
-        นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}
+        นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %}ค่าย 2{% endif %}
         <span class="badge {% if tab == 'rights' %}bg-white text-success{% else %}bg-success{% endif %} ms-1">
           {{ rights_count }}
         </span>
@@ -210,9 +219,9 @@
     {% endif %}
     <li class="nav-item">
       <a class="nav-link {% if tab == 'all' %}active fw-bold bg-dark text-white{% else %}bg-white border text-muted{% endif %} px-3 py-2 shadow-sm"
-         href="{{ tab_url_all }}" title="{% if is_all_years %}นักเรียนทุกปีการศึกษา{% else %}แสดงทั้งหมด (เรียงนักเรียนปัจจุบันขึ้นก่อน){% endif %}">
+         href="{{ tab_url_all }}" title="{% if is_all_years %}นักเรียนทุกปีการศึกษา{% else %}แสดงทั้งหมด{% endif %}">
         <i class="bi bi-people-fill me-1"></i>
-        {% if is_all_years %}ทั้งหมด (ทุกปีการศึกษา){% else %}ทั้งหมด{% endif %}
+        ทั้งหมด
         <span class="badge {% if tab == 'all' %}bg-white text-dark{% else %}bg-secondary{% endif %} ms-1">
           {{ all_count }}
         </span>
@@ -237,7 +246,7 @@
       {% if tab == 'current' %}
         <i class="bi bi-person-fill text-primary me-1"></i><strong>นักเรียนปัจจุบัน</strong>
       {% elif tab == 'rights' %}
-        <i class="bi bi-award-fill text-success me-1"></i><strong>นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %} (ค่าย 2){% endif %}</strong>
+        <i class="bi bi-award-fill text-success me-1"></i><strong>นักเรียนใช้สิทธิ์{% if rights_camp_level == 2 %}ค่าย 2{% endif %}</strong>
       {% elif is_all_years %}
         <i class="bi bi-people-fill text-dark me-1"></i><strong>รายชื่อนักเรียนทุกปีการศึกษา</strong>
       {% else %}

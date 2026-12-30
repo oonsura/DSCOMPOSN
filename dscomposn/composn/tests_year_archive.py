@@ -1787,7 +1787,7 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
         self.assertEqual(resp_empty.context['rights_camp_level'], 2)
         self.assertEqual(resp_empty.context['rights_count'], 0)
         self.assertEqual(resp_empty.context['page'].paginator.count, 0)
-        self.assertIn('นักเรียนใช้สิทธิ์ (ค่าย 2)', resp_empty.content.decode('utf-8'))
+        self.assertIn('นักเรียนใช้สิทธิ์ค่าย 2', resp_empty.content.decode('utf-8'))
         self.assertNotIn('68DS01', resp_empty.content.decode('utf-8'))
 
         # เพิ่มผู้ใช้สิทธิ์ค่าย 2 จำนวน 2 คน (ยังไม่เปลี่ยนรหัส 1 คน, เปลี่ยนแล้ว 1 คน)
@@ -1814,6 +1814,44 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
         self.assertEqual(resp_c2_f.context['page'].paginator.count, 1)
         self.assertIn('67KM05', resp_c2_f.content.decode('utf-8'))
         self.assertNotIn('67KM06', resp_c2_f.content.decode('utf-8'))
+
+        # ทดสอบตัวกรองใหม่ rights_used (ใช้สิทธิ์แล้ว / ยังไม่ใช้สิทธิ์) และป้ายข้อความแบบสั้นไม่มี ()
+        r_used_year = ac.get(reverse('composn:admin_users') + '?year=2569&tab=current&rights_used=used')
+        self.assertEqual(r_used_year.context['tab'], 'rights')
+        self.assertEqual(r_used_year.context['rights_count'], 2)
+        self.assertEqual(r_used_year.context['current_count'], 0)
+        u_html = r_used_year.content.decode('utf-8')
+        self.assertIn('67KM05', u_html)
+        self.assertIn('67KM06', u_html)
+        self.assertNotIn('69DS01', u_html)
+        self.assertIn('ทุกปีการศึกษา</option>', u_html)
+        self.assertIn('ใช้สิทธิ์ได้</option>', u_html)
+        self.assertIn('ใช้สิทธิ์แล้ว</option>', u_html)
+        self.assertIn('ยังไม่ใช้สิทธิ์</option>', u_html)
+        self.assertIn('ทุกค่าย</option>', u_html)
+        self.assertIn('ทุกรหัสผ่าน</option>', u_html)
+        self.assertIn('ทุกสุขภาพ/อาหาร</option>', u_html)
+        self.assertNotIn('ศิษย์เก่าทั้งหมด', u_html)
+        self.assertNotIn('ไม่มีรหัสค่าย 2)', u_html)
+        self.assertNotIn('(รหัสเริ่มต้น)', u_html)
+
+        r_unused_year = ac.get(reverse('composn:admin_users') + '?year=2569&tab=current&rights_used=unused')
+        self.assertEqual(r_unused_year.context['current_count'], 2)
+        self.assertEqual(r_unused_year.context['rights_count'], 0)
+        self.assertIn('69DS01', r_unused_year.content.decode('utf-8'))
+        self.assertNotIn('67KM05', r_unused_year.content.decode('utf-8'))
+
+        # บนทุกปีการศึกษา (year=all): ใช้สิทธิ์แล้วแสดงทั้งค่าย 1 และค่าย 2, ยังไม่ใช้สิทธิ์แสดงเฉพาะคนที่ไม่เคยใช้สิทธิ์
+        r_used_all = ac.get(reverse('composn:admin_users') + '?year=all&rights_used=used').content.decode('utf-8')
+        for code in ('68DS01', '68DS02', '67KM05', '67KM06'):
+            self.assertIn(code, r_used_all)
+        self.assertNotIn('69DS01', r_used_all)
+
+        r_unused_all = ac.get(reverse('composn:admin_users') + '?year=all&rights_used=unused').content.decode('utf-8')
+        self.assertIn('69DS01', r_unused_all)
+        self.assertIn('69DS02', r_unused_all)
+        for used_code in ('68DS01', '68DS02', '67KM05', '67KM06'):
+            self.assertNotIn(used_code, r_unused_all)
 
     def test_camp1_and_camp2_initial_and_reset_password_pairing(self):
         m = User.objects.create_user(

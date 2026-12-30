@@ -935,12 +935,16 @@ def users(request):
         rights_eligible = 'all'
     else:
         rights_eligible = 'eligible'
+    raw_rights_used = request.GET.get('rights_used', '').strip()
+    rights_used = raw_rights_used if raw_rights_used in ('used', 'unused') else ''
     if is_all_years:
         tab = 'all'
     else:
         tab = request.GET.get('tab', 'current')  # 'current', 'rights', 'all'
         if tab not in ('current', 'rights', 'all'):
             tab = 'current'
+        if rights_used == 'used' and tab == 'current':
+            tab = 'rights'
 
     # แยกกลุ่มนักเรียนปัจจุบัน vs นักเรียนใช้สิทธิ์ในปีการศึกษานี้
     # เมื่ออนุมัติประกาศผลค่าย 1 แล้ว แท็บนักเรียนใช้สิทธิ์จะนับเฉพาะการใช้สิทธิ์ค่าย 2
@@ -982,6 +986,14 @@ def users(request):
         base_qs = base_qs.exclude(food_allergy='')
     elif health == 'muslim':
         base_qs = base_qs.filter(is_muslim=True)
+
+    if not is_non_member_role and rights_used in ('used', 'unused'):
+        if is_all_years:
+            used_any_ids = set(UseRecord.objects.filter(is_used=True).values_list('user_id', flat=True))
+            used_q = Q(used_count__gt=0) | Q(pk__in=used_any_ids)
+            base_qs = base_qs.filter(used_q) if rights_used == 'used' else base_qs.exclude(used_q)
+        else:
+            base_qs = base_qs.filter(pk__in=used_ids) if rights_used == 'used' else base_qs.exclude(pk__in=used_ids)
 
     if not is_non_member_role and rights_eligible in ('eligible', 'ineligible'):
         want_eligible = (rights_eligible == 'eligible')
@@ -1058,6 +1070,7 @@ def users(request):
         'page': page, 'q': q, 'role': role, 'year': year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
         'rights_eligible': rights_eligible,
+        'rights_used': rights_used,
         'rights_camp_level': rights_camp_level,
         'tab': tab,
         'is_all_years': is_all_years,
