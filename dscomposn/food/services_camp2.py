@@ -4,7 +4,7 @@ Business logic สำหรับการจัดการค่าย 2 (ข�
 from django.db import transaction
 from django.utils import timezone
 
-from composn.models import User
+from composn.models import UseRecord, User
 
 from .models import (
     Camp2Candidate,
@@ -206,6 +206,141 @@ def student_submit_camp2_decision(user, year, decision):
         cand.responded_by = user
         cand.save(update_fields=['status', 'responded_at', 'responded_by', 'updated_at'])
         return cand
+
+
+def simulate_camp2_codes(year):
+    """จำลองการกำหนดเลขประจำตัวค่าย 2 แบบอ่านอย่างเดียว (ไม่แก้ไขฐานข้อมูล และไม่ต้องรอนักเรียนยืนยันครบ)"""
+    year_int = int(year)
+    prefix = f'{str(year_int)[-2:]}KM'
+
+    if not ScoreApproval.is_year_approved(year_int):
+        raise FoodError(f'ปีการศึกษา {year_int} ยังไม่ได้อนุมัติประกาศผลคะแนน')
+    wf = Camp2Workflow.objects.filter(academic_year=year_int).first()
+    if not wf or not wf.confirmation_opened:
+        raise FoodError('กรุณาดำเนินการขั้นตอน 1.1 (เปิดระบบยืนยันสิทธิ์) ก่อนจำลองรหัสค่าย 2')
+
+    cands = list(
+        Camp2Candidate.objects.filter(academic_year=year_int)
+        .select_related('user')
+    )
+    if not cands:
+        raise FoodError('ไม่พบรายชื่อนักเรียนในขั้นตอนยืนยันสิทธิ์')
+
+    used_records = {
+        ur.user_id: ur.rights_code
+        for ur in UseRecord.objects.filter(academic_year=year_int, is_used=True)
+    }
+
+    active_rows = sort_announcement_rows(
+        [
+            {'user': c.user, 'cand': c}
+            for c in cands
+            if c.status in (Camp2Candidate.STATUS_CONFIRMED, Camp2Candidate.STATUS_PENDING)
+        ],
+        year_int,
+        used_records=used_records,
+    )
+    waived_initial_rows = sort_announcement_rows(
+        [
+            {'user': c.user, 'cand': c}
+            for c in cands
+            if c.status == Camp2Candidate.STATUS_WAIVED and c.source == Camp2Candidate.SOURCE_INITIAL
+        ],
+        year_int,
+        used_records=used_records,
+    )
+    waived_extra_rows = sort_announcement_rows(
+        [
+            {'user': c.user, 'cand': c}
+            for c in cands
+            if c.status == Camp2Candidate.STATUS_WAIVED and c.source == Camp2Candidate.SOURCE_EXTRA
+        ],
+        year_int,
+        used_records=used_records,
+    )
+
+    confirmed_count = sum(1 for c in cands if c.status == Camp2Candidate.STATUS_CONFIRMED)
+    pending_count = sum(1 for c in cands if c.status == Camp2Candidate.STATUS_PENDING)
+
+    rows = []
+    seq = 1
+    for entry in active_rows:
+        cand = entry['cand']
+        u = cand.user
+        is_pending = (cand.status == Camp2Candidate.STATUS_PENDING)
+        note_text = 'ยังไม่ยืนยันสิทธิ์ (จำลองว่ายืนยันเข้าอบรม)' if is_pending else 'ยืนยันเข้าอบรม'
+        rows.append({
+            'seq': seq,
+            'simulated_code': f'{prefix}{seq:02d}',
+            'camp1_code': u.camp1_code,
+            'rights_code': used_records.get(u.pk) or u.camp1_code,
+            'is_rights_user': u.pk in used_records,
+            'full_name': u.get_full_name(),
+            'school_name': u.school_name or '-',
+            'grade': u.level_for_year(year_int) or u.current_level or '-',
+            'source': cand.source,
+            'source_display': cand.get_source_display(),
+            'status': cand.status,
+            'status_display': cand.get_status_display(),
+            'is_simulated_pending': is_pending,
+            'note': note_text,
+        })
+        seq += 1
+
+    for entry in waived_initial_rows:
+        cand = entry['cand']
+        u = cand.user
+        rows.append({
+            'seq': seq,
+            'simulated_code': f'{prefix}{seq:02d}',
+            'camp1_code': u.camp1_code,
+            'rights_code': used_records.get(u.pk) or u.camp1_code,
+            'is_rights_user': u.pk in used_records,
+            'full_name': u.get_full_name(),
+            'school_name': u.school_name or '-',
+            'grade': u.level_for_year(year_int) or u.current_level or '-',
+            'source': cand.source,
+            'source_display': cand.get_source_display(),
+            'status': cand.status,
+            'status_display': cand.get_status_display(),
+            'is_simulated_pending': False,
+            'note': 'สละสิทธิ์เข้าอบรม รอใช้สิทธิ์สอบท้ายค่าย 2 ในปีการศึกษาถัดไป',
+        })
+        seq += 1
+
+    for entry in waived_extra_rows:
+        cand = entry['cand']
+        u = cand.user
+        rows.append({
+            'seq': len(rows) + 1,
+            'simulated_code': '',
+            'camp1_code': u.camp1_code,
+            'rights_code': used_records.get(u.pk) or u.camp1_code,
+            'is_rights_user': u.pk in used_records,
+            'full_name': u.get_full_name(),
+            'school_name': u.school_name or '-',
+            'grade': u.level_for_year(year_int) or u.current_level or '-',
+            'source': cand.source,
+            'source_display': cand.get_source_display(),
+            'status': cand.status,
+            'status_display': cand.get_status_display(),
+            'is_simulated_pending': False,
+            'note': 'สละสิทธิ์กรณีพิเศษ กลับไปใช้สิทธิ์สอบท้ายค่าย 1 ในปีถัดไป',
+        })
+
+    return {
+        'year': year_int,
+        'prefix': prefix,
+        'total_count': len(cands),
+        'confirmed_count': confirmed_count,
+        'pending_count': pending_count,
+        'waived_initial_count': len(waived_initial_rows),
+        'waived_extra_count': len(waived_extra_rows),
+        'assigned_total': len(active_rows) + len(waived_initial_rows),
+        'codes_assigned': bool(wf.codes_assigned),
+        'can_assign': (not wf.codes_assigned) and (pending_count == 0),
+        'rows': rows,
+    }
 
 
 def assign_camp2_codes(year, admin):

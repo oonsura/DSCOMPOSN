@@ -685,6 +685,8 @@ class SystemSetting(models.Model):
     member_theme_gradient = models.CharField('สีเฉดรองสมาชิก', max_length=20, default='#2e7d32')
     staff_theme_primary = models.CharField('สีหลักแถบข้างเจ้าหน้าที่ (ด้านบน)', max_length=20, default='#0f4c5c')
     staff_theme_gradient = models.CharField('สีเฉดรองแถบข้างเจ้าหน้าที่ (ด้านล่าง)', max_length=20, default='#1a759f')
+    camp2_staff_theme_primary = models.CharField('สีหลักแถบข้างเจ้าหน้าที่ค่าย 2 (ด้านบน)', max_length=20, default='#D9722B')
+    camp2_staff_theme_gradient = models.CharField('สีเฉดรองแถบข้างเจ้าหน้าที่ค่าย 2 (ด้านล่าง)', max_length=20, default='#6E3B1E')
     # การปรับแต่งหน้า Login และตราสัญลักษณ์ 3 รูป (ตราโรงเรียน, ตราศูนย์อบรม, สพฐ.)
     login_subtitle = models.CharField('ข้อความรองหน้าล็อกอิน', max_length=200, default='กรุณาเข้าสู่ระบบ')
     login_logo = models.ImageField('โลโก้หน้าล็อกอิน', upload_to='system/', null=True, blank=True)

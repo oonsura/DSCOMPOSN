@@ -2359,6 +2359,7 @@ def system_settings(request):
             'color_friday', 'color_saturday', 'color_sunday',
             'member_theme_primary', 'member_theme_gradient',
             'staff_theme_primary', 'staff_theme_gradient',
+            'camp2_staff_theme_primary', 'camp2_staff_theme_gradient',
             'login_bg_color1', 'login_bg_color2', 'login_bg_color3',
             'login_btn_color1', 'login_btn_color2',
         }
@@ -2432,6 +2433,7 @@ def system_settings(request):
             'color_friday', 'color_saturday', 'color_sunday',
             'member_theme_primary', 'member_theme_gradient',
             'staff_theme_primary', 'staff_theme_gradient',
+            'camp2_staff_theme_primary', 'camp2_staff_theme_gradient',
             'login_subtitle', 'login_bg_color1', 'login_bg_color2', 'login_bg_color3',
             'login_btn_color1', 'login_btn_color2',
         ]

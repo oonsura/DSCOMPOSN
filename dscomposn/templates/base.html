@@ -22,7 +22,12 @@
       --primary-dark: {{ site_setting.member_theme_gradient|default:'#2e7d32' }};
       --sidebar-grad-1: {{ site_setting.member_theme_primary|default:'#1b5e20' }};
       --sidebar-grad-2: {{ site_setting.member_theme_gradient|default:'#2e7d32' }};
-      {% elif user.is_authenticated and user.role == 'staff' or user.is_authenticated and user.role == 'camp2_staff' %}
+      {% elif user.is_authenticated and user.role == 'camp2_staff' %}
+      --primary: {{ site_setting.camp2_staff_theme_primary|default:'#D9722B' }};
+      --primary-dark: {{ site_setting.camp2_staff_theme_gradient|default:'#6E3B1E' }};
+      --sidebar-grad-1: {{ site_setting.camp2_staff_theme_primary|default:'#D9722B' }};
+      --sidebar-grad-2: {{ site_setting.camp2_staff_theme_gradient|default:'#6E3B1E' }};
+      {% elif user.is_authenticated and user.role == 'staff' %}
       --primary: {{ site_setting.staff_theme_primary|default:'#0f4c5c' }};
       --primary-dark: {{ site_setting.staff_theme_gradient|default:'#1a759f' }};
       --sidebar-grad-1: {{ site_setting.staff_theme_primary|default:'#0f4c5c' }};
@@ -533,7 +538,11 @@
       <i class="bi bi-x-lg"></i>
     </button>
     <div class="mb-2">
-      {% if site_setting.logo_center %}
+      {% if user.role == 'camp2_staff' and site_setting.logo_kmitl %}
+        <img src="{{ site_setting.logo_kmitl.url }}" alt="ตรา สจล."
+             class="logo-transparent"
+             style="background:transparent; max-height:66px;max-width:185px;object-fit:contain;">
+      {% elif site_setting.logo_center %}
         <img src="{{ site_setting.logo_center.url }}" alt="รูปศูนย์อบรม"
              class="logo-transparent"
              style="background:transparent; {% if user.role == 'member' %}max-height:54px;max-width:155px;{% else %}max-height:66px;max-width:185px;{% endif %}object-fit:contain;">

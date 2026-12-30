@@ -37,6 +37,7 @@ from .services_camp2 import (
     open_camp2_confirmation,
     remove_camp2_extra_candidate,
     reorder_camp2_codes,
+    simulate_camp2_codes,
     student_submit_camp2_decision,
     swap_camp2_codes,
 )
@@ -97,6 +98,13 @@ def camp2_manage(request):
     status_filter = (request.GET.get('status') or request.POST.get('status') or '').strip()
     source_filter = (request.GET.get('source') or request.POST.get('source') or '').strip()
     q_filter = (request.GET.get('q') or request.POST.get('q') or '').strip()
+
+    if request.method == 'GET' and request.GET.get('simulate') == '1':
+        try:
+            sim_data = simulate_camp2_codes(year)
+        except FoodError as e:
+            return JsonResponse({'ok': False, 'error': str(e)}, status=400)
+        return JsonResponse({'ok': True, **sim_data})
 
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip()

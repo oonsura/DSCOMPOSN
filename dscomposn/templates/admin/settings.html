@@ -114,7 +114,20 @@
         </div>
 
         <hr>
-        <h6 class="fw-bold small text-success mb-2"><i class="bi bi-layout-sidebar me-1"></i>2. สีแถบข้างสำหรับสมาชิก (Member Sidebar)</h6>
+        <h6 class="fw-bold small mb-2" style="color:#9a4414;"><i class="bi bi-layout-sidebar me-1"></i>2. สีแถบข้างสำหรับเจ้าหน้าที่ค่าย 2 (โทน สจล.)</h6>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label small mb-1">สีหลักเจ้าหน้าที่ค่าย 2 (ด้านบน)</label>
+            <input form="master-settings-form" type="color" class="form-control form-control-color w-100" name="camp2_staff_theme_primary" value="{{ setting.camp2_staff_theme_primary }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label small mb-1">สีเฉดรองเจ้าหน้าที่ค่าย 2 (ด้านล่าง)</label>
+            <input form="master-settings-form" type="color" class="form-control form-control-color w-100" name="camp2_staff_theme_gradient" value="{{ setting.camp2_staff_theme_gradient }}">
+          </div>
+        </div>
+
+        <hr>
+        <h6 class="fw-bold small text-success mb-2"><i class="bi bi-layout-sidebar me-1"></i>3. สีแถบข้างสำหรับสมาชิก (Member Sidebar)</h6>
         <div class="row g-2 mb-3">
           <div class="col-6">
             <label class="form-label small mb-1">สีหลักสมาชิก (ด้านบน)</label>
@@ -129,7 +142,7 @@
         <hr>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <h6 class="fw-bold small text-primary mb-0">
-            <i class="bi bi-image me-1"></i>3. อัปโหลดรูปภาพตราสัญลักษณ์ (6 รูป)
+            <i class="bi bi-image me-1"></i>4. อัปโหลดรูปภาพตราสัญลักษณ์ (7 รูป)
             {% info_tip "ระบบจะแปลงรูปตราที่อัปโหลดให้เป็นไฟล์ PNG พื้นหลังโปร่งใสอัตโนมัติ" %}
           </h6>
           <button type="submit" form="transparent-logos-form" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size:0.75rem;">
@@ -247,7 +260,7 @@
         </div>
 
         <hr>
-        <h6 class="fw-bold small text-primary mb-2"><i class="bi bi-door-open me-1"></i>4. ปรับแต่งหน้าเข้าสู่ระบบ (Login Page)</h6>
+        <h6 class="fw-bold small text-primary mb-2"><i class="bi bi-door-open me-1"></i>5. ปรับแต่งหน้าเข้าสู่ระบบ (Login Page)</h6>
         <div class="mb-2">
           <label class="form-label small mb-1">ข้อความรองหน้าเข้าสู่ระบบ</label>
           <input form="master-settings-form" type="text" class="form-control form-control-sm" name="login_subtitle" value="{{ setting.login_subtitle }}">

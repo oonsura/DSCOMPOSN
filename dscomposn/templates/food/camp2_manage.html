@@ -200,7 +200,7 @@
 
       <!-- Step 1.3 -->
       <div class="col-lg-4">
-        <div id="step13Card" class="p-3 rounded border h-100 d-flex flex-column {% if wf.codes_assigned %}border-success bg-success bg-opacity-10{% elif wf.confirmation_opened and pending_count == 0 %}border-warning bg-warning bg-opacity-10{% else %}bg-light opacity-75{% endif %}">
+        <div id="step13Card" class="p-3 rounded border h-100 d-flex flex-column {% if wf.codes_assigned %}border-success bg-success bg-opacity-10{% elif wf.confirmation_opened and pending_count == 0 %}border-warning bg-warning bg-opacity-10{% elif wf.confirmation_opened %}border-primary bg-light{% else %}bg-light opacity-75{% endif %}">
           <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
             <div>
               <span class="badge {% if wf.codes_assigned %}bg-success{% else %}bg-dark{% endif %} mb-1">ขั้นตอน 1.3</span>
@@ -215,8 +215,13 @@
           <p class="small text-muted mb-3">
             เรียงตามเลขประจำตัวค่าย 1 (ผู้ยืนยันเข้าอบรมขึ้นก่อน ตามด้วยผู้สละสิทธิ์ประกาศผลรอบแรก) · เมนูยืนยันสิทธิ์ของนักเรียนจะถูกซ่อนหลังขั้นตอนนี้
           </p>
-          <div class="mt-auto">
+          <div class="mt-auto d-flex flex-column gap-2">
             {% if not wf.codes_assigned %}
+              <button type="button" id="step13SimulateBtn"
+                      class="btn btn-sm w-100 fw-semibold {% if wf.confirmation_opened %}btn-outline-primary{% else %}btn-outline-secondary{% endif %}"
+                      onclick="openCamp2Simulation();">
+                <i class="bi bi-eye me-1"></i>จำลองรหัสค่าย 2 (ยังไม่ยืนยัน)
+              </button>
               <form method="post" id="step13Form"
                     data-opened="{% if wf.confirmation_opened %}1{% else %}0{% endif %}"
                     data-pending="{{ pending_count }}"
@@ -231,7 +236,7 @@
                   <i class="bi bi-hash me-1"></i>1.3 กำหนดเลขประจำตัวค่าย 2
                 </button>
               </form>
-              <div id="step13PendingNotice" class="text-danger mt-1 fw-semibold {% if not wf.confirmation_opened or pending_count == 0 %}d-none{% endif %}" style="font-size:0.76rem;">
+              <div id="step13PendingNotice" class="text-danger fw-semibold {% if not wf.confirmation_opened or pending_count == 0 %}d-none{% endif %}" style="font-size:0.76rem;">
                 <i class="bi bi-hourglass-split me-1"></i>รอผู้ยังไม่ยืนยันสิทธิ์อีก <span id="step13PendingCount">{{ pending_count }}</span> คน
               </div>
             {% else %}
@@ -859,7 +864,185 @@ function updateExtraSelectedCount() {
 }
 </script>
 {% endif %}
+<!-- Modal 1.3 Preview: จำลองรหัสค่าย 2 (ยังไม่ยืนยัน) -->
+{% if not wf.codes_assigned %}
+<div class="modal fade" id="simulateCamp2Modal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-warning bg-opacity-25">
+        <h5 class="modal-title fw-bold">
+          <i class="bi bi-eye me-2 text-primary"></i>จำลองเลขประจำตัวค่าย 2 ปีการศึกษา {{ year }} (ยังไม่ยืนยัน)
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warning py-2 small mb-2">
+          <i class="bi bi-exclamation-triangle-fill me-1"></i>
+          <strong>โหมดจำลองเท่านั้น — ยังไม่ได้บันทึกหรือยืนยันรหัสค่าย 2 จริง:</strong>
+          ระบบจำลองว่านักเรียนที่ยังไม่ยืนยันสิทธิ์จะยืนยันเข้าอบรม เพื่อแสดงลำดับรหัสล่วงหน้า ข้อมูลจริงและเมนูของนักเรียนยังไม่เปลี่ยนแปลง
+        </div>
+        <div id="simSummaryBadges" class="d-flex flex-wrap gap-2 mb-2"></div>
+        <div id="simLoading" class="text-center py-4 text-muted d-none">
+          <div class="spinner-border spinner-border-sm me-2" role="status"></div>กำลังคำนวณรหัสค่าย 2 จำลอง...
+        </div>
+        <div id="simError" class="alert alert-danger py-2 small d-none"></div>
+        <div class="table-responsive" id="simTableWrap">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th class="text-center" style="width:55px;">ลำดับ</th>
+                <th class="text-center" style="width:120px;">รหัสค่าย 2 (จำลอง)</th>
+                <th style="width:120px;">รหัสค่าย 1</th>
+                <th>ชื่อ - นามสกุล</th>
+                <th>โรงเรียน</th>
+                <th class="text-center" style="width:110px;">กลุ่ม</th>
+                <th class="text-center" style="width:140px;">สถานะปัจจุบัน</th>
+                <th>หมายเหตุ</th>
+              </tr>
+            </thead>
+            <tbody id="simTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div id="simFooterHint" class="small"></div>
+        <div class="d-flex gap-2">
+          <button type="button" id="simConfirmAssignBtn" class="btn btn-success btn-sm fw-bold d-none" onclick="confirmAssignFromSimulation();">
+            <i class="bi bi-hash me-1"></i>ยืนยันกำหนดรหัสค่าย 2 จริง (ขั้นตอน 1.3)
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ปิด</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
 <script>
+function escapeHtmlSim(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function openCamp2Simulation() {
+  var stepForm = document.getElementById('step13Form');
+  if (stepForm && stepForm.dataset.opened !== '1') {
+    alert('กรุณาดำเนินการขั้นตอน 1.1 (เปิดระบบยืนยันสิทธิ์) ก่อนจำลองรหัสค่าย 2');
+    return;
+  }
+  var modalEl = document.getElementById('simulateCamp2Modal');
+  if (!modalEl || typeof bootstrap === 'undefined') return;
+  var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+  modal.show();
+
+  var loadingEl = document.getElementById('simLoading');
+  var errEl = document.getElementById('simError');
+  var tbody = document.getElementById('simTableBody');
+  var badgesEl = document.getElementById('simSummaryBadges');
+  var hintEl = document.getElementById('simFooterHint');
+  var confirmBtn = document.getElementById('simConfirmAssignBtn');
+  var tableWrap = document.getElementById('simTableWrap');
+
+  loadingEl.classList.remove('d-none');
+  errEl.classList.add('d-none');
+  tableWrap.classList.add('d-none');
+  tbody.innerHTML = '';
+  badgesEl.innerHTML = '';
+  hintEl.innerHTML = '';
+  if (confirmBtn) confirmBtn.classList.add('d-none');
+
+  var year = (stepForm && stepForm.dataset.year) || '{{ year }}';
+  fetch(window.location.pathname + '?year=' + encodeURIComponent(year) + '&simulate=1', {
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    credentials: 'same-origin'
+  })
+    .then(function (resp) {
+      return resp.json().then(function (data) {
+        return { ok: resp.ok, data: data };
+      });
+    })
+    .then(function (res) {
+      loadingEl.classList.add('d-none');
+      if (!res.ok || !res.data || !res.data.ok) {
+        errEl.textContent = (res.data && res.data.error) || 'ไม่สามารถจำลองรหัสค่าย 2 ได้';
+        errEl.classList.remove('d-none');
+        return;
+      }
+      var d = res.data;
+      badgesEl.innerHTML =
+        '<span class="badge bg-dark">ได้รับรหัสจำลอง ' + d.assigned_total + ' คน</span>' +
+        '<span class="badge bg-success">ยืนยันแล้ว ' + d.confirmed_count + ' คน</span>' +
+        '<span class="badge bg-warning text-dark">ยังไม่ยืนยัน (จำลอง) ' + d.pending_count + ' คน</span>' +
+        '<span class="badge bg-secondary">สละสิทธิ์รอบแรก ' + d.waived_initial_count + ' คน</span>' +
+        '<span class="badge bg-danger">ไม่ได้รหัส (สละสิทธิ์เพิ่มเติม) ' + d.waived_extra_count + ' คน</span>';
+
+      var rowsHtml = '';
+      (d.rows || []).forEach(function (r) {
+        var trCls = r.is_simulated_pending ? ' class="table-warning"' : (!r.simulated_code ? ' class="table-light text-muted"' : '');
+        var codeBadge = r.simulated_code
+          ? '<span class="badge ' + (r.is_simulated_pending ? 'bg-warning text-dark' : 'bg-primary') + '">' + escapeHtmlSim(r.simulated_code) + '</span>'
+          : '<span class="badge bg-light text-danger border">ไม่ได้รับรหัส</span>';
+        var stBadge = '';
+        if (r.status === 'confirmed') {
+          stBadge = '<span class="badge bg-success">' + escapeHtmlSim(r.status_display) + '</span>';
+        } else if (r.status === 'pending') {
+          stBadge = '<span class="badge bg-warning text-dark">ยังไม่ยืนยัน (จำลอง)</span>';
+        } else {
+          stBadge = '<span class="badge bg-danger">' + escapeHtmlSim(r.status_display) + '</span>';
+        }
+        var rightsNote = r.is_rights_user && r.rights_code !== r.camp1_code
+          ? '<div class="text-muted" style="font-size:0.72rem;">สิทธิ์: ' + escapeHtmlSim(r.rights_code) + '</div>'
+          : '';
+        var srcBadge = r.source === 'extra'
+          ? '<span class="badge bg-info text-dark">' + escapeHtmlSim(r.source_display) + '</span>'
+          : '<span class="badge bg-light text-dark border">' + escapeHtmlSim(r.source_display) + '</span>';
+        rowsHtml += '<tr' + trCls + '>' +
+          '<td class="text-center">' + escapeHtmlSim(r.seq) + '</td>' +
+          '<td class="text-center">' + codeBadge + '</td>' +
+          '<td class="fw-semibold">' + escapeHtmlSim(r.camp1_code) + rightsNote + '</td>' +
+          '<td>' + escapeHtmlSim(r.full_name) + '</td>' +
+          '<td class="small">' + escapeHtmlSim(r.school_name) + '</td>' +
+          '<td class="text-center">' + srcBadge + '</td>' +
+          '<td class="text-center">' + stBadge + '</td>' +
+          '<td class="small">' + escapeHtmlSim(r.note) + '</td>' +
+          '</tr>';
+      });
+      tbody.innerHTML = rowsHtml || '<tr><td colspan="8" class="text-center text-muted py-3">ไม่พบรายชื่อนักเรียน</td></tr>';
+      tableWrap.classList.remove('d-none');
+
+      if (d.pending_count > 0) {
+        hintEl.innerHTML = '<span class="text-danger fw-semibold"><i class="bi bi-hourglass-split me-1"></i>ยังไม่สามารถยืนยันจริงได้ (รอผู้ยังไม่ยืนยันสิทธิ์อีก ' + d.pending_count + ' คน)</span>';
+        if (confirmBtn) confirmBtn.classList.add('d-none');
+      } else if (d.can_assign) {
+        hintEl.innerHTML = '<span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>ยืนยันสิทธิ์ครบทุกคนแล้ว พร้อมกำหนดรหัสค่าย 2 จริง</span>';
+        if (confirmBtn) confirmBtn.classList.remove('d-none');
+      } else {
+        hintEl.innerHTML = '';
+        if (confirmBtn) confirmBtn.classList.add('d-none');
+      }
+    })
+    .catch(function () {
+      loadingEl.classList.add('d-none');
+      errEl.textContent = 'เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง';
+      errEl.classList.remove('d-none');
+    });
+}
+
+function confirmAssignFromSimulation() {
+  var stepForm = document.getElementById('step13Form');
+  if (!stepForm) return;
+  if (!handleStep13Submit(stepForm)) return;
+  var modalEl = document.getElementById('simulateCamp2Modal');
+  if (modalEl && typeof bootstrap !== 'undefined') {
+    var inst = bootstrap.Modal.getInstance(modalEl);
+    if (inst) inst.hide();
+  }
+  stepForm.submit();
+}
+
 function handleStep13Submit(form) {
   if (form.dataset.opened !== '1') {
     alert('กรุณาดำเนินการขั้นตอน 1.1 (เปิดระบบยืนยันสิทธิ์) ก่อน');
@@ -1011,7 +1194,13 @@ function handleStep13Submit(form) {
         card.className = 'p-3 rounded border h-100 d-flex flex-column ' + (
           opened && counts.pending === 0
             ? 'border-warning bg-warning bg-opacity-10'
-            : 'bg-light opacity-75'
+            : (opened ? 'border-primary bg-light' : 'bg-light opacity-75')
+        );
+      }
+      var simBtn = document.getElementById('step13SimulateBtn');
+      if (simBtn) {
+        simBtn.className = 'btn btn-sm w-100 fw-semibold ' + (
+          opened ? 'btn-outline-primary' : 'btn-outline-secondary'
         );
       }
       if (btn) {

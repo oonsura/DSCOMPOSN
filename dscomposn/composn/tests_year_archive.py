@@ -1438,3 +1438,213 @@ class AllUsersMenuAndPasswordUxTests(TestCase):
         })
         self.stu.refresh_from_db()
         self.assertTrue(self.stu.check_password('NewPw1234'))
+
+
+class Camp2StaffBrandingThemeAndSimTests(TestCase):
+    def setUp(self):
+        self._tmp_media = tempfile.TemporaryDirectory()
+        self._override = override_settings(MEDIA_ROOT=self._tmp_media.name)
+        self._override.enable()
+
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.camp2_staff_theme_primary = '#D9722B'
+        s.camp2_staff_theme_gradient = '#6E3B1E'
+        s.staff_theme_primary = '#0f4c5c'
+        s.staff_theme_gradient = '#1a759f'
+        s.save()
+
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+        self.staff = User.objects.create_user('stf_theme', role=User.ROLE_STAFF, is_first_login=False)
+        self.c2_staff = User.objects.create_user('c2_kmitl', role=User.ROLE_CAMP2_STAFF, is_first_login=False)
+        self.stu1 = User.objects.create_user(
+            '69DS01', role=User.ROLE_MEMBER, first_name='เอ', last_name='หนึ่ง',
+            school_name='โรงเรียน ก', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        self.stu2 = User.objects.create_user(
+            '69DS02', role=User.ROLE_MEMBER, first_name='บี', last_name='สอง',
+            school_name='โรงเรียน ข', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        self.stu3 = User.objects.create_user(
+            '69DS03', role=User.ROLE_MEMBER, first_name='ซี', last_name='สาม',
+            school_name='โรงเรียน ค', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        self.stu4 = User.objects.create_user(
+            '69DS04', role=User.ROLE_MEMBER, first_name='ดี', last_name='สี่',
+            school_name='โรงเรียน ง', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+
+    def tearDown(self):
+        self._override.disable()
+        self._tmp_media.cleanup()
+
+    @staticmethod
+    def _make_png(name):
+        from io import BytesIO
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        buf = BytesIO()
+        Image.new('RGBA', (24, 24), (200, 100, 50, 255)).save(buf, format='PNG')
+        return SimpleUploadedFile(name, buf.getvalue(), content_type='image/png')
+
+    def test_camp2_staff_logo_and_kmitl_sidebar_theme(self):
+        s = SystemSetting.get()
+        s.logo_center = self._make_png('center_logo.png')
+        s.logo_kmitl = self._make_png('kmitl_logo.png')
+        s.save()
+        s.refresh_from_db()
+
+        # 1. เจ้าหน้าที่ค่าย 2 เห็นตรา สจล. และโทนสีส้มอ่อน-น้ำตาล
+        c2 = Client()
+        c2.force_login(self.c2_staff)
+        c2_html = c2.get(reverse('food:camp2_manage')).content.decode('utf-8')
+        self.assertIn(f'src="{s.logo_kmitl.url}"', c2_html)
+        self.assertIn('alt="ตรา สจล."', c2_html)
+        self.assertNotIn(f'src="{s.logo_center.url}"', c2_html)
+        self.assertIn('#D9722B', c2_html)
+        self.assertIn('#6E3B1E', c2_html)
+
+        # 2. Admin / Staff / Member ยังคงเห็นตราศูนย์อบรมและธีมเดิม
+        for user_obj, expected_color in (
+            (self.admin, '#1a237e'),
+            (self.staff, '#0f4c5c'),
+            (self.stu1, '#1b5e20'),
+        ):
+            cl = Client()
+            cl.force_login(user_obj)
+            url = reverse('composn:profile') if user_obj.role == User.ROLE_MEMBER else reverse('composn:admin_dashboard')
+            html = cl.get(url).content.decode('utf-8')
+            self.assertIn(f'src="{s.logo_center.url}"', html)
+            self.assertIn(expected_color, html)
+
+        # 3. หน้าตั้งค่าสีมี field และบันทึกได้ทั้ง save_all_settings และ save_theme (ปฏิเสธ hex ผิด)
+        ac = Client()
+        ac.force_login(self.admin)
+        settings_html = ac.get(reverse('composn:admin_settings')).content.decode('utf-8')
+        self.assertIn('name="camp2_staff_theme_primary"', settings_html)
+        self.assertIn('name="camp2_staff_theme_gradient"', settings_html)
+        self.assertIn('โทน สจล.', settings_html)
+
+        ac.post(reverse('composn:admin_settings'), {
+            'action': 'save_all_settings',
+            'camp2_staff_theme_primary': '#E07A2F',
+            'camp2_staff_theme_gradient': '#5C2F14',
+        })
+        s = SystemSetting.get()
+        self.assertEqual(s.camp2_staff_theme_primary, '#E07A2F')
+        self.assertEqual(s.camp2_staff_theme_gradient, '#5C2F14')
+        self.assertEqual(s.staff_theme_primary, '#0f4c5c')
+
+        ac.post(reverse('composn:admin_settings'), {
+            'action': 'save_theme',
+            'camp2_staff_theme_primary': '#C85E20',
+            'camp2_staff_theme_gradient': 'not-a-hex',
+        })
+        s = SystemSetting.get()
+        self.assertEqual(s.camp2_staff_theme_primary, '#C85E20')
+        self.assertEqual(s.camp2_staff_theme_gradient, '#5C2F14')
+
+        # 4. หากยังไม่ตั้งตรา สจล. ให้ fallback เป็นตราศูนย์อบรม
+        s.logo_kmitl = None
+        s.save()
+        c2_fallback = c2.get(reverse('food:camp2_manage')).content.decode('utf-8')
+        self.assertIn(f'src="{s.logo_center.url}"', c2_fallback)
+
+    def test_step13_simulation_without_waiting_and_no_db_mutation(self):
+        from food.models import Camp2Candidate, Camp2Workflow, QualificationResult, ScoreApproval
+        from food.services_camp2 import (
+            add_camp2_extra_candidates,
+            admin_update_candidate_status,
+            assign_camp2_codes,
+            open_camp2_confirmation,
+        )
+
+        # สร้างผลคะแนนที่อนุมัติแล้ว
+        ScoreApproval.objects.create(academic_year=2569, is_approved=True, approved_by=self.admin)
+        for rank, (stu, passed, total) in enumerate([
+            (self.stu1, True, 90),
+            (self.stu2, True, 85),
+            (self.stu3, True, 80),
+            (self.stu4, False, 70),
+        ], start=1):
+            QualificationResult.objects.create(
+                academic_year=2569, user=stu, passed=passed, total=total, rank=rank,
+            )
+
+        ac = Client()
+        ac.force_login(self.admin)
+        c2 = Client()
+        c2.force_login(self.c2_staff)
+
+        # ก่อนเปิด 1.1 -> HTTP 400 JSON
+        bad = ac.get(reverse('food:camp2_manage') + '?year=2569&simulate=1')
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()['ok'])
+
+        # เปิด 1.1 และเพิ่ม 1.2 (stu4)
+        open_camp2_confirmation(2569, self.admin)
+        add_camp2_extra_candidates(2569, [self.stu4.pk], self.admin)
+
+        cand1 = Camp2Candidate.objects.get(academic_year=2569, user=self.stu1)
+        cand2 = Camp2Candidate.objects.get(academic_year=2569, user=self.stu2)
+        cand3 = Camp2Candidate.objects.get(academic_year=2569, user=self.stu3)
+        cand4 = Camp2Candidate.objects.get(academic_year=2569, user=self.stu4)
+
+        # stu1 = confirmed, stu2 = pending (ยังไม่ยืนยัน), stu3 = waived (initial), stu4 = waived (extra)
+        admin_update_candidate_status(2569, cand1.pk, Camp2Candidate.STATUS_CONFIRMED, self.admin)
+        admin_update_candidate_status(2569, cand3.pk, Camp2Candidate.STATUS_WAIVED, self.admin)
+        admin_update_candidate_status(2569, cand4.pk, Camp2Candidate.STATUS_WAIVED, self.admin)
+
+        # ตรวจหน้าจัดการค่าย 2 มีปุ่มจำลองและ modal
+        page_html = c2.get(reverse('food:camp2_manage') + '?year=2569').content.decode('utf-8')
+        self.assertIn('จำลองรหัสค่าย 2 (ยังไม่ยืนยัน)', page_html)
+        self.assertIn('simulateCamp2Modal', page_html)
+
+        # เรียก API จำลองได้ทั้ง Admin และ เจ้าหน้าที่ค่าย 2 แม้ pending_count > 0
+        for cl in (ac, c2):
+            resp = cl.get(reverse('food:camp2_manage') + '?year=2569&simulate=1')
+            self.assertEqual(resp.status_code, 200)
+            data = resp.json()
+            self.assertTrue(data['ok'])
+            self.assertEqual(data['pending_count'], 1)
+            self.assertEqual(data['confirmed_count'], 1)
+            self.assertEqual(data['waived_initial_count'], 1)
+            self.assertEqual(data['waived_extra_count'], 1)
+            self.assertEqual(data['assigned_total'], 3)
+            self.assertFalse(data['codes_assigned'])
+            self.assertFalse(data['can_assign'])
+
+            by_code = {r['camp1_code']: r for r in data['rows']}
+            self.assertEqual(by_code['69DS01']['simulated_code'], '69KM01')
+            self.assertFalse(by_code['69DS01']['is_simulated_pending'])
+            self.assertEqual(by_code['69DS02']['simulated_code'], '69KM02')
+            self.assertTrue(by_code['69DS02']['is_simulated_pending'])
+            self.assertEqual(by_code['69DS03']['simulated_code'], '69KM03')
+            self.assertEqual(by_code['69DS04']['simulated_code'], '')
+
+        # ต้องไม่มีการแก้ไขฐานข้อมูลใดๆ
+        wf = Camp2Workflow.objects.get(academic_year=2569)
+        self.assertFalse(wf.codes_assigned)
+        for u in (self.stu1, self.stu2, self.stu3, self.stu4):
+            u.refresh_from_db()
+            self.assertIsNone(u.camp2_code)
+        for c in Camp2Candidate.objects.filter(academic_year=2569):
+            self.assertEqual(c.assigned_camp2_code, '')
+
+        # เมื่อยืนยันครบทุกคน -> can_assign=True และลำดับตรงกับ assign_camp2_codes จริง
+        admin_update_candidate_status(2569, cand2.pk, Camp2Candidate.STATUS_CONFIRMED, self.admin)
+        sim_ready = ac.get(reverse('food:camp2_manage') + '?year=2569&simulate=1').json()
+        self.assertTrue(sim_ready['can_assign'])
+        sim_map = {r['camp1_code']: r['simulated_code'] for r in sim_ready['rows']}
+
+        assign_camp2_codes(2569, self.admin)
+        real_map = {
+            c.user.camp1_code: c.assigned_camp2_code
+            for c in Camp2Candidate.objects.filter(academic_year=2569).select_related('user')
+        }
+        self.assertEqual(sim_map, real_map)
