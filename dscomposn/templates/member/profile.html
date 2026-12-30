@@ -214,12 +214,14 @@
           </div>
         {% endif %}
         {% if site_setting.rights_warning_text %}
+          {% if summary.camp_level != 2 or not site_setting.exam_date_camp2 %}
           <div class="small mt-1 text-muted"><i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>{{ site_setting.rights_warning_text }}</div>
+          {% endif %}
         {% endif %}
         {% if summary.camp_level == 1 and site_setting.effective_exam_date_camp1 %}
           <div class="small mt-1 fw-semibold text-primary"><i class="bi bi-calendar-check me-1"></i><strong>วันสอบท้ายค่าย 1:</strong> {{ site_setting.effective_exam_date_camp1 }}</div>
         {% elif summary.camp_level == 2 and site_setting.exam_date_camp2 %}
-          <div class="small mt-1 fw-semibold" style="color:#bf360c;"><i class="bi bi-calendar-check me-1"></i><strong>วันสอบท้ายค่าย 2:</strong> {{ site_setting.exam_date_camp2 }}</div>
+          <div class="small mt-1 fw-semibold" style="color:#bf360c;"><i class="bi bi-exclamation-circle-fill me-1"></i><strong>แจ้งเตือนการใช้สิทธิ์ค่าย 2:</strong> {{ site_setting.exam_date_camp2 }}</div>
         {% endif %}
       </div>
 

@@ -178,7 +178,7 @@
 
 <!-- 3. ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย) -->
 <div class="card">
-  <div class="card-header"><i class="bi bi-sliders me-2 text-primary"></i>3. {% if is_camp2_staff %}ตั้งค่าข้อความวันสอบท้ายค่าย 2{% else %}ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย){% endif %}</div>
+  <div class="card-header"><i class="bi bi-sliders me-2 text-primary"></i>3. {% if is_camp2_staff %}ตั้งค่าข้อความแจ้งเตือนการใช้สิทธิ์ค่าย 2{% else %}ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย 1){% endif %}</div>
   <div class="card-body">
     <form method="post" action="{% url 'composn:admin_rights_settings' %}">
       {% csrf_token %}
@@ -210,9 +210,9 @@
           {% endif %}
         </div>
         {% endif %}
-        <div class="col-md-6">
-          <label class="form-label fw-semibold small">ข้อความวันสอบท้ายค่าย 2</label>
-          <input type="text" name="exam_date_camp2" class="form-control form-control-sm" value="{{ setting.exam_date_camp2 }}" placeholder="เช่น สอบท้ายค่าย 2: 20 ก.ย. 2569">
+        <div class="{% if is_camp2_staff %}col-12{% else %}col-md-6{% endif %}">
+          <label class="form-label fw-semibold small">ข้อความแจ้งเตือนการใช้สิทธิ์ค่าย 2</label>
+          <input type="text" name="exam_date_camp2" class="form-control form-control-sm" value="{{ setting.exam_date_camp2 }}" placeholder="เช่น กรุณาตรวจสอบรายละเอียดการใช้สิทธิ์ค่าย 2 ก่อนกดยืนยัน">
         </div>
       </div>
       <div class="text-end mt-3">

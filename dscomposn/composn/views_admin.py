@@ -1784,7 +1784,7 @@ def _save_rights_settings_post(request, setting):
         setting.save(update_fields=['exam_date_camp2'])
         log_action(request.user, 'update_settings', target=setting,
                    new_value={'exam_date_camp2': setting.exam_date_camp2}, request=request)
-        messages.success(request, 'บันทึกข้อความวันสอบท้ายค่าย 2 เรียบร้อย')
+        messages.success(request, 'บันทึกข้อความแจ้งเตือนการใช้สิทธิ์ค่าย 2 เรียบร้อย')
         return
     setting.rights_warning_text = request.POST.get('rights_warning_text', '').strip()
     setting.exam_date_camp1 = request.POST.get('exam_date_camp1', '').strip()
