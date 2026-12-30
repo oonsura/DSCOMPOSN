@@ -759,6 +759,78 @@ def users_settings(request):
 
 
 @admin_required
+def all_users(request):
+    """หน้าแสดงผู้ใช้ทั้งหมดทุกบทบาท (Admin, Staff, เจ้าหน้าที่ค่าย 2, นักเรียน)"""
+    from django.db.models import Case, IntegerField, Value, When
+
+    base = User.objects.all()
+    role_counts = {
+        'all': base.count(),
+        'admin': base.filter(role=User.ROLE_ADMIN).count(),
+        'staff': base.filter(role=User.ROLE_STAFF).count(),
+        'camp2_staff': base.filter(role=User.ROLE_CAMP2_STAFF).count(),
+        'member': base.filter(role=User.ROLE_MEMBER).count(),
+    }
+
+    q = request.GET.get('q', '').strip()
+    role = request.GET.get('role', '').strip()
+    active = request.GET.get('active', '').strip()
+    pw_status = request.GET.get('pw_status', '').strip()
+
+    qs = base
+    valid_roles = (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF, User.ROLE_MEMBER)
+    if role in valid_roles:
+        qs = qs.filter(role=role)
+    if q:
+        qs = qs.filter(
+            Q(camp1_code__icontains=q)
+            | Q(exam_code__icontains=q)
+            | Q(camp2_code__icontains=q)
+            | Q(first_name__icontains=q)
+            | Q(last_name__icontains=q)
+            | Q(nickname__icontains=q)
+            | Q(school_name__icontains=q)
+        )
+    if active in ('1', '0'):
+        qs = qs.filter(is_active=(active == '1'))
+    if pw_status == 'first':
+        qs = qs.filter(is_first_login=True)
+    elif pw_status == 'changed':
+        qs = qs.filter(is_first_login=False)
+
+    qs = qs.annotate(
+        role_order=Case(
+            When(role=User.ROLE_ADMIN, then=Value(0)),
+            When(role=User.ROLE_STAFF, then=Value(1)),
+            When(role=User.ROLE_CAMP2_STAFF, then=Value(2)),
+            default=Value(3),
+            output_field=IntegerField(),
+        )
+    ).order_by('role_order', 'camp1_code')
+
+    page = _paginate(request, qs, 50)
+    setting = SystemSetting.get()
+    cur_year = setting.current_academic_year
+    for u in page:
+        if u.role == User.ROLE_MEMBER:
+            u.display_level = u.level_for_year(cur_year) or u.current_level
+
+    params = request.GET.copy()
+    params.pop('page', None)
+
+    return render(request, 'admin/all_users.html', {
+        'page': page,
+        'role_counts': role_counts,
+        'q': q,
+        'role': role,
+        'active': active,
+        'pw_status': pw_status,
+        'cur_year': cur_year,
+        'querystring': params.urlencode(),
+    })
+
+
+@admin_required
 def admins_list(request):
     """จัดการผู้ดูแลและเจ้าหน้าที่ (เพิ่ม ลบ แก้ไข ค้นหา)"""
     qs = User.objects.filter(role__in=[User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF]).order_by('role', 'camp1_code')

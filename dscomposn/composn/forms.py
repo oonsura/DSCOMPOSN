@@ -171,7 +171,17 @@ class ChangePasswordForm(BootstrapMixin, forms.Form):
 
 
 class AdminSetPasswordForm(BootstrapMixin, forms.Form):
-    new_password = forms.CharField(label='รหัสผ่านใหม่', widget=forms.PasswordInput, strip=False, min_length=4)
+    new_password = forms.CharField(
+        label='รหัสผ่านใหม่',
+        widget=forms.PasswordInput(attrs={'placeholder': 'รหัสผ่านใหม่'}),
+        strip=False,
+        min_length=4,
+    )
+    new_password_confirm = forms.CharField(
+        label='ยืนยันรหัสผ่านใหม่',
+        widget=forms.PasswordInput(attrs={'placeholder': 'ยืนยันรหัสผ่านใหม่'}),
+        strip=False,
+    )
     force_change = forms.BooleanField(label='บังคับเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป', required=False,
                                       initial=True)
 
@@ -192,6 +202,14 @@ class AdminSetPasswordForm(BootstrapMixin, forms.Form):
                 raise forms.ValidationError('กรุณาตั้งรหัสผ่านที่ปลอดภัยกว่านี้สำหรับบัญชีผู้ดูแลระบบ/เจ้าหน้าที่')
         return pw
 
+    def clean(self):
+        cd = super().clean()
+        p1 = cd.get('new_password')
+        p2 = cd.get('new_password_confirm')
+        if p1 and p2 and p1 != p2:
+            self.add_error('new_password_confirm', 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน')
+        return cd
+
 
 class AdminUserCreateForm(BootstrapMixin, forms.Form):
     """ฟอร์มเพิ่มผู้ดูแลระบบ (Admin), เจ้าหน้าที่ (Staff) หรือ เจ้าหน้าที่ค่าย 2 พร้อมกำหนดสิทธิ์รายบุคคลของ Staff"""
@@ -206,6 +224,7 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
         initial=User.ROLE_STAFF,
     )
     password = forms.CharField(label='รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)', widget=forms.PasswordInput, strip=False, min_length=8)
+    password_confirm = forms.CharField(label='ยืนยันรหัสผ่าน', widget=forms.PasswordInput, strip=False)
     staff_can_view_users = forms.BooleanField(
         label='นักเรียน — ดูอย่างเดียว', required=False, initial=False,
     )
@@ -232,9 +251,12 @@ class AdminUserCreateForm(BootstrapMixin, forms.Form):
     def clean(self):
         cd = super().clean()
         pw = cd.get('password') or ''
+        pw2 = cd.get('password_confirm') or ''
         code = (cd.get('camp1_code') or '').upper()
         if pw and pw.upper() in {code, '1234', '12345678', 'PASSWORD'}:
             self.add_error('password', 'กรุณาตั้งรหัสผ่านที่ปลอดภัยกว่านี้สำหรับบัญชีผู้ดูแลระบบ/เจ้าหน้าที่')
+        if pw and pw2 and pw != pw2:
+            self.add_error('password_confirm', 'รหัสผ่านทั้งสองช่องไม่ตรงกัน')
         return cd
 
 
@@ -263,6 +285,8 @@ class UserForm(BootstrapMixin, forms.ModelForm):
     full_name = forms.CharField(label='ชื่อ-นามสกุล', required=False, max_length=300)
     password = forms.CharField(label='รหัสผ่าน (เว้นว่าง = ใช้รหัสค่าย 1 / 1234 สำหรับ admin/staff)',
                                required=False, widget=forms.PasswordInput, strip=False)
+    password_confirm = forms.CharField(label='ยืนยันรหัสผ่าน',
+                                       required=False, widget=forms.PasswordInput, strip=False)
     auto_levels = forms.BooleanField(label='คำนวณระดับชั้น +1 ถึง +5 อัตโนมัติจากระดับชั้นปัจจุบัน',
                                      required=False, initial=True)
 
@@ -291,6 +315,7 @@ class UserForm(BootstrapMixin, forms.ModelForm):
         ]
         if self.instance and self.instance.pk:
             self.fields.pop('password', None)
+            self.fields.pop('password_confirm', None)
             self.fields['full_name'].initial = self.instance.get_full_name()
         self.fields['camp1_code'].help_text = 'ใช้เป็น Username ตลอดไป'
         self.fields['camp2_code'].required = False
@@ -306,6 +331,15 @@ class UserForm(BootstrapMixin, forms.ModelForm):
 
     def clean_school_name(self):
         return normalize_school_name(self.cleaned_data.get('school_name'))
+
+    def clean(self):
+        cd = super().clean()
+        if 'password' in self.fields:
+            p1 = cd.get('password') or ''
+            p2 = cd.get('password_confirm') or ''
+            if (p1 or p2) and p1 != p2:
+                self.add_error('password_confirm', 'รหัสผ่านทั้งสองช่องไม่ตรงกัน')
+        return cd
 
     def save(self, commit=True):
         orig_camp1 = (self.instance.camp1_code or '').upper() if (self.instance and self.instance.pk) else ''

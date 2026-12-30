@@ -33,6 +33,7 @@ urlpatterns = [
 
     # Admin - 2. ผู้ใช้ / นักเรียน
     path('admin/users/settings/', va.users_settings, name='admin_users_settings'),
+    path('admin/all-users/', va.all_users, name='admin_all_users'),
     path('admin/admins/', va.admins_list, name='admin_admins'),
     path('admin/admins/new/', va.admin_create, name='admin_admin_create'),
     path('admin/users/', va.users, name='admin_users'),

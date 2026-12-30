@@ -118,7 +118,7 @@
                   onsubmit="return confirm('ยืนยันลบไฟล์ Service Account key ที่อัปโหลดไว้?');">
               {% csrf_token %}
               <input type="hidden" name="action" value="delete_sa_key">
-              <input type="password" name="confirm_password" class="form-control form-control-sm py-0" style="width:120px" placeholder="รหัสผ่าน Admin" required autocomplete="current-password">
+              <input type="password" name="confirm_password" class="form-control form-control-sm py-0" style="width:155px" placeholder="รหัสผ่าน Admin" required autocomplete="current-password">
               <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2 text-nowrap" title="ลบ Key">
                 <i class="bi bi-trash"></i> ลบ Key
               </button>

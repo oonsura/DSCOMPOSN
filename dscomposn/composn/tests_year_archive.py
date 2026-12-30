@@ -1045,17 +1045,19 @@ class AuditImprovementsTests(TestCase):
         import openpyxl
         from composn.forms import AdminSetPasswordForm, AdminUserCreateForm
 
-        # AdminUserCreateForm: ปฏิเสธรหัสสั้น/ง่าย
-        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_short', 'role': 'staff', 'password': '1234'}).is_valid())
-        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_weak', 'role': 'staff', 'password': '12345678'}).is_valid())
-        self.assertTrue(AdminUserCreateForm({'camp1_code': 'stf_ok', 'role': 'staff', 'password': 'StrongPass!8'}).is_valid())
+        # AdminUserCreateForm: ปฏิเสธรหัสสั้น/ง่าย/ไม่ตรงกัน
+        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_short', 'role': 'staff', 'password': '1234', 'password_confirm': '1234'}).is_valid())
+        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_weak', 'role': 'staff', 'password': '12345678', 'password_confirm': '12345678'}).is_valid())
+        self.assertFalse(AdminUserCreateForm({'camp1_code': 'stf_mis', 'role': 'staff', 'password': 'StrongPass!8', 'password_confirm': 'Different!8'}).is_valid())
+        self.assertTrue(AdminUserCreateForm({'camp1_code': 'stf_ok', 'role': 'staff', 'password': 'StrongPass!8', 'password_confirm': 'StrongPass!8'}).is_valid())
 
-        # AdminSetPasswordForm: บังคับ >=8 เฉพาะ Admin/Staff, นักเรียนยังตั้ง 4+ ตัวได้
+        # AdminSetPasswordForm: บังคับ >=8 เฉพาะ Admin/Staff, นักเรียนยังตั้ง 4+ ตัวได้ และต้องตรงกันทั้ง 2 ช่อง
         staff = User.objects.create_user('stf_pw', role=User.ROLE_STAFF, is_first_login=False)
         stu = User.objects.create_user('69DS77', role=User.ROLE_MEMBER, academic_year=2569, school_name='โรงเรียนทดสอบ')
-        self.assertFalse(AdminSetPasswordForm({'new_password': 'short', 'force_change': True}, target_user=staff).is_valid())
-        self.assertTrue(AdminSetPasswordForm({'new_password': 'SafePassword9', 'force_change': True}, target_user=staff).is_valid())
-        self.assertTrue(AdminSetPasswordForm({'new_password': '1234', 'force_change': True}, target_user=stu).is_valid())
+        self.assertFalse(AdminSetPasswordForm({'new_password': 'short', 'new_password_confirm': 'short', 'force_change': True}, target_user=staff).is_valid())
+        self.assertFalse(AdminSetPasswordForm({'new_password': 'SafePassword9', 'new_password_confirm': 'Wrong9999', 'force_change': True}, target_user=staff).is_valid())
+        self.assertTrue(AdminSetPasswordForm({'new_password': 'SafePassword9', 'new_password_confirm': 'SafePassword9', 'force_change': True}, target_user=staff).is_valid())
+        self.assertTrue(AdminSetPasswordForm({'new_password': '1234', 'new_password_confirm': '1234', 'force_change': True}, target_user=stu).is_valid())
 
         # รายงานสรุปภาพรวมประจำปี (3 ชีต)
         ac = Client()
@@ -1091,6 +1093,7 @@ class Camp2StaffRoleAndRightsLockTests(TestCase):
             'camp1_code': 'staff_c2',
             'role': User.ROLE_CAMP2_STAFF,
             'password': 'Camp2Password!',
+            'password_confirm': 'Camp2Password!',
             'staff_can_scores': 'on',
             'staff_can_attendance': 'on',
         })
@@ -1349,3 +1352,89 @@ class KmitlLogoAndHiddenRightsDisplayTests(TestCase):
         rights.reopen_round(rr2, self.admin)
         self.assertIn('68KM12', ac.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8'))
         self.assertIn('68KM12', ac.get(reverse('composn:display') + '?year=2569').content.decode('utf-8'))
+
+
+class AllUsersMenuAndPasswordUxTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.staff = User.objects.create_user('stf_all', role=User.ROLE_STAFF, is_first_login=False)
+        self.c2_staff = User.objects.create_user('c2_all', role=User.ROLE_CAMP2_STAFF, is_first_login=False)
+        self.stu = User.objects.create_user(
+            '69DS90', role=User.ROLE_MEMBER, first_name='ทดสอบ', last_name='ทุกคน',
+            school_name='โรงเรียนตัวอย่าง', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+
+    def test_all_users_page_permissions_menu_link_and_filters(self):
+        # เฉพาะ Admin เท่านั้น
+        for u in (self.staff, self.c2_staff, self.stu):
+            c = Client()
+            c.force_login(u)
+            self.assertEqual(c.get(reverse('composn:admin_all_users')).status_code, 403)
+
+        ac = Client()
+        ac.force_login(self.admin)
+        url_all = reverse('composn:admin_all_users')
+        html = ac.get(url_all).content.decode('utf-8')
+        # เห็นผู้ใช้ครบทุกบทบาท
+        for code in ('admin', 'stf_all', 'c2_all', '69DS90'):
+            self.assertIn(code, html)
+        # เมนู topbar "ผู้ใช้" ชี้ตรงไปหน้าผู้ใช้ทั้งหมด
+        self.assertIn(f'href="{url_all}"', html)
+        self.assertIn('ผู้ใช้ทั้งหมด', html)
+        self.assertIn('initPasswordToggles', html)
+
+        # กรองตามบทบาท
+        c2_html = ac.get(url_all + '?role=camp2_staff').content.decode('utf-8')
+        self.assertIn('c2_all', c2_html)
+        self.assertNotIn('69DS90', c2_html)
+
+    def test_password_confirm_and_toggle_across_forms(self):
+        from composn.forms import UserForm
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. AdminUserCreateForm (admin_admin_create)
+        create_html = ac.get(reverse('composn:admin_admin_create')).content.decode('utf-8')
+        self.assertIn('name="password_confirm"', create_html)
+        self.assertIn('initPasswordToggles', create_html)
+
+        # 2. UserForm (admin_user_create) มี password_confirm และตรวจไม่ตรงกัน
+        self.assertFalse(UserForm({
+            'camp1_code': '69DS91', 'full_name': 'ทดสอบ สอง', 'role': User.ROLE_MEMBER,
+            'academic_year': '2569', 'current_level': 'ม.4', 'is_active': 'on',
+            'password': 'Pass1234', 'password_confirm': 'Mismatch',
+        }).is_valid())
+        self.assertTrue(UserForm({
+            'camp1_code': '69DS91', 'full_name': 'ทดสอบ สอง', 'role': User.ROLE_MEMBER,
+            'academic_year': '2569', 'current_level': 'ม.4', 'is_active': 'on',
+            'password': 'Pass1234', 'password_confirm': 'Pass1234',
+        }).is_valid())
+
+        # เมื่อแก้ไขผู้ใช้เดิม (instance.pk) ไม่ต้องมี password หรือ password_confirm
+        edit_form = UserForm(instance=self.stu)
+        self.assertNotIn('password', edit_form.fields)
+        self.assertNotIn('password_confirm', edit_form.fields)
+
+        # 3. AdminSetPasswordForm (admin_user_detail / admin_user_set_password)
+        detail_html = ac.get(reverse('composn:admin_user_detail', args=[self.stu.pk])).content.decode('utf-8')
+        self.assertIn('name="new_password_confirm"', detail_html)
+        self.assertIn('initPasswordToggles', detail_html)
+
+        ac.post(reverse('composn:admin_user_set_password', args=[self.stu.pk]), {
+            'new_password': 'NewPw1234', 'new_password_confirm': 'WrongPw', 'force_change': 'on',
+        })
+        self.stu.refresh_from_db()
+        self.assertFalse(self.stu.check_password('NewPw1234'))
+
+        ac.post(reverse('composn:admin_user_set_password', args=[self.stu.pk]), {
+            'new_password': 'NewPw1234', 'new_password_confirm': 'NewPw1234', 'force_change': 'on',
+        })
+        self.stu.refresh_from_db()
+        self.assertTrue(self.stu.check_password('NewPw1234'))

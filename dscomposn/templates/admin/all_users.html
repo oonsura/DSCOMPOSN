@@ -1,0 +1,181 @@
+{% extends 'base.html' %}
+{% load composn_tags %}
+{% block title %}ผู้ใช้ทั้งหมด{% endblock %}
+{% block breadcrumb %}ผู้ใช้ทั้งหมด{% endblock %}
+{% block content %}
+<div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+  <div>
+    <h4 class="mb-0">
+      <i class="bi bi-people-fill me-2 text-primary"></i>ผู้ใช้ทั้งหมด
+      {% info_tip "รวมบัญชีผู้ใช้งานทุกประเภทในระบบ (ผู้ดูแลระบบ, เจ้าหน้าที่, เจ้าหน้าที่ค่าย 2 และนักเรียน/ผู้ใช้สิทธิ์)" %}
+    </h4>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'composn:admin_admins' %}" class="btn btn-outline-primary btn-sm">
+      <i class="bi bi-person-gear me-1"></i>ผู้ดูแลและเจ้าหน้าที่
+    </a>
+    <a href="{% url 'composn:admin_users' %}" class="btn btn-outline-success btn-sm">
+      <i class="bi bi-people me-1"></i>นักเรียน
+    </a>
+    <a href="{% url 'composn:admin_admin_create' %}" class="btn btn-primary btn-sm">
+      <i class="bi bi-person-plus me-1"></i>เพิ่มผู้ดูแล / เจ้าหน้าที่
+    </a>
+    <a href="{% url 'composn:admin_user_create' %}" class="btn btn-success btn-sm">
+      <i class="bi bi-person-plus-fill me-1"></i>เพิ่มนักเรียน
+    </a>
+  </div>
+</div>
+
+<!-- Role Tabs -->
+<ul class="nav nav-pills gap-2 mb-3 flex-wrap">
+  <li class="nav-item">
+    <a class="nav-link {% if not role %}active fw-bold{% else %}bg-white border text-dark{% endif %} py-1 px-3"
+       href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if active %}active={{ active }}&{% endif %}{% if pw_status %}pw_status={{ pw_status }}{% endif %}">
+      ทั้งหมด <span class="badge {% if not role %}bg-white text-primary{% else %}bg-secondary{% endif %} ms-1">{{ role_counts.all }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if role == 'admin' %}active fw-bold{% else %}bg-white border text-dark{% endif %} py-1 px-3"
+       href="?role=admin{% if q %}&q={{ q|urlencode }}{% endif %}{% if active %}&active={{ active }}{% endif %}{% if pw_status %}&pw_status={{ pw_status }}{% endif %}">
+      ผู้ดูแลระบบ <span class="badge {% if role == 'admin' %}bg-white text-primary{% else %}bg-primary{% endif %} ms-1">{{ role_counts.admin }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if role == 'staff' %}active fw-bold bg-warning text-dark{% else %}bg-white border text-dark{% endif %} py-1 px-3"
+       href="?role=staff{% if q %}&q={{ q|urlencode }}{% endif %}{% if active %}&active={{ active }}{% endif %}{% if pw_status %}&pw_status={{ pw_status }}{% endif %}">
+      เจ้าหน้าที่ <span class="badge {% if role == 'staff' %}bg-dark text-white{% else %}bg-warning text-dark{% endif %} ms-1">{{ role_counts.staff }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if role == 'camp2_staff' %}active fw-bold text-white{% else %}bg-white border text-dark{% endif %} py-1 px-3"
+       {% if role == 'camp2_staff' %}style="background:#6f42c1;"{% endif %}
+       href="?role=camp2_staff{% if q %}&q={{ q|urlencode }}{% endif %}{% if active %}&active={{ active }}{% endif %}{% if pw_status %}&pw_status={{ pw_status }}{% endif %}">
+      เจ้าหน้าที่ค่าย 2 <span class="badge {% if role == 'camp2_staff' %}bg-white text-dark{% else %}text-white{% endif %} ms-1" {% if role != 'camp2_staff' %}style="background:#6f42c1;"{% endif %}>{{ role_counts.camp2_staff }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link {% if role == 'member' %}active fw-bold bg-success text-white{% else %}bg-white border text-dark{% endif %} py-1 px-3"
+       href="?role=member{% if q %}&q={{ q|urlencode }}{% endif %}{% if active %}&active={{ active }}{% endif %}{% if pw_status %}&pw_status={{ pw_status }}{% endif %}">
+      นักเรียน <span class="badge {% if role == 'member' %}bg-white text-success{% else %}bg-success{% endif %} ms-1">{{ role_counts.member }}</span>
+    </a>
+  </li>
+</ul>
+
+<!-- Search & Filters -->
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-center">
+      {% if role %}<input type="hidden" name="role" value="{{ role }}">{% endif %}
+      <div class="col-md-5">
+        <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="ค้นหารหัสผู้ใช้ / รหัสสอบ / รหัสค่าย / ชื่อ / โรงเรียน">
+      </div>
+      <div class="col-md-2">
+        <select name="active" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">ทุกสถานะบัญชี</option>
+          <option value="1" {% if active == '1' %}selected{% endif %}>เปิดใช้งาน</option>
+          <option value="0" {% if active == '0' %}selected{% endif %}>ปิดใช้งาน</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <select name="pw_status" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">ทุกสถานะรหัสผ่าน</option>
+          <option value="first" {% if pw_status == 'first' %}selected{% endif %}>ยังไม่เปลี่ยนรหัสครั้งแรก</option>
+          <option value="changed" {% if pw_status == 'changed' %}selected{% endif %}>เปลี่ยนรหัสแล้ว</option>
+        </select>
+      </div>
+      <div class="col-auto">
+        <button class="btn btn-primary btn-sm"><i class="bi bi-search me-1"></i>ค้นหา</button>
+        <a href="{% url 'composn:admin_all_users' %}" class="btn btn-outline-secondary btn-sm">ล้าง</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>รายการผู้ใช้ทั้งหมด ({{ page.paginator.count }} บัญชี)</span>
+    <span class="small text-muted">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" style="font-size:0.88rem;">
+      <thead>
+        <tr>
+          <th>รหัสผู้ใช้ / รหัสค่าย 1</th>
+          <th>ชื่อ - นามสกุล</th>
+          <th>บทบาท</th>
+          <th>รายละเอียด / สิทธิ์</th>
+          <th class="text-center">สถานะ</th>
+          <th class="text-center">รหัสผ่าน</th>
+          <th class="text-end" style="width:200px;">จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in page %}
+        <tr class="{% if not u.is_active %}table-secondary{% endif %}">
+          <td class="code">
+            <a href="{% url 'composn:admin_user_detail' u.pk %}" class="text-decoration-none fw-semibold">{{ u.camp1_code }}</a>
+            {% if u.camp2_code %}<div class="small text-success">{{ u.camp2_code }}</div>{% endif %}
+          </td>
+          <td class="fw-semibold">{{ u.get_full_name|default:"-" }}</td>
+          <td>
+            {% if u.role == 'admin' %}<span class="badge bg-primary">ผู้ดูแลระบบ</span>
+            {% elif u.role == 'staff' %}<span class="badge bg-warning text-dark">เจ้าหน้าที่</span>
+            {% elif u.role == 'camp2_staff' %}<span class="badge text-white" style="background:#6f42c1;">เจ้าหน้าที่ค่าย 2</span>
+            {% else %}<span class="badge bg-success">นักเรียน</span>{% endif %}
+          </td>
+          <td class="small">
+            {% if u.role == 'member' %}
+              <span>{{ u.school_name|default:"-" }}</span>
+              {% if u.display_level %}<span class="badge bg-light text-dark border ms-1">{{ u.display_level }}</span>{% endif %}
+            {% elif u.role == 'admin' %}
+              <span class="text-muted">สิทธิ์ทั้งหมด</span>
+            {% else %}
+              <div class="d-flex flex-wrap gap-1">
+                {% for pl in u.staff_permission_labels %}
+                  <span class="badge bg-info bg-opacity-10 text-dark border border-info-subtle">{{ pl }}</span>
+                {% empty %}
+                  <span class="text-muted">ยังไม่ได้กำหนดสิทธิ์</span>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="text-center">
+            {% if u.is_active %}<span class="badge bg-success">ใช้งาน</span>
+            {% else %}<span class="badge bg-danger">ปิด</span>{% endif %}
+          </td>
+          <td class="text-center">
+            {% if u.is_first_login %}<span class="badge bg-warning text-dark">ยังไม่เปลี่ยน</span>
+            {% else %}<span class="badge bg-light text-muted">เปลี่ยนแล้ว</span>{% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            {% if not is_view_as %}
+            <a href="{% url 'composn:admin_user_view_as' u.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2" title="ดูมุมมองผู้ใช้">
+              <i class="bi bi-box-arrow-up-right"></i> View
+            </a>
+            {% endif %}
+            <a href="{% url 'composn:admin_user_detail' u.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2">ดู</a>
+            <a href="{% url 'composn:admin_user_edit' u.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2">แก้ไข</a>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="text-center text-muted py-4">ไม่พบข้อมูลผู้ใช้</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.num_pages > 1 %}
+  <div class="card-footer d-flex justify-content-between align-items-center py-2">
+    <span class="small text-muted">ทั้งหมด {{ page.paginator.count }} บัญชี</span>
+    <div>
+      {% if page.has_previous %}
+        <a class="btn btn-sm btn-outline-secondary" href="?{% if role %}role={{ role }}&{% endif %}{% if q %}q={{ q|urlencode }}&{% endif %}{% if active %}active={{ active }}&{% endif %}{% if pw_status %}pw_status={{ pw_status }}&{% endif %}page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>
+      {% endif %}
+      <span class="mx-2 small">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}
+        <a class="btn btn-sm btn-outline-secondary" href="?{% if role %}role={{ role }}&{% endif %}{% if q %}q={{ q|urlencode }}&{% endif %}{% if active %}active={{ active }}&{% endif %}{% if pw_status %}pw_status={{ pw_status }}&{% endif %}page={{ page.next_page_number }}">ถัดไป ›</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

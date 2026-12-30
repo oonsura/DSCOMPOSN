@@ -92,6 +92,7 @@
       <form method="post" action="{% url 'composn:admin_user_reset_password' obj.pk %}" class="mb-3" onsubmit="return confirm('Reset รหัสผ่านกลับเป็นรหัสเริ่มต้น?')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-warning btn-sm">Reset กลับเป็นรหัสค่าย 1 / 1234</button></form>
       <form method="post" action="{% url 'composn:admin_user_set_password' obj.pk %}">{% csrf_token %}
         <div class="input-group input-group-sm mb-2">{{ password_form.new_password }}</div>
+        <div class="input-group input-group-sm mb-2">{{ password_form.new_password_confirm }}</div>
         <div class="form-check small mb-2">{{ password_form.force_change }} {{ password_form.force_change.label }}</div>
         <button class="btn btn-outline-primary btn-sm">ตั้งรหัสผ่านใหม่</button></form>
     </div></div>

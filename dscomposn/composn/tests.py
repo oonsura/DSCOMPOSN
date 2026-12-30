@@ -1238,6 +1238,7 @@ class SmokeTests(TestCase):
             'camp1_code': 'staff_test1',
             'role': User.ROLE_STAFF,
             'password': 'password123',
+            'password_confirm': 'password123',
         })
         self.assertEqual(resp2.status_code, 302)
         new_staff = User.objects.get(camp1_code='staff_test1')
@@ -2229,6 +2230,7 @@ class SmokeTests(TestCase):
                     'camp1_code': 'staff_view',
                     'role': 'staff',
                     'password': 'password123',
+                    'password_confirm': 'password123',
                     'staff_can_view_users': 'on',
                     'staff_can_signin_sheet': 'on',
                 })
