@@ -907,10 +907,12 @@ def users(request):
     active = request.GET.get('active', '')
     pw_status = request.GET.get('pw_status', '')
     health = request.GET.get('health', '')
-    default_tab = 'all' if is_all_years else 'current'
-    tab = request.GET.get('tab', default_tab)  # 'current', 'rights', 'all'
-    if tab not in ('current', 'rights', 'all'):
-        tab = default_tab
+    if is_all_years:
+        tab = 'all'
+    else:
+        tab = request.GET.get('tab', 'current')  # 'current', 'rights', 'all'
+        if tab not in ('current', 'rights', 'all'):
+            tab = 'current'
 
     # แยกกลุ่มนักเรียนปัจจุบัน vs นักเรียนใช้สิทธิ์ในปีการศึกษานี้
     used_ids = rights_user_ids_for_year(year_int)
@@ -925,18 +927,22 @@ def users(request):
     else:
         if is_all_years:
             member_base = qs.filter(role=User.ROLE_MEMBER)
+            current_count = member_base.filter(is_current_q).count()
+            rights_count = member_base.filter(is_rights_q).count()
+            all_count = member_base.count()
+            qs = member_base
         else:
             member_base = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids))
-        current_count = member_base.filter(is_current_q).count()
-        rights_count = member_base.filter(is_rights_q).count()
-        all_count = member_base.count()
+            current_count = member_base.filter(is_current_q).count()
+            rights_count = member_base.filter(is_rights_q).count()
+            all_count = member_base.count()
 
-        if tab == 'current':
-            qs = member_base.filter(is_current_q)
-        elif tab == 'rights':
-            qs = member_base.filter(is_rights_q)
-        else:
-            qs = member_base
+            if tab == 'current':
+                qs = member_base.filter(is_current_q)
+            elif tab == 'rights':
+                qs = member_base.filter(is_rights_q)
+            else:
+                qs = member_base
 
     if q:
         qs = qs.filter(Q(camp1_code__icontains=q) | Q(exam_code__icontains=q) | Q(camp2_code__icontains=q) |
@@ -959,14 +965,17 @@ def users(request):
     elif health == 'muslim':
         qs = qs.filter(is_muslim=True)
 
-    # เรียงลำดับให้นักเรียนปัจจุบันขึ้นก่อน แล้วตามด้วยนักเรียนใช้สิทธิ์ แล้วเรียงตามรหัสค่าย
-    qs = qs.annotate(
-        cohort_order=Case(
-            When(is_current_q, then=Value(0)),  # นักเรียนปัจจุบัน = 0
-            default=Value(1),                   # นักเรียนใช้สิทธิ์ = 1
-            output_field=IntegerField(),
-        )
-    ).order_by('cohort_order', 'camp1_code')
+    # เรียงลำดับ: เมื่อเลือกทุกปีการศึกษาเรียงจากปีล่าสุดลงไป ส่วนรายปีเรียงนักเรียนปัจจุบันขึ้นก่อน
+    if is_all_years:
+        qs = qs.order_by('-academic_year', 'camp1_code')
+    else:
+        qs = qs.annotate(
+            cohort_order=Case(
+                When(is_current_q, then=Value(0)),  # นักเรียนปัจจุบัน = 0
+                default=Value(1),                   # นักเรียนใช้สิทธิ์ = 1
+                output_field=IntegerField(),
+            )
+        ).order_by('cohort_order', 'camp1_code')
 
     if request.GET.get('export') == 'xlsx':
         if not is_admin_viewer:
@@ -996,6 +1005,7 @@ def users(request):
         'page': page, 'q': q, 'role': role, 'year': year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
         'tab': tab,
+        'is_all_years': is_all_years,
         'current_count': current_count,
         'rights_count': rights_count,
         'all_count': all_count,
@@ -1296,19 +1306,21 @@ def user_toggle(request, pk):
 @admin_required
 @require_POST
 def user_reset_password(request, pk):
-    """Reset รหัสผ่านกลับเป็นค่าเริ่มต้น (Admin/Staff = 1234, นักเรียนมีรหัสค่าย 1 = รหัสค่าย 1, นักเรียนใหม่ = ยืนยันด้วยรหัสสอบ)"""
+    """Reset รหัสผ่านกลับเป็นค่าเริ่มต้น (Admin/Staff = 1234, นักเรียน = รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้, นักเรียนใหม่ = ยืนยันด้วยรหัสสอบ)"""
     user = get_object_or_404(User, pk=pk)
-    if user.role == User.ROLE_MEMBER and not user.has_camp1_code and user.exam_code:
-        user.set_unusable_password()
-        user.is_first_login = True
-        user.save()
+    mode, pw = user.reset_to_default_password(clear_session=(user.pk != request.user.pk))
+    if mode == 'exam_code':
         log_action(request.user, 'reset_password', target=user, new_value='reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง', request=request)
         messages.success(request, f'Reset รหัสผ่านของ {user.display_code} แล้ว (นักเรียนต้องเข้าสู่ระบบผ่านแท็บนักเรียนใหม่เพื่อตั้งรหัสผ่านใหม่)')
+    elif mode == 'camp1_and_camp2':
+        log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น (รหัสค่าย 1 / รหัสค่าย 2)', request=request)
+        messages.success(
+            request,
+            f'Reset รหัสผ่านของ {user.display_code} กลับเป็นค่าเริ่มต้นแล้ว '
+            f'(เข้าด้วย {user.camp1_code} ใช้รหัสผ่าน "{user.camp1_code}" หรือเข้าด้วย {user.camp2_code} ใช้รหัสผ่าน "{user.camp2_code}" '
+            f'และต้องเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)',
+        )
     else:
-        pw = user.camp1_code if user.role == User.ROLE_MEMBER else '1234'
-        user.set_password(pw)
-        user.is_first_login = True
-        user.save()
         log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น', request=request)
         messages.success(request, f'Reset รหัสผ่านของ {user.display_code} เป็น "{pw}" แล้ว '
                                   f'(ผู้ใช้ต้องเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)')
@@ -1354,13 +1366,7 @@ def users_bulk_action(request):
                 messages.success(request, f'กำหนดศูนย์ {center} ให้ {len(allowed_pks)} บัญชีเรียบร้อย')
     elif action == 'reset_password':
         for u in qs:
-            if u.role == User.ROLE_MEMBER and not u.has_camp1_code and u.exam_code:
-                u.set_unusable_password()
-            else:
-                pw = u.camp1_code if u.role == User.ROLE_MEMBER else '1234'
-                u.set_password(pw)
-            u.is_first_login = True
-            u.save(update_fields=['password', 'is_first_login', 'updated_at'])
+            u.reset_to_default_password(clear_session=True)
         log_action(request.user, 'reset_password', target_model='User', new_value={'bulk_reset': count}, request=request)
         messages.success(request, f'Reset รหัสผ่าน {count} บัญชีเรียบร้อย')
     elif action == 'delete':

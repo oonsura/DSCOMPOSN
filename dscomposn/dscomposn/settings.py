@@ -163,6 +163,7 @@ else:
 
 # Custom User Model: camp1_code เป็น USERNAME_FIELD
 AUTH_USER_MODEL = 'composn.User'
+AUTHENTICATION_BACKENDS = ['composn.backends.CampCodeAuthBackend']
 
 # ไม่บังคับความซับซ้อนของรหัสผ่าน (รหัสเริ่มต้นคือ 1234 / รหัสค่าย) แต่ต้องยาวอย่างน้อย 4
 AUTH_PASSWORD_VALIDATORS = [

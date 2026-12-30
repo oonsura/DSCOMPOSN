@@ -91,7 +91,9 @@
         <input class="form-control form-control-sm" name="q" value="{{ q }}" placeholder="ค้นหา รหัสสอบ / รหัสค่าย / ชื่อ / โรงเรียน">
       </div>
       <div class="col-md-2">
-        <select class="form-select form-select-sm" name="year" onchange="this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
+        <select class="form-select form-select-sm" name="year"
+                onchange="var t=this.form.querySelector('input[name=tab]'); if(t){ t.value = (this.value === 'all') ? 'all' : (t.value === 'all' ? 'current' : t.value); } this.form.submit()"
+                title="เลือกปีการศึกษาที่มีข้อมูล">
           <option value="all" {% if year == 'all' %}selected{% endif %}>ทุกปีการศึกษา (ศิษย์เก่าทั้งหมด)</option>
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
@@ -177,6 +179,7 @@
 <!-- Tabs: นักเรียนปัจจุบัน / นักเรียนใช้สิทธิ์ / ทั้งหมด -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <ul class="nav nav-pills gap-2" role="tablist">
+    {% if not is_all_years %}
     <li class="nav-item">
       <a class="nav-link {% if tab == 'current' %}active fw-bold{% else %}bg-white border text-dark{% endif %} px-3 py-2 shadow-sm"
          href="{{ tab_url_current }}" title="นักเรียนปัจจุบัน">
@@ -197,11 +200,12 @@
         </span>
       </a>
     </li>
+    {% endif %}
     <li class="nav-item">
       <a class="nav-link {% if tab == 'all' %}active fw-bold bg-dark text-white{% else %}bg-white border text-muted{% endif %} px-3 py-2 shadow-sm"
-         href="{{ tab_url_all }}" title="แสดงทั้งหมด (เรียงนักเรียนปัจจุบันขึ้นก่อน)">
+         href="{{ tab_url_all }}" title="{% if is_all_years %}นักเรียนทุกปีการศึกษา{% else %}แสดงทั้งหมด (เรียงนักเรียนปัจจุบันขึ้นก่อน){% endif %}">
         <i class="bi bi-people-fill me-1"></i>
-        ทั้งหมด
+        {% if is_all_years %}ทั้งหมด (ทุกปีการศึกษา){% else %}ทั้งหมด{% endif %}
         <span class="badge {% if tab == 'all' %}bg-white text-dark{% else %}bg-secondary{% endif %} ms-1">
           {{ all_count }}
         </span>
@@ -227,6 +231,8 @@
         <i class="bi bi-person-fill text-primary me-1"></i><strong>นักเรียนปัจจุบัน</strong>
       {% elif tab == 'rights' %}
         <i class="bi bi-award-fill text-success me-1"></i><strong>นักเรียนใช้สิทธิ์</strong>
+      {% elif is_all_years %}
+        <i class="bi bi-people-fill text-dark me-1"></i><strong>รายชื่อนักเรียนทุกปีการศึกษา</strong>
       {% else %}
         <i class="bi bi-people-fill me-1"></i><strong>รายชื่อผู้ใช้ทั้งหมด</strong>
       {% endif %}

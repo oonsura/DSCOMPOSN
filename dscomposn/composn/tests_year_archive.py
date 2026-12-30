@@ -1648,3 +1648,169 @@ class Camp2StaffBrandingThemeAndSimTests(TestCase):
             for c in Camp2Candidate.objects.filter(academic_year=2569).select_related('user')
         }
         self.assertEqual(sim_map, real_map)
+
+
+class AllYearsFilterAndPairedCampPasswordTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+    def test_admin_users_all_years_filter_and_search(self):
+        for yr, code in ((2566, '66DS01'), (2567, '67DS01'), (2568, '68DS01'), (2569, '69DS01')):
+            User.objects.create_user(
+                code, role=User.ROLE_MEMBER, first_name=f'นักเรียน{yr}', last_name='ทดสอบ',
+                school_name=f'โรงเรียน {yr}', academic_year=yr, current_level='ม.4', is_first_login=False,
+            )
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # กรณีบั๊กเดิม: ส่ง tab=current พร้อม year=all ต้องบังคับแสดงทุกปีการศึกษา
+        html_all = ac.get(reverse('composn:admin_users') + '?tab=current&year=all').content.decode('utf-8')
+        for code in ('66DS01', '67DS01', '68DS01', '69DS01'):
+            self.assertIn(code, html_all)
+        self.assertIn('รายชื่อนักเรียนทุกปีการศึกษา', html_all)
+
+        # ค้นหาข้ามทุกปีการศึกษาได้
+        for code, others in (
+            ('66DS01', ('67DS01', '68DS01', '69DS01')),
+            ('67DS01', ('66DS01', '68DS01', '69DS01')),
+            ('68DS01', ('66DS01', '67DS01', '69DS01')),
+        ):
+            res_html = ac.get(reverse('composn:admin_users') + f'?tab=current&year=all&q={code}').content.decode('utf-8')
+            self.assertIn(code, res_html)
+            for other in others:
+                self.assertNotIn(other, res_html)
+
+        # เลือกปีเฉพาะเจาะจงยังคงกรองเฉพาะปีนั้น
+        html_2569 = ac.get(reverse('composn:admin_users') + '?year=2569&tab=current').content.decode('utf-8')
+        self.assertIn('69DS01', html_2569)
+        for old_code in ('66DS01', '67DS01', '68DS01'):
+            self.assertNotIn(old_code, html_2569)
+
+    def test_camp1_and_camp2_initial_and_reset_password_pairing(self):
+        m = User.objects.create_user(
+            '68DS01', role=User.ROLE_MEMBER, camp2_code='68KM01',
+            first_name='สมชาย', last_name='ค่ายสอง', school_name='โรงเรียนทดสอบ',
+            academic_year=2568, current_level='ม.4', is_first_login=True,
+        )
+
+        # 1. ค่าเริ่มต้น: จับคู่ชื่อผู้ใช้กับรหัสผ่าน (ทั้งตัวเล็ก/ใหญ่) และห้ามจับคู่สลับกัน
+        for uname, pw in (('68DS01', '68DS01'), ('68ds01', '68ds01'), ('68KM01', '68KM01'), ('68km01', '68km01')):
+            c = Client()
+            r = c.post(reverse('composn:login'), {'username': uname, 'password': pw})
+            self.assertRedirects(r, reverse('composn:change_password'), fetch_redirect_response=False)
+            self.assertEqual(int(c.session['_auth_user_id']), m.pk)
+
+        for bad_user, bad_pw in (('68DS01', '68KM01'), ('68KM01', '68DS01')):
+            c = Client()
+            r = c.post(reverse('composn:login'), {'username': bad_user, 'password': bad_pw})
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn('_auth_user_id', c.session)
+
+        # 2. เข้าสู่ระบบด้วย 68KM01 / 68KM01 แล้วเปลี่ยนรหัสผ่านครั้งแรกโดยใช้ old_password='68KM01'
+        c_km = Client()
+        c_km.post(reverse('composn:login'), {'username': '68KM01', 'password': '68KM01'})
+        ident_html = c_km.get(reverse('composn:change_password')).content.decode('utf-8')
+        self.assertIn('68DS01', ident_html)
+        self.assertIn('68KM01', ident_html)
+        c_km.post(reverse('composn:change_password'), {'action': 'confirm_identity'})
+        # ใส่ old_password เป็นรหัสค่าย 1 ทั้งที่เข้าระบบด้วยรหัสค่าย 2 -> ต้องไม่ผ่าน
+        bad_cp = c_km.post(reverse('composn:change_password'), {
+            'old_password': '68DS01', 'new_password1': 'SecurePw99', 'new_password2': 'SecurePw99',
+        })
+        self.assertEqual(bad_cp.status_code, 200)
+        m.refresh_from_db()
+        self.assertTrue(m.is_first_login)
+        # ใส่ old_password='68KM01' -> สำเร็จ
+        ok_cp = c_km.post(reverse('composn:change_password'), {
+            'old_password': '68KM01', 'new_password1': 'SecurePw99', 'new_password2': 'SecurePw99',
+        })
+        self.assertRedirects(ok_cp, reverse('composn:home'), fetch_redirect_response=False)
+        m.refresh_from_db()
+        self.assertFalse(m.is_first_login)
+
+        # หลังเปลี่ยนรหัสผ่านแล้ว ใช้รหัสใหม่ได้ทั้ง 68DS01 และ 68KM01 ส่วนรหัสเดิมเข้าไม่ได้
+        for uname in ('68DS01', '68KM01'):
+            c = Client()
+            r = c.post(reverse('composn:login'), {'username': uname, 'password': 'SecurePw99'})
+            self.assertRedirects(r, reverse('composn:home'), fetch_redirect_response=False)
+        for uname, old_pw in (('68DS01', '68DS01'), ('68KM01', '68KM01')):
+            c = Client()
+            c.post(reverse('composn:login'), {'username': uname, 'password': old_pw})
+            self.assertNotIn('_auth_user_id', c.session)
+
+        # 3. Admin กด Reset รหัสผ่านรายคน -> เคลียร์ session, กลับเป็น is_first_login=True, และจับคู่รหัสค่าย 1 / 2 อีกครั้ง
+        ac = Client()
+        ac.force_login(self.admin)
+        detail_html = ac.get(reverse('composn:admin_user_detail', args=[m.pk])).content.decode('utf-8')
+        self.assertIn('รหัสค่าย 1 / รหัสค่าย 2', detail_html)
+
+        r_reset = ac.post(reverse('composn:admin_user_reset_password', args=[m.pk]), follow=True)
+        self.assertIn('68KM01', r_reset.content.decode('utf-8'))
+        m.refresh_from_db()
+        self.assertTrue(m.is_first_login)
+        self.assertEqual(m.current_session_key, '')
+
+        for uname, pw in (('68DS01', '68DS01'), ('68KM01', '68KM01')):
+            c = Client()
+            r = c.post(reverse('composn:login'), {'username': uname, 'password': pw})
+            self.assertRedirects(r, reverse('composn:change_password'), fetch_redirect_response=False)
+        for bad_user, bad_pw in (('68DS01', '68KM01'), ('68KM01', '68DS01'), ('68DS01', 'SecurePw99'), ('68KM01', 'SecurePw99')):
+            c = Client()
+            c.post(reverse('composn:login'), {'username': bad_user, 'password': bad_pw})
+            self.assertNotIn('_auth_user_id', c.session)
+
+        # 4. Bulk Reset รหัสผ่าน -> ได้ผลแบบเดียวกัน
+        m.set_password('AnotherPw77')
+        m.is_first_login = False
+        m.current_session_key = 'old-key'
+        m.save()
+        ac.post(reverse('composn:admin_users_bulk_action'), {
+            'bulk_action': 'reset_password', 'user_ids': [m.pk],
+        })
+        m.refresh_from_db()
+        self.assertTrue(m.is_first_login)
+        self.assertEqual(m.current_session_key, '')
+        c_b = Client()
+        r_b = c_b.post(reverse('composn:login'), {'username': '68KM01', 'password': '68KM01'})
+        self.assertRedirects(r_b, reverse('composn:change_password'), fetch_redirect_response=False)
+
+        # 5. Admin ตั้งรหัสผ่านชั่วคราวเฉพาะ (force_change=True) -> ต้องใช้รหัสนั้นเท่านั้น ไม่ fallback เป็นรหัสค่าย
+        ac.post(reverse('composn:admin_user_set_password', args=[m.pk]), {
+            'new_password': 'TempPass88', 'new_password_confirm': 'TempPass88', 'force_change': 'on',
+        })
+        c_t = Client()
+        self.assertRedirects(
+            c_t.post(reverse('composn:login'), {'username': '68KM01', 'password': 'TempPass88'}),
+            reverse('composn:change_password'), fetch_redirect_response=False,
+        )
+        for bad_user, bad_pw in (('68DS01', '68DS01'), ('68KM01', '68KM01')):
+            c = Client()
+            c.post(reverse('composn:login'), {'username': bad_user, 'password': bad_pw})
+            self.assertNotIn('_auth_user_id', c.session)
+
+        # 6. นักเรียนใหม่ (มีเฉพาะ exam_code ยังไม่มี camp1/camp2) -> Reset แล้วยังต้องตั้งรหัสผ่านผ่านแท็บนักเรียนใหม่
+        from datetime import date
+        ex_u = User.objects.create_user(
+            'EX-9001', role=User.ROLE_MEMBER, exam_code='EX9001',
+            birth_date=date(2010, 5, 15), parent_phone='0812345678',
+            first_name='ใหม่', last_name='ทดสอบ', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        ex_u.set_password('MyPass1234')
+        ex_u.save()
+        ac.post(reverse('composn:admin_user_reset_password', args=[ex_u.pk]))
+        ex_u.refresh_from_db()
+        self.assertTrue(ex_u.is_first_login)
+        self.assertFalse(ex_u.has_usable_password())
+        c_ex = Client()
+        r_ex = c_ex.post(reverse('composn:login'), {
+            'login_mode': 'exam', 'exam_code': 'EX9001',
+            'birth_date_text': '15/05/2553', 'parent_phone': '0812345678',
+        })
+        self.assertRedirects(r_ex, reverse('composn:change_password'), fetch_redirect_response=False)

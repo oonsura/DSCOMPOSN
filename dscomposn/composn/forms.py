@@ -146,14 +146,15 @@ class ChangePasswordForm(BootstrapMixin, forms.Form):
     new_password1 = forms.CharField(label='รหัสผ่านใหม่', widget=forms.PasswordInput, strip=False)
     new_password2 = forms.CharField(label='ยืนยันรหัสผ่านใหม่', widget=forms.PasswordInput, strip=False)
 
-    def __init__(self, user, *args, **kwargs):
+    def __init__(self, user, *args, login_identifier='', **kwargs):
         self.user = user
+        self.login_identifier = login_identifier
         super().__init__(*args, **kwargs)
         self._bootstrap()
 
     def clean_old_password(self):
         pw = self.cleaned_data['old_password']
-        if not self.user.check_password(pw):
+        if not self.user.check_password_for_login(pw, login_identifier=self.login_identifier):
             raise forms.ValidationError('รหัสผ่านปัจจุบันไม่ถูกต้อง')
         return pw
 

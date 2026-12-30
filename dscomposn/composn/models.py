@@ -327,6 +327,68 @@ class User(AbstractBaseUser, PermissionsMixin):
                 return super().check_password(self.camp1_code)
         return ok
 
+    def is_initial_password_state(self):
+        """True เมื่อเป็นนักเรียนที่ยังไม่เปลี่ยนรหัสผ่าน และรหัสผ่านในระบบยังคงเป็นค่าเริ่มต้น (รหัสค่าย)"""
+        if self.role != self.ROLE_MEMBER or not self.is_first_login:
+            return False
+        if self.has_camp1_code and super().check_password(self.camp1_code):
+            return True
+        if not self.has_camp1_code and self.camp2_code and super().check_password(self.camp2_code):
+            return True
+        return False
+
+    def check_password_for_login(self, raw_password, login_identifier=None):
+        """ตรวจสอบรหัสผ่านโดยจับคู่ค่าเริ่มต้นตามชื่อผู้ใช้:
+        - เข้าระบบด้วยรหัสค่าย 2 -> รหัสผ่านเริ่มต้นต้องเป็นรหัสค่าย 2
+        - เข้าระบบด้วยรหัสค่าย 1 -> รหัสผ่านเริ่มต้นต้องเป็นรหัสค่าย 1
+        - หากเปลี่ยนรหัสผ่านแล้วหรือ Admin ตั้งรหัสผ่านเฉพาะ -> ใช้รหัสผ่านจริงที่เก็บในระบบ
+        """
+        if raw_password is None:
+            return False
+        if self.is_initial_password_state():
+            uname_up = (login_identifier or '').strip().upper()
+            pw_up = str(raw_password).strip().upper()
+            c1_up = (self.camp1_code or '').strip().upper()
+            c2_up = (self.camp2_code or '').strip().upper()
+            if c2_up and uname_up == c2_up:
+                return bool(pw_up == c2_up)
+            if c1_up and self.has_camp1_code and uname_up == c1_up:
+                return bool(pw_up == c1_up)
+            if not uname_up:
+                if self.has_camp1_code and pw_up == c1_up:
+                    return True
+                if c2_up and pw_up == c2_up:
+                    return True
+                return False
+        return self.check_password(raw_password)
+
+    def reset_to_default_password(self, clear_session=True):
+        """Reset รหัสผ่านกลับเป็นค่าเริ่มต้นและบังคับเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป"""
+        if self.role == self.ROLE_MEMBER and not self.has_camp1_code and not self.camp2_code and self.exam_code:
+            self.set_unusable_password()
+            mode, default_pw = 'exam_code', ''
+        elif self.role == self.ROLE_MEMBER:
+            base_pw = self.camp1_code if self.has_camp1_code else (self.camp2_code or self.camp1_code)
+            self.set_password(base_pw)
+            if self.has_camp1_code and self.camp2_code:
+                mode, default_pw = 'camp1_and_camp2', base_pw
+            elif self.has_camp1_code:
+                mode, default_pw = 'camp1', base_pw
+            else:
+                mode, default_pw = 'camp2', base_pw
+        else:
+            default_pw = '1234'
+            self.set_password(default_pw)
+            mode = 'staff_default'
+
+        self.is_first_login = True
+        update_fields = ['password', 'is_first_login', 'updated_at']
+        if clear_session:
+            self.current_session_key = ''
+            update_fields.append('current_session_key')
+        self.save(update_fields=update_fields)
+        return mode, default_pw
+
     # ---------- Helpers ----------
     def get_full_name(self):
         return f'{self.first_name} {self.last_name}'.strip()

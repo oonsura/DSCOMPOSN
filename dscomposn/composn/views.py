@@ -136,7 +136,7 @@ def login_view(request):
                 else:
                     _complete_login_session(
                         request, u,
-                        backend='django.contrib.auth.backends.ModelBackend',
+                        backend='composn.backends.CampCodeAuthBackend',
                         extra_audit={'mode': 'exam_code'},
                     )
                     request.session['exam_first_login_verified'] = True
@@ -176,6 +176,7 @@ def login_view(request):
             if form.is_valid():
                 user = form.get_user()
                 _complete_login_session(request, user, extra_audit={'mode': 'standard'})
+                request.session['login_identifier'] = uname_norm
                 if user.is_first_login:
                     if user.role != User.ROLE_MEMBER:
                         messages.info(request, 'กรุณาเปลี่ยนรหัสผ่านก่อนใช้งานครั้งแรก')
@@ -263,7 +264,14 @@ def change_password(request):
     )
     FormClass = ChangePasswordForm if need_old_pw else FirstLoginSetPasswordForm
     is_pw_post = (request.method == 'POST' and action not in ('confirm_identity', 'cancel_identity'))
-    form = FormClass(request.user, request.POST if is_pw_post else None)
+    if need_old_pw:
+        form = FormClass(
+            request.user,
+            request.POST if is_pw_post else None,
+            login_identifier=request.session.get('login_identifier', ''),
+        )
+    else:
+        form = FormClass(request.user, request.POST if is_pw_post else None)
     if is_pw_post and form.is_valid():
         user = request.user
         was_first_login = user.is_first_login
@@ -275,6 +283,7 @@ def change_password(request):
         User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
         request.session.pop('exam_first_login_verified', None)
         request.session.pop('first_login_identity_confirmed', None)
+        request.session.pop('login_identifier', None)
         if (
             was_first_login
             and user.role == User.ROLE_MEMBER
