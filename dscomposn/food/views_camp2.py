@@ -10,7 +10,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from composn.audit import log_action
-from composn.decorators import admin_required, member_required
+from composn.decorators import camp2_manager_required, member_required
 from composn.excel import build_workbook, workbook_response
 from composn.models import SystemSetting, UseRecord
 from composn.templatetags.composn_tags import format_datetime_thai
@@ -85,7 +85,7 @@ def _build_extra_pool(year, existing_user_ids, used_records):
     return pool
 
 
-@admin_required
+@camp2_manager_required
 def camp2_manage(request):
     """หน้าจัดการค่าย 2 สำหรับ Admin: 1.1 ยืนยันสิทธิ์ -> 1.2 พิจารณาเพิ่มเติม -> 1.3 กำหนดเลขประจำตัวค่าย 2"""
     year_req = request.GET.get('year') or request.POST.get('year')

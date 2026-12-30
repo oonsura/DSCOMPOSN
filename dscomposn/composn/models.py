@@ -176,10 +176,12 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     ROLE_ADMIN = 'admin'
     ROLE_STAFF = 'staff'
+    ROLE_CAMP2_STAFF = 'camp2_staff'
     ROLE_MEMBER = 'member'
     ROLE_CHOICES = [
         (ROLE_ADMIN, 'ผู้ดูแลระบบ'),
         (ROLE_STAFF, 'เจ้าหน้าที่'),
+        (ROLE_CAMP2_STAFF, 'เจ้าหน้าที่ค่าย 2'),
         (ROLE_MEMBER, 'นักเรียน/ผู้ใช้สิทธิ์'),
     ]
     CENTER_CHOICES = [('DS', 'ศูนย์ DS'), ('KM', 'ศูนย์ KM')]
@@ -201,7 +203,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     year_plus_3 = models.CharField('ระดับชั้น +3 ปี', max_length=30, blank=True)
     year_plus_4 = models.CharField('ระดับชั้น +4 ปี', max_length=30, blank=True)
     year_plus_5 = models.CharField('ระดับชั้น +5 ปี', max_length=30, blank=True)
-    role = models.CharField('บทบาท', max_length=10, choices=ROLE_CHOICES, default=ROLE_MEMBER, db_index=True)
+    role = models.CharField('บทบาท', max_length=20, choices=ROLE_CHOICES, default=ROLE_MEMBER, db_index=True)
     is_first_login = models.BooleanField('ต้องเปลี่ยนรหัสผ่านครั้งแรก', default=True)
     has_seen_camp1_rules = models.BooleanField('รับทราบประกาศข้อกำหนดค่าย 1 แล้ว', default=False)
     is_active = models.BooleanField('เปิดใช้งาน', default=True)
@@ -350,6 +352,14 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.role in (self.ROLE_ADMIN, self.ROLE_STAFF)
 
     @property
+    def is_camp2_staff_role(self):
+        return self.role == self.ROLE_CAMP2_STAFF
+
+    @property
+    def can_manage_camp2(self):
+        return self.role in (self.ROLE_ADMIN, self.ROLE_CAMP2_STAFF)
+
+    @property
     def is_member_role(self):
         return self.role == self.ROLE_MEMBER
 
@@ -392,6 +402,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         """คืนรายการชื่อสิทธิ์ของ Staff ที่เปิดใช้งาน"""
         if self.role == self.ROLE_ADMIN:
             return ['สิทธิ์ทั้งหมด (Admin)']
+        if self.role == self.ROLE_CAMP2_STAFF:
+            return ['จัดการค่าย 2', 'การใช้สิทธิ์ค่าย 2']
         if self.role != self.ROLE_STAFF:
             return []
         items = []

@@ -72,6 +72,7 @@ def staff_perm_required(perm_field):
 
 admin_required = role_required('admin')
 staff_required = role_required('admin', 'staff')
+camp2_manager_required = role_required('admin', 'camp2_staff')
 member_required = role_required('member')
 
 

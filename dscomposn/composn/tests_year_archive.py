@@ -1067,3 +1067,157 @@ class AuditImprovementsTests(TestCase):
         self.assertIn('สรุปภาพรวม 2569', wb.sheetnames)
         self.assertIn('แยกตามโรงเรียน', wb.sheetnames)
         self.assertIn('แยกตามระดับชั้น', wb.sheetnames)
+
+
+class Camp2StaffRoleAndRightsLockTests(TestCase):
+    def setUp(self):
+        from composn import rights
+        from food.models import ScoreApproval
+
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.exam_date_camp1 = 'วันสอบค่าย 1 เดิม'
+        s.exam_date_camp2 = 'วันสอบค่าย 2 เดิม'
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+
+        # สร้างบัญชีเจ้าหน้าที่ค่าย 2 ผ่านหน้าจัดการ Admin
+        ac = Client()
+        ac.force_login(self.admin)
+        r = ac.post(reverse('composn:admin_admin_create'), {
+            'camp1_code': 'staff_c2',
+            'role': User.ROLE_CAMP2_STAFF,
+            'password': 'Camp2Password!',
+            'staff_can_scores': 'on',
+            'staff_can_attendance': 'on',
+        })
+        self.assertEqual(r.status_code, 302)
+        self.c2_staff = User.objects.get(camp1_code='staff_c2')
+        self.c2_staff.is_first_login = False
+        self.c2_staff.save()
+        self.assertEqual(self.c2_staff.role, User.ROLE_CAMP2_STAFF)
+        self.assertFalse(self.c2_staff.staff_can_scores)
+        self.assertFalse(self.c2_staff.staff_can_attendance)
+        self.assertEqual(self.c2_staff.staff_permission_labels(), ['จัดการค่าย 2', 'การใช้สิทธิ์ค่าย 2'])
+
+        # สร้างนักเรียนค่าย 1 และค่าย 2 ปีเก่า
+        self.m1_old = User.objects.create_user(
+            '68DS01', role=User.ROLE_MEMBER, first_name='หนึ่ง', last_name='ค่าย1',
+            academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        self.m2_old = User.objects.create_user(
+            '68DS02', camp2_code='68KM02', role=User.ROLE_MEMBER, first_name='สอง', last_name='ค่าย2',
+            academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+
+        # เปิดรอบค่าย 1 ก่อนประกาศผล แล้วอนุมัติประกาศผลปี 2569
+        self.rr1 = rights.open_round(2569, 1, self.admin, title='รอบค่าย1')
+        self.ur1 = rights.confirm_rights(self.m1_old, self.rr1)
+        ScoreApproval.objects.update_or_create(
+            academic_year=2569, defaults={'is_approved': True, 'approved_by': self.admin},
+        )
+
+    def test_camp2_staff_home_admins_list_and_strict_permissions(self):
+        ac = Client()
+        ac.force_login(self.admin)
+        admins_html = ac.get(reverse('composn:admin_admins')).content.decode('utf-8')
+        self.assertIn('staff_c2', admins_html)
+        self.assertIn('เจ้าหน้าที่ค่าย 2', admins_html)
+        self.assertIn('จัดการค่าย 2', admins_html)
+        self.assertIn('การใช้สิทธิ์ค่าย 2', admins_html)
+
+        c2c = Client()
+        c2c.force_login(self.c2_staff)
+        # home & user_view_as ไปที่หน้าจัดการค่าย 2
+        self.assertRedirects(c2c.get(reverse('composn:home')), reverse('food:camp2_manage'))
+        self.assertIn('food:camp2_manage' and '/admin/camp2/', ac.get(reverse('composn:admin_user_view_as', args=[self.c2_staff.pk])).url)
+
+        # เข้าเมนูจัดการค่าย 2 และดูประวัตินักเรียนแบบอ่านอย่างเดียวได้ (แต่ห้ามดู admin/staff หรือ export)
+        camp2_html = c2c.get(reverse('food:camp2_manage') + '?year=2569').content.decode('utf-8')
+        self.assertIn('จัดการค่าย 2', camp2_html)
+        self.assertIn('ตั้งค่าการใช้สิทธิ์ค่าย 2', camp2_html)
+        self.assertNotIn(reverse('food:score_announcement'), camp2_html)
+        self.assertEqual(c2c.get(reverse('composn:admin_user_detail', args=[self.m2_old.pk])).status_code, 200)
+        self.assertEqual(c2c.get(reverse('composn:admin_user_detail', args=[self.m2_old.pk]) + '?export=xlsx').status_code, 403)
+        self.assertEqual(c2c.get(reverse('composn:admin_user_detail', args=[self.admin.pk])).status_code, 403)
+
+        # ห้ามเข้าหน้า Admin หรือ Staff ค่าย 1
+        for blocked_url in (
+            reverse('composn:admin_dashboard'),
+            reverse('composn:admin_users'),
+            reverse('composn:admin_admins'),
+            reverse('composn:admin_settings'),
+            reverse('composn:admin_backups'),
+            reverse('composn:admin_year_archives'),
+            reverse('food:staff_scores'),
+            reverse('food:staff_attendance'),
+            reverse('food:orders'),
+            reverse('food:score_announcement'),
+            reverse('activities:staff_groups'),
+        ):
+            self.assertEqual(c2c.get(blocked_url).status_code, 403, f'camp2_staff should be blocked from {blocked_url}')
+
+    def test_camp2_staff_rights_workflow_while_camp1_approved_locked(self):
+        from composn.models import RightsRound, UseRecord
+
+        c2c = Client()
+        c2c.force_login(self.c2_staff)
+
+        # 1. ห้ามเปิด/ปิด/ดู/แก้ไข/ลบรอบหรือข้อมูลค่าย 1 (403)
+        self.assertEqual(c2c.post(reverse('composn:admin_open_round'), {'camp_level': '1', 'title': 'แอบเปิด'}).status_code, 403)
+        self.assertEqual(c2c.get(reverse('composn:admin_round_detail', args=[self.rr1.pk])).status_code, 403)
+        self.assertEqual(c2c.post(reverse('composn:admin_close_round', args=[self.rr1.pk])).status_code, 403)
+        self.assertEqual(c2c.post(reverse('composn:admin_round_schedule', args=[self.rr1.pk]), {'title': 'แก้'}).status_code, 403)
+        self.assertEqual(c2c.post(reverse('composn:admin_use_record_delete', args=[self.ur1.pk])).status_code, 403)
+
+        # 2. เปิดรอบค่าย 2 ได้แม้ปีการศึกษา 2569 ประกาศผลค่าย 1 แล้ว!
+        r_open = c2c.post(reverse('composn:admin_open_round'), {'camp_level': '2', 'title': 'รอบค่าย2'})
+        self.assertEqual(r_open.status_code, 302)
+        rr2 = RightsRound.objects.get(academic_year=2569, camp_level=2)
+        self.assertTrue(rr2.is_open)
+
+        # 3. หน้าตั้งค่าการใช้สิทธิ์: แก้ได้เฉพาะ exam_date_camp2 ไม่ทับ exam_date_camp1
+        c2c.post(reverse('composn:admin_rights_settings'), {
+            'exam_date_camp1': 'แอบแก้ค่าย1',
+            'exam_date_camp2': 'สอบท้ายค่าย 2 วันที่ 20 ก.ย. 2569',
+        })
+        s = SystemSetting.get()
+        self.assertEqual(s.exam_date_camp1, 'วันสอบค่าย 1 เดิม')
+        self.assertEqual(s.exam_date_camp2, 'สอบท้ายค่าย 2 วันที่ 20 ก.ย. 2569')
+
+        # 4. นำเข้าผู้ใช้สิทธิ์ค่าย 2 ได้ (preview + confirm)
+        c2c.post(reverse('composn:admin_import_rights'), {
+            'action': 'preview', 'year': '2569', 'raw_codes': '68KM02',
+        })
+        c2c.post(reverse('composn:admin_import_rights'), {
+            'action': 'confirm_import', 'year': '2569', 'valid_codes': ['68DS02'],
+        })
+        self.assertTrue(UseRecord.objects.filter(user=self.m2_old, academic_year=2569, camp_level=2, is_used=True).exists())
+
+        # 5. หน้าแสดงรายชื่อผู้ใช้สิทธิ์เห็นเฉพาะค่าย 2 (ไม่เห็น 68DS01 ของค่าย 1)
+        ur_html = c2c.get(reverse('composn:admin_use_records') + '?year=2569').content.decode('utf-8')
+        self.assertIn('68KM02', ur_html)
+        self.assertNotIn('68DS01', ur_html)
+
+        # 6. ปิดรอบค่าย 2 (สร้างไฟล์สำรอง Excel) -> ดาวน์โหลดได้เฉพาะไฟล์ของค่าย 2, เปิดใหม่ได้
+        c2c.post(reverse('composn:admin_close_round', args=[rr2.pk]), {'mark_waived': '1'})
+        rr2.refresh_from_db()
+        self.assertFalse(rr2.is_open)
+        self.assertTrue(rr2.backup_file)
+        dl2 = c2c.get(reverse('composn:admin_backup_download', args=[rr2.backup_file]))
+        self.assertEqual(dl2.status_code, 200)
+        dl2.close()
+        c2c.post(reverse('composn:admin_reopen_round', args=[rr2.pk]))
+        rr2.refresh_from_db()
+        self.assertTrue(rr2.is_open)
+
+        # 7. Admin ยังเปิดรอบค่าย 1 ไม่ได้เพราะประกาศผลแล้ว (ต้องขึ้น error)
+        ac = Client()
+        ac.force_login(self.admin)
+        rounds_html = ac.get(reverse('composn:admin_rounds')).content.decode('utf-8')
+        self.assertIn('id="rounds-approved-lock-banner"', rounds_html)
+        r_bad_c1 = ac.post(reverse('composn:admin_open_round'), {'camp_level': '1', 'title': 'ค่าย1ซ้ำ'}, follow=True)
+        self.assertIn('ไม่สามารถเปิดรอบใช้สิทธิ์ค่าย 1 ได้', r_bad_c1.content.decode('utf-8'))

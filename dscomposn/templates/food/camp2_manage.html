@@ -65,9 +65,11 @@
         {% endfor %}
       </select>
     </form>
+    {% if user.can_scores %}
     <a href="{% url 'food:score_announcement' %}?year={{ year }}" class="btn btn-outline-secondary btn-sm">
       <i class="bi bi-megaphone me-1"></i>หน้าการประกาศผล
     </a>
+    {% endif %}
     {% if total_count > 0 %}
     <a href="?year={{ year }}&status={{ status_filter|urlencode }}&source={{ source_filter|urlencode }}&q={{ q_filter|urlencode }}&export=xlsx"
        class="btn btn-outline-success btn-sm fw-semibold">

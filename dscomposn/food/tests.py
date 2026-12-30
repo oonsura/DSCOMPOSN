@@ -265,7 +265,7 @@ class ResultLockingTests(FoodBaseTestCase):
         with self.assertRaises(FoodError):
             save_score(self.m1, self.sub_cat, 1, Decimal('50'), Decimal('100'), recorded_by=self.admin)
 
-        # Rights services locked
+        # Rights services locked for Camp 1 ONLY — Camp 2 remains allowed even after Camp 1 results are approved
         elig = rights.check_eligibility(make_member('68DS03', level='ม.4', year=2568), self.round_2569)
         self.assertFalse(elig.ok)
         self.assertEqual(elig.code, 'results_approved')
@@ -273,15 +273,34 @@ class ResultLockingTests(FoodBaseTestCase):
         with self.assertRaises(rights.RightsError):
             rights.cancel_rights(self.m_rights, self.round_2569)
         with self.assertRaises(rights.RightsError):
-            rights.open_round(2569, 2, self.admin)
+            rights.open_round(2569, 1, self.admin)
 
-        closed_round = RightsRound.objects.create(academic_year=2569, camp_level=2, title='รอบปิดแล้ว', is_open=False, opened_by=self.admin)
+        closed_round_c1 = RightsRound.objects.create(academic_year=2569, camp_level=1, title='รอบค่าย1ปิดแล้ว', is_open=False, opened_by=self.admin)
         with self.assertRaises(rights.RightsError):
-            rights.reopen_round(closed_round, self.admin)
+            rights.reopen_round(closed_round_c1, self.admin)
         with self.assertRaises(rights.RightsError):
-            rights.import_camp1_rights(['68DS03'], self.admin, academic_year=2569)
+            rights.import_camp1_rights(['68DS03'], self.admin, academic_year=2569, camp_level=1)
 
-        # Closing an already-open round while approved remains allowed
+        # Camp 2 round open/close/reopen/import/confirm/cancel all ALLOWED while 2569 is approved!
+        rr2 = rights.open_round(2569, 2, self.admin, title='รอบค่าย2')
+        self.assertTrue(rr2.is_open)
+        m_c2_old = make_member('68DS04', level='ม.4', year=2568, camp2='68KM04')
+        elig2 = rights.check_eligibility(m_c2_old, rr2)
+        self.assertTrue(elig2.ok, elig2.message)
+        rec2 = rights.confirm_rights(m_c2_old, rr2)
+        self.assertTrue(rec2.is_used)
+        rights.cancel_rights(m_c2_old, rr2)
+        res_imp2 = rights.import_camp1_rights(['68KM04'], self.admin, academic_year=2569, camp_level=2)
+        self.assertEqual(res_imp2['imported'], 1)
+        rights.close_round(rr2, self.admin, mark_waived=True)
+        rr2.refresh_from_db()
+        self.assertFalse(rr2.is_open)
+        rights.reopen_round(rr2, self.admin)
+        rr2.refresh_from_db()
+        self.assertTrue(rr2.is_open)
+        rights.close_round(rr2, self.admin, mark_waived=False)
+
+        # Closing an already-open Camp 1 round while approved remains allowed (without mark_waived)
         rights.close_round(self.round_2569, self.admin, mark_waived=False)
         self.round_2569.refresh_from_db()
         self.assertFalse(self.round_2569.is_open)

@@ -22,7 +22,7 @@
       --primary-dark: {{ site_setting.member_theme_gradient|default:'#2e7d32' }};
       --sidebar-grad-1: {{ site_setting.member_theme_primary|default:'#1b5e20' }};
       --sidebar-grad-2: {{ site_setting.member_theme_gradient|default:'#2e7d32' }};
-      {% elif user.is_authenticated and user.role == 'staff' %}
+      {% elif user.is_authenticated and user.role == 'staff' or user.is_authenticated and user.role == 'camp2_staff' %}
       --primary: {{ site_setting.staff_theme_primary|default:'#0f4c5c' }};
       --primary-dark: {{ site_setting.staff_theme_gradient|default:'#1a759f' }};
       --sidebar-grad-1: {{ site_setting.staff_theme_primary|default:'#0f4c5c' }};
@@ -624,6 +624,40 @@
       </div>
     {% endif %}
 
+    {% if user.role == 'camp2_staff' %}
+      <!-- เจ้าหน้าที่ค่าย 2 -->
+      <div class="sidebar-section">
+        <span><i class="bi bi-diagram-3-fill me-2"></i>ค่าย 2</span>
+      </div>
+      <div class="sidebar-group-items">
+        <li class="nav-item">
+          <a class="nav-link {% if url_name == 'camp2_manage' or url_name == 'admin_user_detail' %}active{% endif %}" href="{% url 'food:camp2_manage' %}">
+            <i class="bi bi-diagram-3-fill"></i>จัดการค่าย 2
+          </a>
+        </li>
+      </div>
+      <div class="sidebar-section">
+        <span><i class="bi bi-award-fill me-2"></i>การใช้สิทธิ์ค่าย 2</span>
+      </div>
+      <div class="sidebar-group-items">
+        <li class="nav-item">
+          <a class="nav-link {% if 'round' in url_name or url_name == 'admin_rights_settings' %}active{% endif %}" href="{% url 'composn:admin_rounds' %}">
+            <i class="bi bi-toggle-on"></i>ตั้งค่าการใช้สิทธิ์ค่าย 2
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if url_name == 'admin_import_rights' %}active{% endif %}" href="{% url 'composn:admin_import_rights' %}">
+            <i class="bi bi-person-check-fill"></i>นำเข้าผู้ใช้สิทธิ์ค่าย 2
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if url_name == 'admin_use_records' %}active{% endif %}" href="{% url 'composn:admin_use_records' %}">
+            <i class="bi bi-list-check"></i>แสดงรายชื่อผู้ใช้สิทธิ์ค่าย 2
+          </a>
+        </li>
+      </div>
+    {% endif %}
+
     {% if user.role == 'admin' or user.role == 'staff' %}
       {% if user.can_scores or user.can_attendance or user.can_signin_sheet or user.can_exam_seating %}
       <!-- เวลาเรียน / คะแนน -->
@@ -1196,6 +1230,23 @@
     <a href="{% url 'food:orders' %}" class="mbn-item {% if 'order' in url_name or url_name == 'surveys_manage' %}active{% endif %}">
       <i class="bi bi-cup-hot-fill"></i>
       <span class="mbn-label">อาหาร</span>
+    </a>
+  {% elif user.role == 'camp2_staff' %}
+    <a href="{% url 'food:camp2_manage' %}" class="mbn-item {% if url_name == 'camp2_manage' or url_name == 'admin_user_detail' %}active{% endif %}">
+      <i class="bi bi-diagram-3-fill"></i>
+      <span class="mbn-label">ค่าย 2</span>
+    </a>
+    <a href="{% url 'composn:admin_rounds' %}" class="mbn-item {% if 'round' in url_name or url_name == 'admin_rights_settings' %}active{% endif %}">
+      <i class="bi bi-toggle-on"></i>
+      <span class="mbn-label">รอบสิทธิ์</span>
+    </a>
+    <a href="{% url 'composn:admin_import_rights' %}" class="mbn-item {% if url_name == 'admin_import_rights' %}active{% endif %}">
+      <i class="bi bi-person-check-fill"></i>
+      <span class="mbn-label">นำเข้าสิทธิ์</span>
+    </a>
+    <a href="{% url 'composn:admin_use_records' %}" class="mbn-item {% if url_name == 'admin_use_records' %}active{% endif %}">
+      <i class="bi bi-list-check"></i>
+      <span class="mbn-label">ผู้ใช้สิทธิ์</span>
     </a>
   {% else %}
     {% if user.can_attendance %}

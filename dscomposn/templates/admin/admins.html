@@ -31,6 +31,7 @@
           <option value="">-- ทุกบทบาท (Admin + Staff) --</option>
           <option value="admin" {% if role == 'admin' %}selected{% endif %}>ผู้ดูแลระบบ (Admin)</option>
           <option value="staff" {% if role == 'staff' %}selected{% endif %}>เจ้าหน้าที่ (Staff)</option>
+          <option value="camp2_staff" {% if role == 'camp2_staff' %}selected{% endif %}>เจ้าหน้าที่ค่าย 2</option>
         </select>
       </div>
       <div class="col-auto">
@@ -63,6 +64,7 @@
           <td class="fw-semibold">{{ a.get_full_name|default:"-" }}</td>
           <td>
             {% if a.role == 'admin' %}<span class="badge bg-primary">ผู้ดูแลระบบ (Admin)</span>
+            {% elif a.role == 'camp2_staff' %}<span class="badge text-white" style="background:#6f42c1;">เจ้าหน้าที่ค่าย 2</span>
             {% else %}<span class="badge bg-warning text-dark">เจ้าหน้าที่ (Staff)</span>{% endif %}
           </td>
           <td>

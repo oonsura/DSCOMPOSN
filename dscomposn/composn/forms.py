@@ -178,14 +178,14 @@ class AdminSetPasswordForm(BootstrapMixin, forms.Form):
     def __init__(self, *args, target_user=None, **kwargs):
         self.target_user = target_user
         super().__init__(*args, **kwargs)
-        if target_user is not None and getattr(target_user, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF):
+        if target_user is not None and getattr(target_user, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
             self.fields['new_password'].min_length = 8
         self._bootstrap()
 
     def clean_new_password(self):
         pw = self.cleaned_data['new_password']
         u = self.target_user
-        if u is not None and getattr(u, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF):
+        if u is not None and getattr(u, 'role', '') in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
             if len(pw) < 8:
                 raise forms.ValidationError('รหัสผ่านสำหรับผู้ดูแลระบบ/เจ้าหน้าที่ต้องมีอย่างน้อย 8 ตัวอักษร')
             if pw.upper() in {(u.camp1_code or '').upper(), '1234', '12345678', 'PASSWORD'}:
@@ -194,11 +194,15 @@ class AdminSetPasswordForm(BootstrapMixin, forms.Form):
 
 
 class AdminUserCreateForm(BootstrapMixin, forms.Form):
-    """ฟอร์มเพิ่มผู้ดูแลระบบ (Admin) หรือ เจ้าหน้าที่ (Staff) พร้อมกำหนดสิทธิ์รายบุคคลของ Staff"""
+    """ฟอร์มเพิ่มผู้ดูแลระบบ (Admin), เจ้าหน้าที่ (Staff) หรือ เจ้าหน้าที่ค่าย 2 พร้อมกำหนดสิทธิ์รายบุคคลของ Staff"""
     camp1_code = forms.CharField(label='รหัสผู้ใช้ (Username)', max_length=30, help_text='ใช้สำหรับ Login เข้าระบบ')
     role = forms.ChoiceField(
         label='บทบาท',
-        choices=[(User.ROLE_STAFF, 'เจ้าหน้าที่ (Staff)'), (User.ROLE_ADMIN, 'ผู้ดูแลระบบ (Admin)')],
+        choices=[
+            (User.ROLE_STAFF, 'เจ้าหน้าที่ (Staff)'),
+            (User.ROLE_CAMP2_STAFF, 'เจ้าหน้าที่ค่าย 2'),
+            (User.ROLE_ADMIN, 'ผู้ดูแลระบบ (Admin)'),
+        ],
         initial=User.ROLE_STAFF,
     )
     password = forms.CharField(label='รหัสผ่าน (อย่างน้อย 8 ตัวอักษร)', widget=forms.PasswordInput, strip=False, min_length=8)

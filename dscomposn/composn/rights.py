@@ -43,6 +43,11 @@ def _is_year_approved(year):
     return ScoreApproval.is_year_approved(year)
 
 
+def _is_camp_rights_locked(academic_year, camp_level):
+    """ประกาศผลคะแนนค่าย 1 แล้วจะล็อกเฉพาะการใช้สิทธิ์ค่าย 1 — ค่าย 2 ยังเปิดและใช้สิทธิ์ได้ปกติ"""
+    return int(camp_level) == 1 and _is_year_approved(academic_year)
+
+
 def get_open_round(camp_level):
     return RightsRound.objects.filter(is_open=True, camp_level=camp_level).order_by('-opened_at').first()
 
@@ -107,10 +112,10 @@ def check_eligibility(user, rights_round=None, check_schedule=True):
 
     if not rights_round.is_open:
         return Eligibility(False, 'รอบใช้สิทธิ์นี้ปิดแล้ว', rights_round=rights_round, code='round_closed', **base)
-    if _is_year_approved(rights_round.academic_year):
+    if _is_camp_rights_locked(rights_round.academic_year, rights_round.camp_level):
         return Eligibility(
             False,
-            f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถใช้สิทธิ์ได้',
+            f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถใช้สิทธิ์ค่าย 1 ได้',
             rights_round=rights_round,
             code='results_approved',
             **base,
@@ -236,8 +241,8 @@ def cancel_rights(user, rights_round=None, request=None):
 
         if rights_round is None or not rights_round.is_open or not rights_round.is_within_schedule():
             raise RightsError('หมดเวลาการใช้สิทธิ์แล้ว หรือรอบการใช้สิทธิ์ปิดแล้ว ไม่สามารถยกเลิกได้')
-        if _is_year_approved(rights_round.academic_year):
-            raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถยกเลิกการใช้สิทธิ์ได้')
+        if _is_camp_rights_locked(rights_round.academic_year, rights_round.camp_level):
+            raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถยกเลิกการใช้สิทธิ์ค่าย 1 ได้')
 
         rec = year_record(user, rights_round.academic_year)
         if rec is None or not rec.is_used:
@@ -261,8 +266,11 @@ def open_round(academic_year, camp_level, admin, title='', request=None,
     camp_level = int(camp_level)
     if camp_level not in (1, 2):
         raise RightsError('ค่ายไม่ถูกต้อง')
-    if _is_year_approved(academic_year):
-        raise RightsError(f'ปีการศึกษา {academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถเปิดรอบใช้สิทธิ์ได้ กรุณายกเลิกประกาศผลก่อน')
+    if _is_camp_rights_locked(academic_year, camp_level):
+        raise RightsError(
+            f'ปีการศึกษา {academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถเปิดรอบใช้สิทธิ์ค่าย 1 ได้ '
+            f'กรุณายกเลิกประกาศผลก่อน (รอบใช้สิทธิ์ค่าย 2 ยังเปิดใช้งานได้ตามปกติ)'
+        )
     if RightsRound.objects.filter(is_open=True, camp_level=camp_level).exists():
         raise RightsError(f'มีรอบใช้สิทธิ์ค่าย {camp_level} ที่เปิดอยู่แล้ว กรุณาปิดรอบเดิมก่อน')
     rr = RightsRound.objects.create(academic_year=academic_year, camp_level=camp_level, title=title,
@@ -277,8 +285,11 @@ def reopen_round(rights_round, admin, request=None):
     """เปิดรอบที่เคยปิดไปแล้วขึ้นมาใหม่ (และล้างรายการสละสิทธิ์ในรอบนั้นเพื่อให้ยืนยันได้)"""
     if rights_round.is_open:
         raise RightsError('รอบนี้เปิดอยู่แล้ว')
-    if _is_year_approved(rights_round.academic_year):
-        raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถเปิดรอบใช้สิทธิ์ใหม่ได้ กรุณายกเลิกประกาศผลก่อน')
+    if _is_camp_rights_locked(rights_round.academic_year, rights_round.camp_level):
+        raise RightsError(
+            f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถเปิดรอบใช้สิทธิ์ค่าย 1 ใหม่ได้ '
+            f'กรุณายกเลิกประกาศผลก่อน (รอบใช้สิทธิ์ค่าย 2 ยังเปิดใช้งานได้ตามปกติ)'
+        )
     if RightsRound.objects.filter(is_open=True, camp_level=rights_round.camp_level).exists():
         raise RightsError(f'มีรอบใช้สิทธิ์ค่าย {rights_round.camp_level} อื่นที่เปิดอยู่แล้ว กรุณาปิดรอบนั้นก่อน')
     with transaction.atomic():
@@ -294,7 +305,7 @@ def reopen_round(rights_round, admin, request=None):
 
 def eligible_unconfirmed_users(rights_round):
     """ผู้ใช้ที่มีสิทธิ์ในรอบนี้แต่ยังไม่ยืนยัน (จะถือว่าสละสิทธิ์เมื่อปิดรอบ)"""
-    if not rights_round or not rights_round.is_open or _is_year_approved(rights_round.academic_year):
+    if not rights_round or not rights_round.is_open or _is_camp_rights_locked(rights_round.academic_year, rights_round.camp_level):
         return []
     target_year = rights_round.academic_year
     max_rights = SystemSetting.get().max_rights
@@ -338,8 +349,8 @@ def close_round(rights_round, admin, mark_waived=True, request=None):
 
     if not rights_round.is_open:
         raise RightsError('รอบนี้ปิดไปแล้ว')
-    if mark_waived and _is_year_approved(rights_round.academic_year):
-        raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถปิดรอบพร้อมบันทึกสละสิทธิ์ได้ กรุณายกเลิกประกาศผลก่อน')
+    if mark_waived and _is_camp_rights_locked(rights_round.academic_year, rights_round.camp_level):
+        raise RightsError(f'ปีการศึกษา {rights_round.academic_year} อนุมัติประกาศผลแล้ว ไม่สามารถปิดรอบค่าย 1 พร้อมบันทึกสละสิทธิ์ได้ กรุณายกเลิกประกาศผลก่อน')
     waived = 0
     with transaction.atomic():
         if mark_waived:
@@ -431,11 +442,18 @@ def member_rights_summary(user):
 
 
 def get_active_camp_for_year(academic_year):
-    """คืนค่า (camp_level, rights_round) ตามรอบที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น (หากยังไม่เปิดรอบ ใช้ค่าย 1 เป็นค่าเริ่มต้น)"""
-    rr = RightsRound.objects.filter(academic_year=int(academic_year), is_open=True).order_by('-opened_at').first()
-    if not rr:
-        rr = RightsRound.objects.filter(academic_year=int(academic_year)).order_by('-opened_at').first()
-    return (rr.camp_level if rr else 1), rr
+    """คืนค่า (camp_level, rights_round) ตามรอบที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น
+    (หากยังไม่เปิดรอบ: ปีที่ประกาศผลค่าย 1 แล้วใช้ค่าย 2, มิฉะนั้นใช้ค่าย 1)
+    """
+    yr = int(academic_year)
+    rr = RightsRound.objects.filter(academic_year=yr, is_open=True).order_by('-opened_at').first()
+    if rr:
+        return rr.camp_level, rr
+    if _is_year_approved(yr):
+        rr2 = RightsRound.objects.filter(academic_year=yr, camp_level=2).order_by('-opened_at').first()
+        return 2, rr2
+    rr_any = RightsRound.objects.filter(academic_year=yr).order_by('-opened_at').first()
+    return (rr_any.camp_level if rr_any else 1), rr_any
 
 
 def preview_camp1_rights_import(code_items, academic_year=None, camp_level=None):
@@ -543,12 +561,16 @@ def preview_camp1_rights_import(code_items, academic_year=None, camp_level=None)
 
 
 def import_camp1_rights(codes, admin, academic_year=None, camp_level=None, request=None):
-    """บันทึกการใช้สิทธิ์ในปีการศึกษานั้น (ตามค่ายที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น) ให้แก่รายการรหัสค่าย 1 ที่ผ่านการตรวจสอบแล้ว"""
+    """บันทึกการใช้สิทธิ์ในปีการศึกษานั้น (ตามค่ายที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น) ให้แก่รายการรหัสค่าย 1/ค่าย 2 ที่ผ่านการตรวจสอบแล้ว"""
     setting = SystemSetting.get()
     year = int(academic_year or setting.current_academic_year)
-    if _is_year_approved(year):
-        raise RightsError(f'ปีการศึกษา {year} อนุมัติประกาศผลแล้ว ไม่สามารถนำเข้าผู้ใช้สิทธิ์ได้ กรุณายกเลิกประกาศผลก่อน')
-    preview = preview_camp1_rights_import(codes, academic_year=year, camp_level=camp_level)
+    target_camp_check = int(camp_level or get_active_camp_for_year(year)[0])
+    if _is_camp_rights_locked(year, target_camp_check):
+        raise RightsError(
+            f'ปีการศึกษา {year} อนุมัติประกาศผลแล้ว ไม่สามารถนำเข้าผู้ใช้สิทธิ์ค่าย 1 ได้ '
+            f'กรุณายกเลิกประกาศผลก่อน (สามารถนำเข้าผู้ใช้สิทธิ์ค่าย 2 ได้ตามปกติ)'
+        )
+    preview = preview_camp1_rights_import(codes, academic_year=year, camp_level=target_camp_check)
     target_camp = preview['camp_level']
     rr = preview['rights_round']
     imported = 0

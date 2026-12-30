@@ -52,6 +52,7 @@ def _cached_media_serve(request, path):
             own_photo = getattr(getattr(user, 'profile_photo', None), 'name', '') or ''
             allowed = (
                 user.is_admin_role
+                or user.is_camp2_staff_role
                 or (user.is_staff_role and getattr(user, 'staff_can_view_users', False))
                 or (own_photo and own_photo == clean_path)
             )

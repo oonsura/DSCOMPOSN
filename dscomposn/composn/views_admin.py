@@ -23,7 +23,7 @@ from django.views.decorators.http import require_POST
 from . import levels, rights, year_archive
 from .audit import ACTION_LABELS, diff_snapshot, log_action, model_snapshot
 from .context_processors import get_academic_year_choices
-from .decorators import admin_required, staff_perm_required
+from .decorators import admin_required, camp2_manager_required, staff_perm_required
 from .middleware import append_view_as_param, make_view_as_token
 from .excel import (STUDENT_COLUMNS, STUDENT_COLUMNS_TH, USE_RECORD_HEADERS,
                     _make_placeholder_camp1_code, annual_summary_workbook, backup_use_records, build_workbook,
@@ -46,6 +46,10 @@ from .system_backup import (SystemBackupError, create_full_backup, get_system_he
                             is_sqlite_backup_supported, list_full_backups, prune_auto_backups,
                             repair_sqlite_and_clean_sessions, restore_full_backup, safe_full_backup_path)
 from .utils import parse_dt_local as _parse_dt_local
+
+
+def _is_camp2_only(request):
+    return bool(getattr(request.user, 'is_camp2_staff_role', False))
 
 
 def _lock_helpers():
@@ -757,12 +761,12 @@ def users_settings(request):
 @admin_required
 def admins_list(request):
     """จัดการผู้ดูแลและเจ้าหน้าที่ (เพิ่ม ลบ แก้ไข ค้นหา)"""
-    qs = User.objects.filter(role__in=[User.ROLE_ADMIN, User.ROLE_STAFF]).order_by('role', 'camp1_code')
+    qs = User.objects.filter(role__in=[User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF]).order_by('role', 'camp1_code')
     q = request.GET.get('q', '').strip()
     role = request.GET.get('role', '')
     if q:
         qs = qs.filter(Q(camp1_code__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q))
-    if role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+    if role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
         qs = qs.filter(role=role)
     return render(request, 'admin/admins.html', {
         'admins': qs, 'q': q, 'role': role,
@@ -778,19 +782,20 @@ def admin_create(request):
         role = form.cleaned_data['role']
         pw = form.cleaned_data['password']
         is_adm = (role == User.ROLE_ADMIN)
+        is_std_staff = (role == User.ROLE_STAFF)
         user = User(
             camp1_code=code,
             role=role,
             is_active=True,
             is_first_login=True,
             is_superuser=is_adm,
-            staff_can_view_users=True if is_adm else bool(form.cleaned_data.get('staff_can_view_users')),
-            staff_can_attendance=True if is_adm else bool(form.cleaned_data.get('staff_can_attendance')),
-            staff_can_signin_sheet=True if is_adm else bool(form.cleaned_data.get('staff_can_signin_sheet')),
-            staff_can_manage_food=True if is_adm else bool(form.cleaned_data.get('staff_can_manage_food')),
-            staff_can_scores=True if is_adm else bool(form.cleaned_data.get('staff_can_scores')),
-            staff_can_exam_seating=True if is_adm else bool(form.cleaned_data.get('staff_can_exam_seating')),
-            staff_can_activities=True if is_adm else bool(form.cleaned_data.get('staff_can_activities')),
+            staff_can_view_users=True if is_adm else (bool(form.cleaned_data.get('staff_can_view_users')) if is_std_staff else False),
+            staff_can_attendance=True if is_adm else (bool(form.cleaned_data.get('staff_can_attendance')) if is_std_staff else False),
+            staff_can_signin_sheet=True if is_adm else (bool(form.cleaned_data.get('staff_can_signin_sheet')) if is_std_staff else False),
+            staff_can_manage_food=True if is_adm else (bool(form.cleaned_data.get('staff_can_manage_food')) if is_std_staff else False),
+            staff_can_scores=True if is_adm else (bool(form.cleaned_data.get('staff_can_scores')) if is_std_staff else False),
+            staff_can_exam_seating=True if is_adm else (bool(form.cleaned_data.get('staff_can_exam_seating')) if is_std_staff else False),
+            staff_can_activities=True if is_adm else (bool(form.cleaned_data.get('staff_can_activities')) if is_std_staff else False),
         )
         user.set_password(pw)
         user.save()
@@ -1070,8 +1075,16 @@ def user_edit(request, pk):
     })
 
 
-@staff_perm_required('staff_can_view_users')
 def user_detail(request, pk):
+    if not request.user.is_authenticated:
+        from django.contrib.auth.views import redirect_to_login
+        return redirect_to_login(request.get_full_path())
+    if not (
+        request.user.is_admin_role
+        or request.user.is_camp2_staff_role
+        or (request.user.role == User.ROLE_STAFF and request.user.staff_can_view_users)
+    ):
+        raise PermissionDenied('คุณไม่มีสิทธิ์เข้าถึงหน้านี้')
     is_admin_viewer = request.user.is_admin_role
     user = get_object_or_404(User, pk=pk)
     if not is_admin_viewer and user.role != User.ROLE_MEMBER:
@@ -1122,6 +1135,8 @@ def user_view_as(request, pk):
     )
     if target.is_admin_role:
         landing_url = reverse('composn:admin_dashboard')
+    elif target.role == User.ROLE_CAMP2_STAFF:
+        landing_url = reverse('food:camp2_manage')
     elif target.role == User.ROLE_STAFF:
         if target.staff_can_attendance:
             landing_url = reverse('food:staff_attendance')
@@ -1537,18 +1552,19 @@ def template_students(request):
     return workbook_response(wb, fname)
 
 
-@admin_required
+@camp2_manager_required
 def template_rights(request):
     lang = 'en' if request.GET.get('lang') == 'en' else 'th'
     wb = rights_template_workbook(lang=lang)
-    fname = 'template_rights_en.xlsx' if lang == 'en' else 'ตัวอย่างไฟล์นำเข้าผู้ใช้สิทธิ์ค่าย1.xlsx'
+    fname = 'template_rights_en.xlsx' if lang == 'en' else 'ตัวอย่างไฟล์นำเข้าผู้ใช้สิทธิ์.xlsx'
     return workbook_response(wb, fname)
 
 
-@admin_required
+@camp2_manager_required
 def import_rights_users_view(request):
-    """Admin นำเข้าผู้ใช้สิทธิ์ในปีการศึกษานั้น (ตรวจสอบตามค่ายที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น และแสดง Preview ก่อนนำเข้า)"""
+    """นำเข้าผู้ใช้สิทธิ์ในปีการศึกษานั้น (เจ้าหน้าที่ค่าย 2 จัดการได้เฉพาะค่าย 2 · ปีที่ประกาศผลค่าย 1 แล้วล็อกเฉพาะค่าย 1)"""
     ScoreApproval, _, _, _, year_locked_message = _lock_helpers()
+    is_c2 = _is_camp2_only(request)
     setting = SystemSetting.get()
     year_choices = get_academic_year_choices()
     raw_year = (request.POST.get('year') or request.GET.get('year') or '').strip()
@@ -1559,14 +1575,25 @@ def import_rights_users_view(request):
     if year not in year_choices:
         year_choices = sorted(set(list(year_choices) + [year]), reverse=True)
     is_year_approved = ScoreApproval.is_year_approved(year)
-    active_camp, active_rr = rights.get_active_camp_for_year(year)
+    if is_c2:
+        active_camp = 2
+        active_rr = (
+            RightsRound.objects.filter(academic_year=year, camp_level=2, is_open=True).order_by('-opened_at').first()
+            or RightsRound.objects.filter(academic_year=year, camp_level=2).order_by('-opened_at').first()
+        )
+    else:
+        active_camp, active_rr = rights.get_active_camp_for_year(year)
+        if is_year_approved and active_camp == 1 and request.GET.get('camp') == '2':
+            active_camp = 2
+            active_rr = RightsRound.objects.filter(academic_year=year, camp_level=2).order_by('-opened_at').first()
+    is_camp1_locked = bool(is_year_approved and active_camp == 1)
     form = ExcelUploadForm(request.POST or None, request.FILES or None)
     preview = None
     result = None
     raw_codes = request.POST.get('raw_codes', '').strip() if request.method == 'POST' else ''
 
     if request.method == 'POST':
-        if is_year_approved:
+        if is_camp1_locked:
             messages.error(request, year_locked_message(year))
             return redirect(f"{reverse('composn:admin_import_rights')}?year={year}")
         action = request.POST.get('action', 'preview')
@@ -1580,7 +1607,10 @@ def import_rights_users_view(request):
                 request.session.pop('import_rights_preview', None)
             if valid_codes:
                 try:
-                    result = rights.import_camp1_rights(valid_codes, request.user, academic_year=year, request=request)
+                    result = rights.import_camp1_rights(
+                        valid_codes, request.user, academic_year=year,
+                        camp_level=2 if is_c2 else active_camp, request=request,
+                    )
                 except rights.RightsError as e:
                     messages.error(request, str(e))
                 else:
@@ -1589,7 +1619,7 @@ def import_rights_users_view(request):
                         f'นำเข้าผู้ใช้สิทธิ์ (ค่ายที่ {result["camp_level"]}) ปีการศึกษา {year} สำเร็จ {result["imported"]} คน',
                     )
             else:
-                messages.warning(request, 'ไม่มีรายการรหัสค่าย 1 ที่ผ่านการตรวจสอบให้นำเข้า')
+                messages.warning(request, 'ไม่มีรายการรหัสที่ผ่านการตรวจสอบให้นำเข้า')
         else:
             code_items = []
             meta = None
@@ -1600,8 +1630,10 @@ def import_rights_users_view(request):
                 elif raw_codes:
                     code_items, meta = parse_rights_pasted_text(raw_codes, preferred_camp=active_camp)
                 else:
-                    raise ValueError('กรุณาเลือกไฟล์ Excel/CSV หรือวางรหัสค่าย 1 ที่ต้องการตรวจสอบ')
-                preview = rights.preview_camp1_rights_import(code_items, academic_year=year)
+                    raise ValueError('กรุณาเลือกไฟล์ Excel/CSV หรือวางรหัสที่ต้องการตรวจสอบ')
+                preview = rights.preview_camp1_rights_import(
+                    code_items, academic_year=year, camp_level=2 if is_c2 else active_camp,
+                )
                 if meta is not None:
                     preview['matched_columns'] = meta.get('matched_columns', [])
                     preview['ignored_columns'] = meta.get('ignored_columns', [])
@@ -1624,6 +1656,8 @@ def import_rights_users_view(request):
         'active_rr': active_rr,
         'setting': setting,
         'is_year_approved': is_year_approved,
+        'is_camp1_locked': is_camp1_locked,
+        'is_camp2_staff': is_c2,
     })
 
 
@@ -1667,6 +1701,13 @@ def calculate_level(request):
 # รอบใช้สิทธิ์ & การใช้สิทธิ์
 # =============================================================================
 def _save_rights_settings_post(request, setting):
+    if _is_camp2_only(request):
+        setting.exam_date_camp2 = request.POST.get('exam_date_camp2', '').strip()
+        setting.save(update_fields=['exam_date_camp2'])
+        log_action(request.user, 'update_settings', target=setting,
+                   new_value={'exam_date_camp2': setting.exam_date_camp2}, request=request)
+        messages.success(request, 'บันทึกข้อความวันสอบท้ายค่าย 2 เรียบร้อย')
+        return
     setting.rights_warning_text = request.POST.get('rights_warning_text', '').strip()
     setting.exam_date_camp1 = request.POST.get('exam_date_camp1', '').strip()
     setting.exam_date_camp2 = request.POST.get('exam_date_camp2', '').strip()
@@ -1677,7 +1718,7 @@ def _save_rights_settings_post(request, setting):
     messages.success(request, 'บันทึกการตั้งค่าการใช้สิทธิ์เรียบร้อย')
 
 
-@admin_required
+@camp2_manager_required
 def rights_settings(request):
     """ตั้งค่าการใช้สิทธิ์ (รวมกับเปิด-ปิดการใช้สิทธิ์)"""
     setting = SystemSetting.get()
@@ -1687,39 +1728,51 @@ def rights_settings(request):
     return rounds(request)
 
 
-@admin_required
+@camp2_manager_required
 def rounds(request):
+    is_c2 = _is_camp2_only(request)
     setting = SystemSetting.get()
     if request.method == 'POST' and request.POST.get('action') == 'save_rights_settings':
         _save_rights_settings_post(request, setting)
         return redirect('composn:admin_rounds')
     year = setting.current_academic_year
     auto_exam_camp1 = setting.get_auto_exam_date_camp1(year)
-    if not (setting.exam_date_camp1 or '').strip() and auto_exam_camp1:
+    if not is_c2 and not (setting.exam_date_camp1 or '').strip() and auto_exam_camp1:
         setting.exam_date_camp1 = auto_exam_camp1
         setting.save(update_fields=['exam_date_camp1'])
-    form = OpenRoundForm(initial={'academic_year': year, 'camp_level': 1})
-    qs = RightsRound.objects.filter(academic_year=year).annotate(
+    ScoreApproval, approved_years_set, _, _, _ = _lock_helpers()
+    is_year_approved = ScoreApproval.is_year_approved(year)
+    default_camp = 2 if (is_c2 or is_year_approved) else 1
+    form = OpenRoundForm(initial={'academic_year': year, 'camp_level': default_camp})
+    qs = RightsRound.objects.filter(academic_year=year)
+    if is_c2:
+        qs = qs.filter(camp_level=2)
+    qs = qs.annotate(
         confirmed=Count('use_records', filter=Q(use_records__is_used=True, use_records__is_deleted=False)),
         waived=Count('use_records', filter=Q(use_records__is_used=False, use_records__is_deleted=False)),
     ).order_by('-opened_at')
-    ScoreApproval, approved_years_set, _, _, _ = _lock_helpers()
     return render(request, 'admin/rounds.html', {
         'form': form, 'page': _paginate(request, qs, 30), 'setting': setting,
         'auto_exam_camp1': auto_exam_camp1,
-        'is_year_approved': ScoreApproval.is_year_approved(year),
+        'is_year_approved': is_year_approved,
         'approved_years': approved_years_set(),
+        'is_camp2_staff': is_c2,
     })
 
 
-@admin_required
+@camp2_manager_required
 @require_POST
 def open_round(request):
+    is_c2 = _is_camp2_only(request)
     setting = SystemSetting.get()
     post_data = request.POST.copy()
     post_data['academic_year'] = str(setting.current_academic_year)
+    if is_c2 and str(post_data.get('camp_level', '2')).strip() != '2':
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
     form = OpenRoundForm(post_data)
     if form.is_valid():
+        if is_c2 and form.cleaned_data['camp_level'] != 2:
+            raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
         try:
             rr = rights.open_round(
                 form.cleaned_data['academic_year'], form.cleaned_data['camp_level'],
@@ -1737,10 +1790,12 @@ def open_round(request):
     return redirect('composn:admin_rounds')
 
 
-@admin_required
+@camp2_manager_required
 @require_POST
 def close_round(request, pk):
     rr = get_object_or_404(RightsRound, pk=pk)
+    if _is_camp2_only(request) and rr.camp_level != 2:
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
     try:
         waived, path = rights.close_round(rr, request.user, mark_waived=bool(request.POST.get('mark_waived')),
                                           request=request)
@@ -1751,11 +1806,13 @@ def close_round(request, pk):
     return _safe_redirect_next(request, 'composn:admin_round_detail', pk=pk)
 
 
-@admin_required
+@camp2_manager_required
 @require_POST
 def reopen_round(request, pk):
     """เปิดรอบที่เคยปิดไปแล้วขึ้นมาใหม่"""
     rr = get_object_or_404(RightsRound, pk=pk)
+    if _is_camp2_only(request) and rr.camp_level != 2:
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
     try:
         rights.reopen_round(rr, request.user, request=request)
     except rights.RightsError as e:
@@ -1765,13 +1822,15 @@ def reopen_round(request, pk):
     return _safe_redirect_next(request, 'composn:admin_round_detail', pk=pk)
 
 
-@admin_required
+@camp2_manager_required
 @require_POST
 def round_edit_schedule(request, pk):
     """แก้ไขชื่อรอบ และวันเวลาเปิด-ปิดการใช้สิทธิ์"""
     rr = get_object_or_404(RightsRound, pk=pk)
+    if _is_camp2_only(request) and rr.camp_level != 2:
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
     ScoreApproval, _, _, _, year_locked_message = _lock_helpers()
-    if ScoreApproval.is_year_approved(rr.academic_year):
+    if rr.camp_level == 1 and ScoreApproval.is_year_approved(rr.academic_year):
         messages.error(request, year_locked_message(rr.academic_year))
         return _safe_redirect_next(request, 'composn:admin_round_detail', pk=pk)
     s_open = _parse_dt_local(request.POST.get('scheduled_open_at'))
@@ -1798,9 +1857,10 @@ def round_edit_schedule(request, pk):
     return _safe_redirect_next(request, 'composn:admin_round_detail', pk=pk)
 
 
-@admin_required
+@camp2_manager_required
 def use_records_list(request):
-    """หน้าแสดงรายชื่อผู้ใช้สิทธิ์ (รวมหน้าแสดงผลไว้ในหน้าเดียว แสดงตามปีการศึกษาที่ตั้งค่าไว้)"""
+    """หน้าแสดงรายชื่อผู้ใช้สิทธิ์ (เจ้าหน้าที่ค่าย 2 เห็นเฉพาะค่าย 2)"""
+    is_c2 = _is_camp2_only(request)
     setting = SystemSetting.get()
     year_req = request.GET.get('year', '').strip()
     try:
@@ -1808,12 +1868,14 @@ def use_records_list(request):
     except (ValueError, TypeError):
         year_int = int(setting.current_academic_year)
     year = str(year_int)
-    camp = request.GET.get('camp', '')
+    camp = '2' if is_c2 else request.GET.get('camp', '')
     center = request.GET.get('center', '')
     status = request.GET.get('status', 'used')
     q = request.GET.get('q', '').strip()
 
     base_qs = UseRecord.objects.filter(academic_year=year_int)
+    if is_c2:
+        base_qs = base_qs.filter(camp_level=2)
     if center in ('DS', 'KM'):
         base_qs = base_qs.filter(center_snapshot=center)
     stats = base_qs.aggregate(
@@ -1828,7 +1890,10 @@ def use_records_list(request):
     )
     if center in ('DS', 'KM'):
         members_qs = members_qs.filter(camp_center=center)
-    open_rounds = list(RightsRound.objects.filter(is_open=True, academic_year=year_int))
+    open_rounds = RightsRound.objects.filter(is_open=True, academic_year=year_int)
+    if is_c2:
+        open_rounds = open_rounds.filter(camp_level=2)
+    open_rounds = list(open_rounds)
 
     qs = UseRecord.objects.select_related('user', 'rights_round').filter(academic_year=year_int)
     if camp in ('1', '2'):
@@ -1851,13 +1916,14 @@ def use_records_list(request):
             request.user, 'export', target_model='UseRecord',
             new_value={'year': year_int, 'camp': camp, 'center': center, 'status': status}, request=request,
         )
-        return workbook_response(wb, f'รายชื่อผู้ใช้สิทธิ์_{year or "ทั้งหมด"}.xlsx')
+        return workbook_response(wb, f'รายชื่อผู้ใช้สิทธิ์{"ค่าย2" if is_c2 else ""}_{year or "ทั้งหมด"}.xlsx')
 
     return render(request, 'admin/use_records.html', {
         'page': _paginate(request, qs, 50),
         'year': year, 'camp': camp, 'center': center, 'status': status, 'q': q,
         'stats': stats, 'member_total': members_qs.count(), 'open_rounds': open_rounds,
         'setting': setting,
+        'is_camp2_staff': is_c2,
     })
 
 
@@ -1868,7 +1934,7 @@ def archive_record_delete(request, pk):
     arc = get_object_or_404(ArchiveRecord, pk=pk)
     uid = arc.user_id
     ScoreApproval, _, _, _, year_locked_message = _lock_helpers()
-    if ScoreApproval.is_year_approved(arc.academic_year):
+    if arc.camp_level == 1 and ScoreApproval.is_year_approved(arc.academic_year):
         messages.error(request, year_locked_message(arc.academic_year))
         return _safe_redirect_next(request, 'composn:admin_user_detail', pk=uid)
     with transaction.atomic():
@@ -1881,9 +1947,11 @@ def archive_record_delete(request, pk):
     return _safe_redirect_next(request, 'composn:admin_user_detail', pk=uid)
 
 
-@admin_required
+@camp2_manager_required
 def round_detail(request, pk):
     rr = get_object_or_404(RightsRound, pk=pk)
+    if _is_camp2_only(request) and rr.camp_level != 2:
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
     qs = rr.use_records.select_related('user').order_by('-is_used', 'rights_code', 'user__camp1_code')
     if request.GET.get('export') == 'xlsx':
         log_action(request.user, 'export', target=rr, new_value='รายงานรอบใช้สิทธิ์', request=request)
@@ -1893,14 +1961,14 @@ def round_detail(request, pk):
     return render(request, 'admin/round_detail.html', {'rr': rr, 'records': qs, 'pending': pending})
 
 
-@admin_required
+@camp2_manager_required
 def year_report(request):
-    """ดาวน์โหลดรายงาน Excel ทั้งปีการศึกษา"""
+    """ดาวน์โหลดรายงาน Excel ทั้งปีการศึกษา (เจ้าหน้าที่ค่าย 2 เฉพาะค่าย 2)"""
     try:
         year = int(request.GET.get('year') or SystemSetting.get().current_academic_year)
     except (TypeError, ValueError):
         year = SystemSetting.get().current_academic_year
-    camp_raw = request.GET.get('camp')
+    camp_raw = '2' if _is_camp2_only(request) else request.GET.get('camp')
     if camp_raw in ('1', '2'):
         camp = int(camp_raw)
         qs = use_records_queryset(year, camp)
@@ -1917,12 +1985,14 @@ def year_report(request):
     return workbook_response(wb, fname)
 
 
-@admin_required
+@camp2_manager_required
 @require_POST
 def use_record_delete(request, pk):
     rec = get_object_or_404(UseRecord, pk=pk)
+    if _is_camp2_only(request) and rec.camp_level != 2:
+        raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถจัดการได้เฉพาะรายการใช้สิทธิ์ค่าย 2 เท่านั้น')
     ScoreApproval, _, _, _, year_locked_message = _lock_helpers()
-    if ScoreApproval.is_year_approved(rec.academic_year):
+    if rec.camp_level == 1 and ScoreApproval.is_year_approved(rec.academic_year):
         messages.error(request, year_locked_message(rec.academic_year))
         return _safe_redirect_next(request, 'composn:admin_rounds')
     with transaction.atomic():
@@ -2493,11 +2563,16 @@ def backups(request):
     })
 
 
-@admin_required
+@camp2_manager_required
 def backup_download(request, name):
-    p = safe_backup_path(name) or safe_full_backup_path(name)
-    if not p:
-        raise Http404
+    if _is_camp2_only(request):
+        p = safe_backup_path(name)
+        if not p or not RightsRound.objects.filter(camp_level=2, backup_file=p.name).exists():
+            raise PermissionDenied('เจ้าหน้าที่ค่าย 2 สามารถดาวน์โหลดได้เฉพาะไฟล์สำรองรอบใช้สิทธิ์ค่าย 2 เท่านั้น')
+    else:
+        p = safe_backup_path(name) or safe_full_backup_path(name)
+        if not p:
+            raise Http404
     log_action(request.user, 'export', target_model='Backup', new_value={'backup_download': p.name}, request=request)
     return FileResponse(open(p, 'rb'), as_attachment=True, filename=p.name)
 

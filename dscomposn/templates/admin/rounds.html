@@ -5,16 +5,16 @@
 <div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
   <div>
     <h4 class="mb-0">
-      <i class="bi bi-toggle-on me-2 text-primary"></i>ตั้งค่าการใช้สิทธิ์
+      <i class="bi bi-toggle-on me-2 text-primary"></i>{% if is_camp2_staff %}ตั้งค่าการใช้สิทธิ์ค่าย 2{% else %}ตั้งค่าการใช้สิทธิ์{% endif %}
       {% info_tip "เปิด-ปิดรอบการใช้สิทธิ์ ตั้งเวลาเปิด-ปิด และกำหนดข้อความแจ้งเตือนการใช้สิทธิ์" %}
     </h4>
   </div>
   <div class="d-flex gap-2 flex-wrap">
     <a href="{% url 'composn:admin_import_rights' %}" class="btn btn-success btn-sm">
-      <i class="bi bi-person-check-fill me-1"></i>นำเข้าผู้ใช้สิทธิ์
+      <i class="bi bi-person-check-fill me-1"></i>{% if is_camp2_staff %}นำเข้าผู้ใช้สิทธิ์ค่าย 2{% else %}นำเข้าผู้ใช้สิทธิ์{% endif %}
     </a>
     <a href="{% url 'composn:admin_use_records' %}" class="btn btn-outline-primary btn-sm">
-      <i class="bi bi-list-check me-1"></i>แสดงรายชื่อผู้ใช้สิทธิ์
+      <i class="bi bi-list-check me-1"></i>{% if is_camp2_staff %}แสดงรายชื่อผู้ใช้สิทธิ์ค่าย 2{% else %}แสดงรายชื่อผู้ใช้สิทธิ์{% endif %}
     </a>
   </div>
 </div>
@@ -23,8 +23,8 @@
 <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2" id="rounds-approved-lock-banner">
   <i class="bi bi-lock-fill fs-5 text-warning"></i>
   <div>
-    <strong>ปีการศึกษา {{ setting.current_academic_year }} อนุมัติประกาศผลแล้ว — ล็อกการเปิดรอบการใช้สิทธิ์ใหม่</strong>
-    <span class="small d-block text-muted">ยังสามารถปิดรอบที่ค้างอยู่และบันทึกข้อความแจ้งเตือน/วันสอบได้ · หากต้องการเปิดรอบใหม่ของปีนี้ กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ setting.current_academic_year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; ยกเลิกประกาศผล</a></span>
+    <strong>ปีการศึกษา {{ setting.current_academic_year }} อนุมัติประกาศผลค่าย 1 แล้ว — ล็อกเฉพาะการเปิดรอบค่าย 1</strong>
+    <span class="small d-block text-muted">ยังสามารถเปิดรอบ ปิดรอบ และใช้สิทธิ์ <b>ค่าย 2</b> ได้ตามปกติ{% if user.is_admin_role %} · หากต้องการแก้ไขรอบค่าย 1 กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ setting.current_academic_year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; ยกเลิกประกาศผล</a>{% endif %}</span>
   </div>
 </div>
 {% endif %}
@@ -32,11 +32,11 @@
 <!-- 1. เปิดรอบใช้สิทธิ์ใหม่ -->
 <div class="card mb-3">
   <div class="card-header">
-    <i class="bi bi-plus-circle me-2 text-success"></i>1. เปิดรอบการใช้สิทธิ์ใหม่
+    <i class="bi bi-plus-circle me-2 text-success"></i>1. เปิดรอบการใช้สิทธิ์{% if is_camp2_staff %}ค่าย 2{% endif %}ใหม่
     {% info_tip "หากไม่ระบุเวลาเริ่ม/เวลาปิด ระบบจะเปิดให้ยืนยันใช้สิทธิ์ได้ทันทีจนกว่าจะกดปิดรอบ · เมื่อปิดรอบระบบจะสำรองไฟล์ Excel อัตโนมัติ" %}
   </div>
   <div class="card-body">
-    <fieldset {% if is_year_approved %}disabled{% endif %}>
+    <fieldset>
       <form method="post" action="{% url 'composn:admin_open_round' %}" class="row g-2 align-items-end">
         {% csrf_token %}
         <div class="col-md-2">
@@ -46,7 +46,12 @@
         </div>
         <div class="col-md-2">
           <label class="form-label small fw-semibold">{{ form.camp_level.label }}</label>
-          {{ form.camp_level }}
+          {% if is_camp2_staff or is_year_approved %}
+            <input type="text" class="form-control form-control-sm bg-light fw-bold" value="ค่าย 2" readonly>
+            <input type="hidden" name="camp_level" value="2">
+          {% else %}
+            {{ form.camp_level }}
+          {% endif %}
         </div>
         <div class="col-md-3">
           <label class="form-label small fw-semibold">{{ form.title.label }}</label>
@@ -147,7 +152,7 @@
                     onsubmit="return confirm('เปิดรอบค่าย {{ r.camp_level }} ปี {{ r.academic_year }} ใหม่อีกครั้ง?')">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="composn:admin_rounds">
-                <button class="btn btn-sm btn-success py-0 px-2" {% if r.academic_year in approved_years %}disabled title="ปีการศึกษา {{ r.academic_year }} อนุมัติประกาศผลแล้ว"{% endif %}><i class="bi bi-arrow-clockwise me-1"></i>เปิดรอบใหม่</button>
+                <button class="btn btn-sm btn-success py-0 px-2" {% if r.camp_level == 1 and r.academic_year in approved_years %}disabled title="ปีการศึกษา {{ r.academic_year }} อนุมัติประกาศผลค่าย 1 แล้ว"{% endif %}><i class="bi bi-arrow-clockwise me-1"></i>เปิดรอบใหม่</button>
               </form>
               {% endif %}
             </div>
@@ -173,12 +178,13 @@
 
 <!-- 3. ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย) -->
 <div class="card">
-  <div class="card-header"><i class="bi bi-sliders me-2 text-primary"></i>3. ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย)</div>
+  <div class="card-header"><i class="bi bi-sliders me-2 text-primary"></i>3. {% if is_camp2_staff %}ตั้งค่าข้อความวันสอบท้ายค่าย 2{% else %}ตั้งค่าการใช้สิทธิ์ (ข้อความแจ้งเตือนและวันสอบท้ายค่าย){% endif %}</div>
   <div class="card-body">
     <form method="post" action="{% url 'composn:admin_rights_settings' %}">
       {% csrf_token %}
       <input type="hidden" name="action" value="save_rights_settings">
       <div class="row g-3">
+        {% if not is_camp2_staff %}
         <div class="col-md-6">
           <label class="form-label fw-semibold small">หัวข้อหน้าสรุปการใช้สิทธิ์ (/display)</label>
           <input type="text" name="display_title" class="form-control form-control-sm" value="{{ setting.display_title }}">
@@ -203,6 +209,7 @@
           <div class="form-text small text-muted">วันสอบจากตารางอบรม: {{ auto_exam_camp1 }}</div>
           {% endif %}
         </div>
+        {% endif %}
         <div class="col-md-6">
           <label class="form-label fw-semibold small">ข้อความวันสอบท้ายค่าย 2</label>
           <input type="text" name="exam_date_camp2" class="form-control form-control-sm" value="{{ setting.exam_date_camp2 }}" placeholder="เช่น สอบท้ายค่าย 2: 20 ก.ย. 2569">

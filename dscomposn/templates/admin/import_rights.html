@@ -38,12 +38,19 @@
   </div>
 </div>
 
-{% if is_year_approved %}
+{% if is_camp1_locked %}
 <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 py-2" id="import-rights-lock-banner">
   <i class="bi bi-lock-fill fs-5 text-warning"></i>
   <div>
-    <strong>ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว — ล็อกการนำเข้าผู้ใช้สิทธิ์</strong>
-    <span class="small d-block text-muted">ไม่สามารถนำเข้าผู้ใช้สิทธิ์ในปีที่อนุมัติแล้ว กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; ยกเลิกประกาศผล</a> ก่อนหากต้องการแก้ไข</span>
+    <strong>ปีการศึกษา {{ year }} อนุมัติประกาศผลค่าย 1 แล้ว — ล็อกการนำเข้าผู้ใช้สิทธิ์ค่าย 1</strong>
+    <span class="small d-block text-muted">ไม่สามารถนำเข้าผู้ใช้สิทธิ์ค่าย 1 ในปีที่อนุมัติแล้ว{% if user.is_admin_role %} กรุณาไปที่ <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="fw-semibold">การประกาศผล &rarr; ยกเลิกประกาศผล</a> ก่อนหากต้องการแก้ไข{% endif %}</span>
+  </div>
+</div>
+{% elif is_year_approved and active_camp == 2 %}
+<div class="alert alert-info d-flex align-items-center gap-2 mb-3 py-2">
+  <i class="bi bi-info-circle-fill fs-5 text-info"></i>
+  <div>
+    <strong>ปีการศึกษา {{ year }} ประกาศผลค่าย 1 แล้ว — นำเข้าได้เฉพาะผู้ใช้สิทธิ์ค่าย 2</strong>
   </div>
 </div>
 {% endif %}
@@ -57,7 +64,7 @@
         {% info_tip "เกณฑ์การตรวจสอบสิทธิ์ (ค่ายที่ " active_camp " · ปี " year "):\n• ต้องมีรหัสค่าย 1 อยู่ในฐานข้อมูลนักเรียน และบัญชีเปิดใช้งานอยู่\n• ตรวจสอบสิทธิ์ตามค่ายที่เปิดให้ใช้สิทธิ์อยู่ ณ เวลานั้น\n• ยังไม่ได้ใช้สิทธิ์ในปีการศึกษา " year "\n• ระดับชั้นในปีการศึกษา " year " ต้องไม่เกิน ม.6 หรือ ปวช.3" %}
       </div>
       <div class="card-body">
-        <fieldset {% if is_year_approved %}disabled{% endif %}>
+        <fieldset {% if is_camp1_locked %}disabled{% endif %}>
           <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
             <input type="hidden" name="action" value="preview">

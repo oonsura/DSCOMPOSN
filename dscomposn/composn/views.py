@@ -311,6 +311,8 @@ def home(request):
     u = request.user
     if u.is_admin_role:
         return redirect('composn:admin_dashboard')
+    if u.role == User.ROLE_CAMP2_STAFF:
+        return redirect('food:camp2_manage')
     if u.role == User.ROLE_STAFF:
         if u.staff_can_attendance:
             return redirect('food:staff_attendance')

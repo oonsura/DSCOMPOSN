@@ -155,11 +155,11 @@ def site_context(request):
         mins = max(0, int(getattr(setting, 'auto_logout_minutes', 15)))
         ctx['AUTO_LOGOUT_MINUTES'] = mins
         ctx['AUTO_LOGOUT_SECONDS'] = mins * 60
-        if user is not None and user.is_authenticated and user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+        if user is not None and user.is_authenticated and user.role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
             ctx['academic_year_choices'] = get_academic_year_choices(setting.current_academic_year, setting=setting)
     except Exception:  # ตารางยังไม่ถูกสร้าง (ก่อน migrate)
         ctx['site_setting'] = None
-        if user is not None and user.is_authenticated and user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+        if user is not None and user.is_authenticated and user.role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
             ctx['academic_year_choices'] = sorted(DEFAULT_ACADEMIC_YEARS, reverse=True)
     if user is not None and user.is_authenticated:
         if user.role in (User.ROLE_ADMIN, User.ROLE_STAFF):
