@@ -11,6 +11,7 @@ from .models import (
     Camp2Workflow,
     QualificationResult,
     ScoreApproval,
+    _natural_code_key,
     sort_announcement_rows,
 )
 from .services import FoodError
@@ -354,3 +355,114 @@ def cancel_camp2_confirmation(year, admin):
         wf.confirmation_opened_by = None
         wf.save(update_fields=['confirmation_opened', 'confirmation_opened_at', 'confirmation_opened_by', 'updated_at'])
         return wf, deleted_cnt
+
+
+def swap_camp2_codes(year, candidate_id_a, candidate_id_b, admin):
+    """สลับเลขประจำตัวค่าย 2 ระหว่างนักเรียน 2 คน (หลังกำหนดรหัสค่าย 2 ในขั้นตอน 1.3 แล้ว)"""
+    year_int = int(year)
+    try:
+        cid_a = int(candidate_id_a)
+        cid_b = int(candidate_id_b)
+    except (TypeError, ValueError):
+        raise FoodError('รหัสรายการนักเรียนไม่ถูกต้อง')
+    if cid_a == cid_b:
+        raise FoodError('กรุณาเลือกนักเรียน 2 คนที่แตกต่างกันเพื่อสลับรหัสค่าย 2')
+
+    with transaction.atomic():
+        wf = _get_or_lock_workflow(year_int)
+        if not wf.codes_assigned:
+            raise FoodError('ยังไม่ได้กำหนดเลขประจำตัวค่าย 2 (1.3) จึงยังไม่สามารถสลับรหัสได้')
+
+        cands = list(
+            Camp2Candidate.objects.select_for_update()
+            .select_related('user')
+            .filter(academic_year=year_int, pk__in=[cid_a, cid_b])
+        )
+        by_id = {c.pk: c for c in cands}
+        cand_a = by_id.get(cid_a)
+        cand_b = by_id.get(cid_b)
+        if not cand_a or not cand_b:
+            raise FoodError('ไม่พบข้อมูลนักเรียนทั้ง 2 คนในปีการศึกษานี้')
+        code_a = (cand_a.assigned_camp2_code or '').strip()
+        code_b = (cand_b.assigned_camp2_code or '').strip()
+        if not code_a or not code_b:
+            raise FoodError('สามารถสลับได้เฉพาะนักเรียนที่ได้รับเลขประจำตัวค่าย 2 แล้วเท่านั้น')
+
+        # เคลียร์ค่าเดิมทั้งคู่ก่อนเพื่อป้องกัน unique constraint ชนกัน
+        User.objects.filter(pk__in=[cand_a.user_id, cand_b.user_id]).update(camp2_code=None)
+
+        cand_a.user.camp2_code = code_b
+        cand_a.user.save(update_fields=['camp2_code'])
+        cand_b.user.camp2_code = code_a
+        cand_b.user.save(update_fields=['camp2_code'])
+
+        cand_a.assigned_camp2_code = code_b
+        cand_a.save(update_fields=['assigned_camp2_code', 'updated_at'])
+        cand_b.assigned_camp2_code = code_a
+        cand_b.save(update_fields=['assigned_camp2_code', 'updated_at'])
+        return cand_a, cand_b, code_a, code_b
+
+
+def reorder_camp2_codes(year, ordered_candidate_ids, admin):
+    """จัดเรียง/ปรับเปลี่ยนเลขประจำตัวค่าย 2 ของกลุ่มนักเรียนที่ได้รับรหัสแล้วทั้งหมดพร้อมกัน"""
+    year_int = int(year)
+    clean_ids = []
+    seen = set()
+    for raw in ordered_candidate_ids or []:
+        try:
+            cid = int(raw)
+        except (TypeError, ValueError):
+            raise FoodError('ลำดับรายการนักเรียนไม่ถูกต้อง')
+        if cid in seen:
+            raise FoodError('พบรายชื่อนักเรียนซ้ำในลำดับที่ส่งมา')
+        seen.add(cid)
+        clean_ids.append(cid)
+
+    with transaction.atomic():
+        wf = _get_or_lock_workflow(year_int)
+        if not wf.codes_assigned:
+            raise FoodError('ยังไม่ได้กำหนดเลขประจำตัวค่าย 2 (1.3) จึงยังไม่สามารถจัดเรียงรหัสได้')
+
+        assigned_cands = list(
+            Camp2Candidate.objects.select_for_update()
+            .select_related('user')
+            .filter(academic_year=year_int)
+            .exclude(assigned_camp2_code='')
+        )
+        by_id = {c.pk: c for c in assigned_cands}
+        if not assigned_cands:
+            raise FoodError('ไม่พบนักเรียนที่ได้รับเลขประจำตัวค่าย 2 ในปีการศึกษานี้')
+        if set(clean_ids) != set(by_id.keys()):
+            raise FoodError('รายชื่อนักเรียนที่ส่งมาไม่ครบถ้วนหรือไม่ตรงกับกลุ่มที่ได้รับรหัสค่าย 2')
+
+        sorted_codes = sorted(
+            [(c.assigned_camp2_code or '').strip() for c in assigned_cands],
+            key=_natural_code_key,
+        )
+        changes = []
+        changed_pairs = []
+        for cid, new_code in zip(clean_ids, sorted_codes):
+            cand = by_id[cid]
+            old_code = (cand.assigned_camp2_code or '').strip()
+            if old_code != new_code:
+                changed_pairs.append((cand, old_code, new_code))
+                changes.append({
+                    'candidate_id': cand.pk,
+                    'user_id': cand.user_id,
+                    'camp1_code': cand.user.camp1_code,
+                    'full_name': cand.user.get_full_name(),
+                    'old_code': old_code,
+                    'new_code': new_code,
+                })
+
+        if not changed_pairs:
+            return []
+
+        # เคลียร์รหัสเดิมของผู้ที่มีการเปลี่ยนแปลงทั้งหมดก่อน เพื่อป้องกัน unique constraint ชนกัน
+        User.objects.filter(pk__in=[cand.user_id for cand, _, _ in changed_pairs]).update(camp2_code=None)
+        for cand, _old_code, new_code in changed_pairs:
+            cand.user.camp2_code = new_code
+            cand.user.save(update_fields=['camp2_code'])
+            cand.assigned_camp2_code = new_code
+            cand.save(update_fields=['assigned_camp2_code', 'updated_at'])
+        return changes

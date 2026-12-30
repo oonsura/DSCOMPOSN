@@ -36,7 +36,9 @@ from .services_camp2 import (
     cancel_camp2_extra,
     open_camp2_confirmation,
     remove_camp2_extra_candidate,
+    reorder_camp2_codes,
     student_submit_camp2_decision,
+    swap_camp2_codes,
 )
 
 
@@ -214,6 +216,51 @@ def camp2_manage(request):
                     request=request,
                 )
                 messages.info(request, f'ยกเลิกขั้นตอน 1.1 (ปิดระบบยืนยันสิทธิ์ปี {year}) เรียบร้อยแล้ว')
+            elif action == 'swap_codes':
+                cid_a = request.POST.get('candidate_id_a')
+                cid_b = request.POST.get('candidate_id_b')
+                cand_a, cand_b, old_a, old_b = swap_camp2_codes(year, cid_a, cid_b, request.user)
+                log_action(
+                    request.user, 'camp2_manage', target_model='Camp2Workflow',
+                    old_value={
+                        cand_a.user.camp1_code: old_a,
+                        cand_b.user.camp1_code: old_b,
+                    },
+                    new_value={
+                        'action': 'swap_codes',
+                        'year': year,
+                        cand_a.user.camp1_code: old_b,
+                        cand_b.user.camp1_code: old_a,
+                    },
+                    request=request,
+                )
+                messages.success(
+                    request,
+                    f'สลับรหัสค่าย 2 เรียบร้อยแล้ว: {cand_a.user.get_full_name()} ({old_a} → {old_b}) '
+                    f'↔ {cand_b.user.get_full_name()} ({old_b} → {old_a})',
+                )
+            elif action == 'reorder_codes':
+                raw_ids = request.POST.getlist('ordered_candidate_ids')
+                if len(raw_ids) == 1 and ',' in (raw_ids[0] or ''):
+                    raw_ids = [x.strip() for x in raw_ids[0].split(',') if x.strip()]
+                changes = reorder_camp2_codes(year, raw_ids, request.user)
+                if changes:
+                    log_action(
+                        request.user, 'camp2_manage', target_model='Camp2Workflow',
+                        new_value={
+                            'action': 'reorder_codes',
+                            'year': year,
+                            'changed_count': len(changes),
+                            'changes': changes,
+                        },
+                        request=request,
+                    )
+                    messages.success(
+                        request,
+                        f'ปรับเปลี่ยน/จัดเรียงรหัสค่าย 2 เรียบร้อยแล้ว ({len(changes)} คน)',
+                    )
+                else:
+                    messages.info(request, 'ลำดับรหัสค่าย 2 ไม่มีการเปลี่ยนแปลง')
             else:
                 messages.warning(request, 'ไม่พบคำสั่งที่ต้องการดำเนินการ')
         except FoodError as e:
@@ -251,29 +298,35 @@ def camp2_manage(request):
         c.score_total = qr.total if qr else None
         c.score_rank = qr.rank if qr else None
 
+    assigned_cands = []
     if wf and wf.codes_assigned:
-        confirmed_cands = sort_announcement_rows(
-            [{'user': c.user, 'cand': c} for c in all_cands if c.status == Camp2Candidate.STATUS_CONFIRMED],
-            year, used_records=used_records,
+        assigned_cands = sorted(
+            [c for c in all_cands if (c.assigned_camp2_code or '').strip()],
+            key=lambda c: _natural_code_key(c.assigned_camp2_code),
         )
-        waived_init_cands = sort_announcement_rows(
-            [{'user': c.user, 'cand': c} for c in all_cands if c.status == Camp2Candidate.STATUS_WAIVED and c.source == Camp2Candidate.SOURCE_INITIAL],
-            year, used_records=used_records,
-        )
-        waived_ext_cands = sort_announcement_rows(
-            [{'user': c.user, 'cand': c} for c in all_cands if c.status == Camp2Candidate.STATUS_WAIVED and c.source == Camp2Candidate.SOURCE_EXTRA],
-            year, used_records=used_records,
-        )
-        other_cands = [
-            c for c in all_cands if c.status == Camp2Candidate.STATUS_PENDING
+        unassigned_cands = [
+            e['cand']
+            for e in sort_announcement_rows(
+                [{'user': c.user, 'cand': c} for c in all_cands if not (c.assigned_camp2_code or '').strip()],
+                year, used_records=used_records,
+            )
         ]
-        all_cands = [e['cand'] for e in confirmed_cands + waived_init_cands + waived_ext_cands] + other_cands
+        all_cands = assigned_cands + unassigned_cands
     else:
         sorted_entries = sort_announcement_rows(
             [{'user': c.user, 'cand': c} for c in all_cands],
             year, used_records=used_records,
         )
         all_cands = [e['cand'] for e in sorted_entries]
+
+    has_active_filter = bool(status_filter or source_filter or q_filter)
+    for idx, c in enumerate(assigned_cands):
+        if not has_active_filter:
+            c.swap_prev_id = assigned_cands[idx - 1].pk if idx > 0 else None
+            c.swap_next_id = assigned_cands[idx + 1].pk if idx + 1 < len(assigned_cands) else None
+        else:
+            c.swap_prev_id = None
+            c.swap_next_id = None
 
     total_count = len(all_cands)
     confirmed_count = sum(1 for c in all_cands if c.status == Camp2Candidate.STATUS_CONFIRMED)
@@ -342,6 +395,8 @@ def camp2_manage(request):
         'has_extra': has_extra,
         'passed_initial_count': passed_initial_count,
         'candidates': filtered_cands,
+        'assigned_cands': assigned_cands,
+        'has_active_filter': has_active_filter,
         'total_count': total_count,
         'confirmed_count': confirmed_count,
         'waived_count': waived_count,

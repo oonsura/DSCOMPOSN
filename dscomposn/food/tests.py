@@ -2289,6 +2289,85 @@ class Camp2WorkflowTests(FoodBaseTestCase):
         self.assertEqual(c_m1.get(reverse('food:member_surveys')).status_code, 403)
         self.assertEqual(c_m1.get('/media/announcements/sample.png').status_code, 403)
 
+        # 7.5 ทดสอบสลับ (swap_codes) และจัดเรียงใหม่ทั้งกลุ่ม (reorder_codes) หลังขั้นตอน 1.3
+        cand_m1 = Camp2Candidate.objects.get(academic_year=2569, user=self.m1)
+        cand_ext = Camp2Candidate.objects.get(academic_year=2569, user=self.m_extra)
+        cand_rights = Camp2Candidate.objects.get(academic_year=2569, user=self.m_rights)
+        cand_m3.refresh_from_db()
+
+        # หน้า camp2_manage ต้องแสดงปุ่มสลับ / จัดเรียงรหัสค่าย 2
+        manage_html = self.client.get(camp2_url + '?year=2569').content.decode('utf-8')
+        self.assertIn('reorderCamp2Modal', manage_html)
+        self.assertIn('js-camp2-swap-btn', manage_html)
+
+        # สลับ 69KM01 (m1) <-> 69KM04 (m3)
+        self.client.post(camp2_url, {
+            'action': 'swap_codes',
+            'year': '2569',
+            'candidate_id_a': str(cand_m1.pk),
+            'candidate_id_b': str(cand_m3.pk),
+        })
+        self.m1.refresh_from_db()
+        self.m3.refresh_from_db()
+        cand_m1.refresh_from_db()
+        cand_m3.refresh_from_db()
+        self.assertEqual(self.m1.camp2_code, '69KM04')
+        self.assertEqual(cand_m1.assigned_camp2_code, '69KM04')
+        self.assertEqual(self.m3.camp2_code, '69KM01')
+        self.assertEqual(cand_m3.assigned_camp2_code, '69KM01')
+        self.assertTrue(AuditLog.objects.filter(action='camp2_manage', new_value__contains='swap_codes').exists())
+
+        # ปฏิเสธการสลับกับตัวเอง และปฏิเสธนักเรียนที่ไม่มีรหัสค่าย 2 (m_low)
+        self.client.post(camp2_url, {
+            'action': 'swap_codes', 'year': '2569',
+            'candidate_id_a': str(cand_m1.pk), 'candidate_id_b': str(cand_m1.pk),
+        })
+        self.client.post(camp2_url, {
+            'action': 'swap_codes', 'year': '2569',
+            'candidate_id_a': str(cand_m1.pk), 'candidate_id_b': str(cand_low.pk),
+        })
+        self.m1.refresh_from_db()
+        self.assertEqual(self.m1.camp2_code, '69KM04')
+
+        # จัดเรียงใหม่ทั้ง 4 คน: [m_rights, m1, m_extra, m3] -> 69KM01..69KM04
+        self.client.post(camp2_url, {
+            'action': 'reorder_codes',
+            'year': '2569',
+            'ordered_candidate_ids': [str(cand_rights.pk), str(cand_m1.pk), str(cand_ext.pk), str(cand_m3.pk)],
+        })
+        for u, cand_obj, expected_km in [
+            (self.m_rights, cand_rights, '69KM01'),
+            (self.m1, cand_m1, '69KM02'),
+            (self.m_extra, cand_ext, '69KM03'),
+            (self.m3, cand_m3, '69KM04'),
+        ]:
+            u.refresh_from_db()
+            cand_obj.refresh_from_db()
+            self.assertEqual(u.camp2_code, expected_km)
+            self.assertEqual(cand_obj.assigned_camp2_code, expected_km)
+        self.assertTrue(AuditLog.objects.filter(action='camp2_manage', new_value__contains='reorder_codes').exists())
+
+        # ปฏิเสธการส่งรายชื่อไม่ครบหรือซ้ำ -> ค่าต้องไม่เปลี่ยน
+        self.client.post(camp2_url, {
+            'action': 'reorder_codes', 'year': '2569',
+            'ordered_candidate_ids': [str(cand_rights.pk), str(cand_m1.pk)],
+        })
+        self.m_rights.refresh_from_db()
+        self.assertEqual(self.m_rights.camp2_code, '69KM01')
+
+        # ตรวจตารางหน้าเว็บและ Excel Export เรียงตามรหัสค่าย 2 ใหม่ (69KM01 = m_rights ก่อน 69KM02 = m1)
+        html_after = self.client.get(camp2_url + '?year=2569').content.decode('utf-8')
+        self.assertLess(html_after.index('69KM01'), html_after.index('69KM02'))
+        self.assertLess(html_after.index(self.m_rights.camp1_code), html_after.index(self.m1.camp1_code))
+        import openpyxl
+        r_xlsx = self.client.get(camp2_url + '?year=2569&export=xlsx')
+        self.assertEqual(r_xlsx.status_code, 200)
+        ws = openpyxl.load_workbook(io.BytesIO(r_xlsx.content)).active
+        self.assertEqual(ws.cell(row=2, column=2).value, '69KM01')
+        self.assertEqual(ws.cell(row=2, column=3).value, self.m_rights.camp1_code)
+        self.assertEqual(ws.cell(row=3, column=2).value, '69KM02')
+        self.assertEqual(ws.cell(row=3, column=3).value, self.m1.camp1_code)
+
         # 8. ตรวจสอบการยกเลิกต้องย้อนลำดับ 1.3 -> 1.2 -> 1.1 -> ยกเลิกประกาศผล เท่านั้น
         with self.assertRaises(FoodError):
             unapprove_year_scores(2569)

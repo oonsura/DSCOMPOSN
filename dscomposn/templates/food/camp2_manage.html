@@ -36,6 +36,18 @@
     opacity: 0.25;
     cursor: not-allowed;
   }
+  .camp2-swap-picked {
+    background-color: rgba(13, 110, 253, 0.12) !important;
+    outline: 2px solid #0d6efd;
+    outline-offset: -2px;
+  }
+  .camp2-drag-handle {
+    cursor: grab;
+    color: #6c757d;
+    user-select: none;
+  }
+  .camp2-drag-handle:active { cursor: grabbing; }
+  .camp2-reorder-row.dragging { opacity: 0.45; background: #e7f1ff; }
 </style>
 <div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
   <div>
@@ -300,14 +312,42 @@
 
 <!-- Candidates Table -->
 <div class="card shadow-sm">
-  <div class="card-header d-flex justify-content-between align-items-center">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <strong><i class="bi bi-people-fill me-2 text-primary"></i>รายชื่อผู้มีสิทธิ์เข้าค่าย 2 ({{ candidates|length }} คน)</strong>
-    {% if wf.codes_assigned %}
-      <span class="badge bg-success">กำหนดเลขประจำตัวค่าย 2 เรียบร้อย</span>
-    {% else %}
-      <span class="badge bg-warning text-dark">Admin สามารถแก้ไข/ปรับสถานะได้จนกว่าจะกด 1.3</span>
-    {% endif %}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if wf.codes_assigned %}
+        {% if assigned_cands|length > 1 %}
+        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold"
+                data-bs-toggle="modal" data-bs-target="#reorderCamp2Modal">
+          <i class="bi bi-arrow-left-right me-1"></i>สลับ / จัดเรียงรหัสค่าย 2
+        </button>
+        {% endif %}
+        <span class="badge bg-success">กำหนดเลขประจำตัวค่าย 2 เรียบร้อย</span>
+      {% else %}
+        <span class="badge bg-warning text-dark">Admin สามารถแก้ไข/ปรับสถานะได้จนกว่าจะกด 1.3</span>
+      {% endif %}
+    </div>
   </div>
+  {% if wf.codes_assigned and assigned_cands|length > 1 %}
+  <div id="camp2SwapBanner" class="alert alert-primary py-2 px-3 mb-0 border-0 border-bottom rounded-0 d-none d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+    <span>
+      <i class="bi bi-arrow-left-right me-1"></i>
+      กำลังเลือกสลับรหัสกับ <strong id="camp2SwapSourceLabel">-</strong>
+      — คลิกปุ่ม <i class="bi bi-arrow-left-right mx-1"></i> ที่นักเรียนคนที่ 2 เพื่อสลับทันที
+    </span>
+    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="cancelCamp2Swap()">ยกเลิก</button>
+  </div>
+  <form method="post" id="camp2QuickSwapForm" class="d-none">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="swap_codes">
+    <input type="hidden" name="year" value="{{ year }}">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <input type="hidden" name="source" value="{{ source_filter }}">
+    <input type="hidden" name="q" value="{{ q_filter }}">
+    <input type="hidden" name="candidate_id_a" id="camp2SwapA" value="">
+    <input type="hidden" name="candidate_id_b" id="camp2SwapB" value="">
+  </form>
+  {% endif %}
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead>
@@ -322,7 +362,7 @@
           <th class="text-center">กลุ่ม</th>
           <th class="text-center">สถานะยืนยันสิทธิ์</th>
           <th>หมายเหตุ</th>
-          {% if not wf.codes_assigned %}
+          {% if not wf.codes_assigned or assigned_cands|length > 1 %}
           <th class="text-center" style="min-width:130px;">จัดการ (Admin)</th>
           {% endif %}
         </tr>
@@ -445,6 +485,42 @@
               {% endif %}
             </div>
           </td>
+          {% elif assigned_cands|length > 1 %}
+          <td class="text-center">
+            {% if c.assigned_camp2_code %}
+            <div class="d-flex flex-nowrap justify-content-center gap-1">
+              <button type="button"
+                      class="btn btn-sm btn-outline-primary camp2-action-btn js-camp2-swap-btn"
+                      data-cid="{{ c.pk }}"
+                      data-code="{{ c.assigned_camp2_code }}"
+                      data-name="{{ c.user.get_full_name }}"
+                      title="สลับรหัสค่าย 2 กับนักเรียนคนอื่น"
+                      aria-label="สลับรหัสค่าย 2">
+                <i class="bi bi-arrow-left-right"></i>
+              </button>
+              {% if not has_active_filter %}
+              <button type="button"
+                      class="btn btn-sm btn-outline-secondary camp2-action-btn js-camp2-adj-swap"
+                      data-cid-a="{{ c.pk }}"
+                      data-cid-b="{{ c.swap_prev_id|default:'' }}"
+                      title="สลับขึ้น 1 ลำดับ"
+                      {% if not c.swap_prev_id %}disabled{% endif %}>
+                <i class="bi bi-arrow-up"></i>
+              </button>
+              <button type="button"
+                      class="btn btn-sm btn-outline-secondary camp2-action-btn js-camp2-adj-swap"
+                      data-cid-a="{{ c.pk }}"
+                      data-cid-b="{{ c.swap_next_id|default:'' }}"
+                      title="สลับลง 1 ลำดับ"
+                      {% if not c.swap_next_id %}disabled{% endif %}>
+                <i class="bi bi-arrow-down"></i>
+              </button>
+              {% endif %}
+            </div>
+            {% else %}
+              <span class="text-muted">-</span>
+            {% endif %}
+          </td>
           {% endif %}
         </tr>
         {% empty %}
@@ -458,6 +534,240 @@
 </div>
 {% endif %}
 
+{% if wf.codes_assigned and assigned_cands|length > 1 %}
+<!-- Modal สลับ / จัดเรียงรหัสค่าย 2 -->
+<div class="modal fade" id="reorderCamp2Modal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="post" class="modal-content" id="reorderCamp2Form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="reorder_codes">
+      <input type="hidden" name="year" value="{{ year }}">
+      <input type="hidden" name="status" value="{{ status_filter }}">
+      <input type="hidden" name="source" value="{{ source_filter }}">
+      <input type="hidden" name="q" value="{{ q_filter }}">
+      <div id="reorderHiddenInputs"></div>
+      <div class="modal-header bg-primary bg-opacity-10">
+        <h5 class="modal-title fw-bold">
+          <i class="bi bi-arrow-left-right me-2 text-primary"></i>สลับ / จัดเรียงรหัสค่าย 2 — ปีการศึกษา {{ year }}
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-info py-2 small mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span>
+            <i class="bi bi-info-circle me-1"></i>
+            ลากแถว (<code>⋮⋮</code>) หรือกดปุ่ม <b>&uarr; / &darr;</b> เพื่อสลับลำดับ รหัสค่าย 2 จะถูกปรับตามตำแหน่งใหม่อัตโนมัติเมื่อกดบันทึก
+          </span>
+          <span class="badge bg-secondary" id="reorderChangeCount">ไม่มีการเปลี่ยนแปลง</span>
+        </div>
+        <div class="table-responsive" style="max-height:55vh;">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th style="width:36px;"></th>
+                <th class="text-center" style="width:150px;">รหัสใหม่ (เดิม)</th>
+                <th class="text-center">รหัสค่าย 1</th>
+                <th>ชื่อ - นามสกุล</th>
+                <th class="text-center" style="width:82px;">เลื่อน</th>
+              </tr>
+            </thead>
+            <tbody id="reorderCamp2Body">
+              {% for c in assigned_cands %}
+              <tr class="camp2-reorder-row" draggable="true"
+                  data-cid="{{ c.pk }}"
+                  data-orig-code="{{ c.assigned_camp2_code }}"
+                  data-orig-index="{{ forloop.counter0 }}">
+                <td class="text-center camp2-drag-handle" title="ลากเพื่อสลับตำแหน่ง"><i class="bi bi-grip-vertical"></i></td>
+                <td class="text-center text-nowrap">
+                  <span class="badge bg-primary js-new-code">{{ c.assigned_camp2_code }}</span>
+                  <span class="small text-muted ms-1 js-old-code"></span>
+                </td>
+                <td class="text-center code small">{{ c.rights_code }}</td>
+                <td class="fw-semibold small">{{ c.user.get_full_name }}</td>
+                <td class="text-center text-nowrap">
+                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 js-reorder-up" title="ขึ้น"><i class="bi bi-arrow-up"></i></button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 js-reorder-down" title="ลง"><i class="bi bi-arrow-down"></i></button>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="reorderResetBtn">
+          <i class="bi bi-arrow-counterclockwise me-1"></i>รีเซ็ตลำดับเดิม
+        </button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary btn-sm fw-semibold" id="reorderSaveBtn" disabled>
+            <i class="bi bi-save me-1"></i>บันทึกลำดับรหัสใหม่
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  // --- 1. Quick inline swap (click A -> click B or up/down) ---
+  var pickedCid = null;
+  var swapForm = document.getElementById('camp2QuickSwapForm');
+  var swapA = document.getElementById('camp2SwapA');
+  var swapB = document.getElementById('camp2SwapB');
+  var banner = document.getElementById('camp2SwapBanner');
+  var sourceLabel = document.getElementById('camp2SwapSourceLabel');
+
+  window.cancelCamp2Swap = function () {
+    pickedCid = null;
+    document.querySelectorAll('tr.camp2-swap-picked').forEach(function (tr) {
+      tr.classList.remove('camp2-swap-picked');
+    });
+    document.querySelectorAll('.js-camp2-swap-btn').forEach(function (b) {
+      b.classList.remove('btn-primary', 'text-white');
+      b.classList.add('btn-outline-primary');
+    });
+    if (banner) banner.classList.add('d-none');
+  };
+
+  function submitSwap(cidA, cidB) {
+    if (!swapForm || !cidA || !cidB || cidA === cidB) return;
+    swapA.value = cidA;
+    swapB.value = cidB;
+    swapForm.submit();
+  }
+
+  document.querySelectorAll('.js-camp2-swap-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var cid = btn.getAttribute('data-cid');
+      var code = btn.getAttribute('data-code') || '';
+      var name = btn.getAttribute('data-name') || '';
+      if (!pickedCid) {
+        pickedCid = cid;
+        var tr = btn.closest('tr');
+        if (tr) tr.classList.add('camp2-swap-picked');
+        btn.classList.remove('btn-outline-primary');
+        btn.classList.add('btn-primary', 'text-white');
+        if (sourceLabel) sourceLabel.textContent = code + ' (' + name + ')';
+        if (banner) banner.classList.remove('d-none');
+      } else if (pickedCid === cid) {
+        window.cancelCamp2Swap();
+      } else {
+        submitSwap(pickedCid, cid);
+      }
+    });
+  });
+
+  document.querySelectorAll('.js-camp2-adj-swap').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var a = btn.getAttribute('data-cid-a');
+      var b = btn.getAttribute('data-cid-b');
+      if (a && b) submitSwap(a, b);
+    });
+  });
+
+  // --- 2. Batch drag-and-drop & up/down reorder modal ---
+  var tbody = document.getElementById('reorderCamp2Body');
+  var hiddenBox = document.getElementById('reorderHiddenInputs');
+  var changeBadge = document.getElementById('reorderChangeCount');
+  var saveBtn = document.getElementById('reorderSaveBtn');
+  var resetBtn = document.getElementById('reorderResetBtn');
+  if (!tbody) return;
+
+  var codePool = Array.prototype.slice.call(tbody.querySelectorAll('.camp2-reorder-row')).map(function (tr) {
+    return tr.getAttribute('data-orig-code') || '';
+  });
+  var origOrderRows = Array.prototype.slice.call(tbody.querySelectorAll('.camp2-reorder-row'));
+
+  function refreshReorderUI() {
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll('.camp2-reorder-row'));
+    var changed = 0;
+    hiddenBox.innerHTML = '';
+    rows.forEach(function (tr, i) {
+      var newCode = codePool[i] || '';
+      var origCode = tr.getAttribute('data-orig-code') || '';
+      var newEl = tr.querySelector('.js-new-code');
+      var oldEl = tr.querySelector('.js-old-code');
+      if (newEl) {
+        newEl.textContent = newCode;
+        newEl.className = 'badge js-new-code ' + (newCode !== origCode ? 'bg-warning text-dark' : 'bg-primary');
+      }
+      if (oldEl) {
+        oldEl.textContent = (newCode !== origCode) ? ('(เดิม ' + origCode + ')') : '';
+      }
+      if (newCode !== origCode) changed++;
+      var upBtn = tr.querySelector('.js-reorder-up');
+      var downBtn = tr.querySelector('.js-reorder-down');
+      if (upBtn) upBtn.disabled = (i === 0);
+      if (downBtn) downBtn.disabled = (i === rows.length - 1);
+
+      var inp = document.createElement('input');
+      inp.type = 'hidden';
+      inp.name = 'ordered_candidate_ids';
+      inp.value = tr.getAttribute('data-cid') || '';
+      hiddenBox.appendChild(inp);
+    });
+    if (changeBadge) {
+      changeBadge.textContent = changed ? ('เปลี่ยนแปลง ' + changed + ' คน') : 'ไม่มีการเปลี่ยนแปลง';
+      changeBadge.className = 'badge ' + (changed ? 'bg-warning text-dark' : 'bg-secondary');
+    }
+    if (saveBtn) saveBtn.disabled = (changed === 0);
+  }
+
+  tbody.addEventListener('click', function (e) {
+    var up = e.target.closest('.js-reorder-up');
+    var down = e.target.closest('.js-reorder-down');
+    if (up) {
+      var tr = up.closest('tr');
+      if (tr && tr.previousElementSibling) {
+        tbody.insertBefore(tr, tr.previousElementSibling);
+        refreshReorderUI();
+      }
+    } else if (down) {
+      var tr2 = down.closest('tr');
+      if (tr2 && tr2.nextElementSibling) {
+        tbody.insertBefore(tr2.nextElementSibling, tr2);
+        refreshReorderUI();
+      }
+    }
+  });
+
+  var dragRow = null;
+  tbody.addEventListener('dragstart', function (e) {
+    var tr = e.target.closest('.camp2-reorder-row');
+    if (!tr) return;
+    dragRow = tr;
+    tr.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  tbody.addEventListener('dragend', function () {
+    if (dragRow) dragRow.classList.remove('dragging');
+    dragRow = null;
+    refreshReorderUI();
+  });
+  tbody.addEventListener('dragover', function (e) {
+    e.preventDefault();
+    var target = e.target.closest('.camp2-reorder-row');
+    if (!dragRow || !target || target === dragRow) return;
+    var rect = target.getBoundingClientRect();
+    var after = (e.clientY - rect.top) > rect.height / 2;
+    if (after) {
+      tbody.insertBefore(dragRow, target.nextElementSibling);
+    } else {
+      tbody.insertBefore(dragRow, target);
+    }
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function () {
+      origOrderRows.forEach(function (tr) { tbody.appendChild(tr); });
+      refreshReorderUI();
+    });
+  }
+  refreshReorderUI();
+})();
+</script>
+{% endif %}
 <!-- Modal 1.2: พิจารณาเข้าค่าย 2 (เพิ่มเติม) -->
 {% if wf.confirmation_opened and not wf.codes_assigned %}
 <div class="modal fade" id="extraCandidatesModal" tabindex="-1" aria-hidden="true">
