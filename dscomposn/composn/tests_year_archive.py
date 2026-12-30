@@ -1841,16 +1841,49 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
         self.assertIn('69DS01', r_unused_year.content.decode('utf-8'))
         self.assertNotIn('67KM05', r_unused_year.content.decode('utf-8'))
 
-        # บนทุกปีการศึกษา (year=all): ใช้สิทธิ์แล้วแสดงทั้งค่าย 1 และค่าย 2, ยังไม่ใช้สิทธิ์แสดงเฉพาะคนที่ไม่เคยใช้สิทธิ์
+        # ทดสอบสถานการณ์จริง: ปีระบบ = 2569 (ประกาศผลค่าย 1 แล้ว), เลือกกรอง "ปี 2568" (รุ่นนักเรียน) + "ใช้สิทธิ์ได้" + "ใช้สิทธิ์แล้ว" + "ค่าย 2"
+        # ต้องแสดงนักเรียนรุ่นปี 2568 ที่มากดใช้สิทธิ์ค่าย 2 ในปีปัจจุบัน (2569)
+        c68_used = User.objects.create_user(
+            '68DS09', camp2_code='68KM09', role=User.ROLE_MEMBER, first_name='รุ่น68ใช้', last_name='ทดสอบ',
+            school_name='โรงเรียน ช', academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        c68_unused = User.objects.create_user(
+            '68DS10', camp2_code='68KM10', role=User.ROLE_MEMBER, first_name='รุ่น68ไม่ใช้', last_name='ทดสอบ',
+            school_name='โรงเรียน ซ', academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+        UseRecord.objects.create(user=c68_used, academic_year=2569, camp_level=2, is_used=True, rights_code='68KM09')
+
+        r_68_used = ac.get(reverse('composn:admin_users') + '?year=2568&rights_eligible=eligible&rights_used=used&camp=2')
+        h_68_used = r_68_used.content.decode('utf-8')
+        self.assertIn('68KM09', h_68_used)
+        self.assertNotIn('68KM10', h_68_used)
+        self.assertNotIn('67KM05', h_68_used)
+        self.assertEqual(r_68_used.context['all_count'], 1)
+        self.assertIn('รายชื่อนักเรียนรุ่นปี 2568', h_68_used)
+
+        r_68_unused = ac.get(reverse('composn:admin_users') + '?year=2568&rights_eligible=eligible&rights_used=unused&camp=2')
+        h_68_unused = r_68_unused.content.decode('utf-8')
+        self.assertIn('68KM10', h_68_unused)
+        self.assertNotIn('68KM09', h_68_unused)
+        self.assertEqual(r_68_unused.context['all_count'], 1)
+
+        r_68_all = ac.get(reverse('composn:admin_users') + '?year=2568&rights_eligible=eligible&camp=2')
+        h_68_all = r_68_all.content.decode('utf-8')
+        self.assertIn('68KM09', h_68_all)
+        self.assertIn('68KM10', h_68_all)
+        self.assertEqual(r_68_all.context['all_count'], 2)
+
+        # บนทุกปีการศึกษา (year=all): ใช้สิทธิ์แล้วแสดงเฉพาะผู้ที่ยืนยันสิทธิ์รอบปัจจุบัน (ค่าย 2 ปี 2569)
         r_used_all = ac.get(reverse('composn:admin_users') + '?year=all&rights_used=used').content.decode('utf-8')
-        for code in ('68DS01', '68DS02', '67KM05', '67KM06'):
+        for code in ('67KM05', '67KM06', '68KM09'):
             self.assertIn(code, r_used_all)
-        self.assertNotIn('69DS01', r_used_all)
+        for old_code in ('68DS01', '68DS02', '68KM10', '69DS01'):
+            self.assertNotIn(old_code, r_used_all)
 
         r_unused_all = ac.get(reverse('composn:admin_users') + '?year=all&rights_used=unused').content.decode('utf-8')
-        self.assertIn('69DS01', r_unused_all)
-        self.assertIn('69DS02', r_unused_all)
-        for used_code in ('68DS01', '68DS02', '67KM05', '67KM06'):
+        for code in ('69DS01', '69DS02', '68KM10'):
+            self.assertIn(code, r_unused_all)
+        for used_code in ('67KM05', '67KM06', '68KM09'):
             self.assertNotIn(used_code, r_unused_all)
 
     def test_camp1_and_camp2_initial_and_reset_password_pairing(self):
@@ -2171,7 +2204,11 @@ class AdminPasswordManagementAndResetNoticeTests(TestCase):
         ac = Client()
         ac.force_login(self.admin)
 
-        # ปุ่มตั้งรหัสผ่านใหม่แสดงครบทุกหน้าจัดการผู้ใช้
+        # ปุ่มตั้งรหัสผ่านใหม่แสดงครบทุกหน้าจัดการผู้ใช้ และ modal ถูก include แค่ครั้งเดียว (ไม่รั่วใน <title>/breadcrumb)
+        expected_titles = {
+            reverse('composn:admin_all_users'): '<title>ผู้ใช้ทั้งหมด</title>',
+            reverse('composn:admin_admins'): '<title>ผู้ดูแลและเจ้าหน้าที่</title>',
+        }
         for url in (
             reverse('composn:admin_users') + '?year=all',
             reverse('composn:admin_all_users'),
@@ -2180,6 +2217,25 @@ class AdminPasswordManagementAndResetNoticeTests(TestCase):
             html = ac.get(url).content.decode('utf-8')
             self.assertIn('openSetPasswordModal', html)
             self.assertIn('adminSetPasswordModal', html)
+            self.assertEqual(html.count('id="adminSetPasswordModal"'), 1)
+            if url in expected_titles:
+                self.assertIn(expected_titles[url], html)
+
+        # กรณีลบ: รหัสผ่านไม่ตรงกัน หรือสั้นกว่า 8 ตัวอักษรสำหรับเจ้าหน้าที่ -> ต้องไม่เปลี่ยนรหัสผ่าน
+        self.staff.set_password('KeepStaffPw99')
+        self.staff.save(update_fields=['password'])
+        ac.post(reverse('composn:admin_user_set_password', args=[self.staff.pk]), {
+            'new_password': 'NewStaffPw99', 'new_password_confirm': 'DifferentPw99',
+            'force_change': '', 'next': reverse('composn:admin_all_users'),
+        })
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.check_password('KeepStaffPw99'))
+        ac.post(reverse('composn:admin_user_set_password', args=[self.staff.pk]), {
+            'new_password': 'short', 'new_password_confirm': 'short',
+            'force_change': '', 'next': reverse('composn:admin_all_users'),
+        })
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.check_password('KeepStaffPw99'))
 
         # หน้า user_edit และ user_detail มีฟอร์มจัดการรหัสผ่าน + แจ้งรหัสเริ่มต้น
         for url_name in ('composn:admin_user_edit', 'composn:admin_user_detail'):
@@ -2232,6 +2288,15 @@ class AdminPasswordManagementAndResetNoticeTests(TestCase):
         msgs_s2 = ' '.join(str(m) for m in get_messages(r_s2.wsgi_request))
         self.assertIn('68DS72', msgs_s2)
         self.assertIn('68KM72', msgs_s2)
+
+        ex_stu = User.objects.create_user(
+            'EX-9077', role=User.ROLE_MEMBER, exam_code='EX9077',
+            first_name='รหัสสอบ', last_name='ทดสอบ',
+            school_name='โรงเรียนทดสอบ', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        r_ex = ac.post(reverse('composn:admin_user_reset_password', args=[ex_stu.pk]), follow=True)
+        msgs_ex = ' '.join(str(m) for m in get_messages(r_ex.wsgi_request))
+        self.assertIn('EX9077', msgs_ex)
 
         # 2. Bulk Reset <= 5 คน: แสดงรายละเอียดรหัสผ่านเริ่มต้นรายบุคคล
         r_bulk = ac.post(reverse('composn:admin_users_bulk_action'), {

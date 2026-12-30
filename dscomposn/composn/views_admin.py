@@ -910,13 +910,15 @@ def users(request):
 
     is_admin_viewer = request.user.is_admin_role
     setting = SystemSetting.get()
+    cur_year = int(setting.current_academic_year)
     year_req = request.GET.get('year', '').strip()
     is_all_years = (year_req.lower() == 'all')
     try:
-        year_int = int(setting.current_academic_year) if (is_all_years or not year_req) else int(year_req)
+        year_int = cur_year if (is_all_years or not year_req) else int(year_req)
     except (ValueError, TypeError):
-        year_int = int(setting.current_academic_year)
-    yy = f'{year_int % 100:02d}'
+        year_int = cur_year
+    is_cur_year_view = (not is_all_years) and (year_int == cur_year)
+    yy_cur = f'{cur_year % 100:02d}'
     year = 'all' if is_all_years else str(year_int)
 
     qs = User.objects.all().annotate(
@@ -937,7 +939,7 @@ def users(request):
         rights_eligible = 'eligible'
     raw_rights_used = request.GET.get('rights_used', '').strip()
     rights_used = raw_rights_used if raw_rights_used in ('used', 'unused') else ''
-    if is_all_years:
+    if not is_cur_year_view:
         tab = 'all'
     else:
         tab = request.GET.get('tab', 'current')  # 'current', 'rights', 'all'
@@ -946,13 +948,16 @@ def users(request):
         if rights_used == 'used' and tab == 'current':
             tab = 'rights'
 
-    # แยกกลุ่มนักเรียนปัจจุบัน vs นักเรียนใช้สิทธิ์ในปีการศึกษานี้
-    # เมื่ออนุมัติประกาศผลค่าย 1 แล้ว แท็บนักเรียนใช้สิทธิ์จะนับเฉพาะการใช้สิทธิ์ค่าย 2
+    # ปีการศึกษาในตัวกรองหมายถึง "รุ่นปีของนักเรียน" ส่วนสถานะการใช้สิทธิ์/ชั้นปัจจุบัน
+    # อ้างอิงตามปีการศึกษาปัจจุบันที่ตั้งค่าไว้ในระบบเสมอ
     ScoreApproval, _, _, _, _ = _lock_helpers()
-    is_year_approved = ScoreApproval.is_year_approved(year_int)
-    rights_camp_level = 2 if is_year_approved else 1
-    used_ids = rights_user_ids_for_year(year_int, camp_level=rights_camp_level)
-    is_current_q = current_cohort_q(year_int)
+    is_cur_year_approved = ScoreApproval.is_year_approved(cur_year)
+    rights_camp_level = 2 if is_cur_year_approved else 1
+    used_ids = rights_user_ids_for_year(cur_year, camp_level=rights_camp_level)
+    used_ids_for_rights_filter = rights_user_ids_for_year(
+        cur_year, camp_level=2 if camp == '2' else rights_camp_level,
+    )
+    is_current_q = current_cohort_q(cur_year)
     is_rights_q = Q(pk__in=used_ids) & ~is_current_q
 
     is_non_member_role = bool(is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF))
@@ -960,8 +965,10 @@ def users(request):
         base_qs = qs.filter(role=role)
     elif is_all_years:
         base_qs = qs.filter(role=User.ROLE_MEMBER)
-    else:
+    elif is_cur_year_view:
         base_qs = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids))
+    else:
+        base_qs = qs.filter(role=User.ROLE_MEMBER).filter(current_cohort_q(year_int))
 
     # ใช้ตัวกรองทั้งหมดก่อน แล้วค่อยนับจำนวนบนปุ่มแท็บ เพื่อให้ตัวเลขตรงกับรายการที่แสดงจริง
     if q:
@@ -988,19 +995,17 @@ def users(request):
         base_qs = base_qs.filter(is_muslim=True)
 
     if not is_non_member_role and rights_used in ('used', 'unused'):
-        if is_all_years:
-            used_any_ids = set(UseRecord.objects.filter(is_used=True).values_list('user_id', flat=True))
-            used_q = Q(used_count__gt=0) | Q(pk__in=used_any_ids)
-            base_qs = base_qs.filter(used_q) if rights_used == 'used' else base_qs.exclude(used_q)
+        if rights_used == 'used':
+            base_qs = base_qs.filter(pk__in=used_ids_for_rights_filter)
         else:
-            base_qs = base_qs.filter(pk__in=used_ids) if rights_used == 'used' else base_qs.exclude(pk__in=used_ids)
+            base_qs = base_qs.exclude(pk__in=used_ids_for_rights_filter)
 
     if not is_non_member_role and rights_eligible in ('eligible', 'ineligible'):
         want_eligible = (rights_eligible == 'eligible')
         matched_pks = [
             u.pk for u in base_qs
             if _is_student_rights_eligible(
-                u, year_int, setting.max_rights, confirmed_in_year_ids=used_ids,
+                u, cur_year, setting.max_rights, confirmed_in_year_ids=used_ids_for_rights_filter,
             ) == want_eligible
         ]
         base_qs = base_qs.filter(pk__in=matched_pks)
@@ -1010,7 +1015,7 @@ def users(request):
         rights_count = 0
         all_count = base_qs.count()
         qs = base_qs
-    elif is_all_years:
+    elif not is_cur_year_view:
         current_count = base_qs.filter(is_current_q).count()
         rights_count = base_qs.filter(is_rights_q).count()
         all_count = base_qs.count()
@@ -1026,9 +1031,11 @@ def users(request):
         else:
             qs = base_qs
 
-    # เรียงลำดับ: เมื่อเลือกทุกปีการศึกษาเรียงจากปีล่าสุดลงไป ส่วนรายปีเรียงนักเรียนปัจจุบันขึ้นก่อน
+    # เรียงลำดับ: เมื่อเลือกทุกปีการศึกษาเรียงจากปีล่าสุดลงไป รุ่นปีเก่าเรียงตามรหัสค่าย 1 ปีปัจจุบันเรียงนักเรียนปัจจุบันขึ้นก่อน
     if is_all_years:
         qs = qs.order_by('-academic_year', 'camp1_code')
+    elif not is_cur_year_view:
+        qs = qs.order_by('camp1_code')
     else:
         qs = qs.annotate(
             cohort_order=Case(
@@ -1046,12 +1053,14 @@ def users(request):
 
     page = _paginate(request, qs)
     for u in page:
-        u.display_level = u.level_for_year(year_int) or u.current_level
-        u.is_current_student = bool(u.camp1_code.upper().startswith(yy) or (u.academic_year == year_int))
+        u.display_level = u.level_for_year(cur_year) or u.current_level
+        u.is_current_student = bool(u.camp1_code.upper().startswith(yy_cur) or (u.academic_year == cur_year))
         u.is_rights_eligible = _is_student_rights_eligible(
-            u, year_int, setting.max_rights, confirmed_in_year_ids=used_ids,
+            u, cur_year, setting.max_rights, confirmed_in_year_ids=used_ids_for_rights_filter,
         )
-        u.is_max_rights_reached = (getattr(u, 'used_count', 0) >= setting.max_rights and u.pk not in used_ids)
+        u.is_max_rights_reached = (
+            getattr(u, 'used_count', 0) >= setting.max_rights and u.pk not in used_ids_for_rights_filter
+        )
 
     first_login_pending_count = qs.filter(is_first_login=True).count() if pw_status != 'changed' else 0
     params = request.GET.copy()
@@ -1067,13 +1076,14 @@ def users(request):
     first_login_filter_url = '?' + p_first.urlencode()
 
     return render(request, 'admin/users.html', {
-        'page': page, 'q': q, 'role': role, 'year': year,
+        'page': page, 'q': q, 'role': role, 'year': year, 'cur_year': cur_year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
         'rights_eligible': rights_eligible,
         'rights_used': rights_used,
         'rights_camp_level': rights_camp_level,
         'tab': tab,
         'is_all_years': is_all_years,
+        'is_cur_year_view': is_cur_year_view,
         'current_count': current_count,
         'rights_count': rights_count,
         'all_count': all_count,
@@ -1194,6 +1204,7 @@ def user_edit(request, pk):
                     'form': form, 'title': f'แก้ไขผู้ใช้ {user.camp1_code}', 'obj': user,
                     'cancel_url': cancel_url, 'staff_perm_fields': STAFF_PERM_FIELDS,
                     'allow_photo_upload': True,
+                    'password_form': AdminSetPasswordForm(target_user=user),
                 })
         user = form.save(commit=False)
         if form.cleaned_data.get('auto_levels'):
