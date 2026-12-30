@@ -883,6 +883,25 @@ def admin_create(request):
     })
 
 
+def _is_student_rights_eligible(user, eval_year, max_rights):
+    """ตรวจสอบว่านักเรียนสามารถใช้สิทธิ์เข้าสอบท้ายค่ายในปีการศึกษา eval_year ได้หรือไม่"""
+    if not user.is_active:
+        return False
+    used = getattr(user, 'used_count', None)
+    if used is None:
+        used = user.rights_used_count()
+    if used >= max_rights:
+        return False
+    grade = user.level_for_year(eval_year)
+    if grade:
+        return bool(grade != levels.EXPIRED_TEXT and levels.is_within_limit(grade))
+    base_y = user.base_academic_year
+    if base_y and int(base_y) >= int(eval_year):
+        cur_lv = (user.current_level or '').strip()
+        return (not cur_lv) or (cur_lv != levels.EXPIRED_TEXT and levels.is_within_limit(cur_lv))
+    return False
+
+
 @staff_perm_required('staff_can_view_users')
 def users(request):
     from django.db.models import Case, IntegerField, Value, When
@@ -907,6 +926,13 @@ def users(request):
     active = request.GET.get('active', '')
     pw_status = request.GET.get('pw_status', '')
     health = request.GET.get('health', '')
+    raw_rights_eligible = request.GET.get('rights_eligible', '').strip()
+    if raw_rights_eligible in ('eligible', 'ineligible', 'all'):
+        rights_eligible = raw_rights_eligible
+    elif active == '0':
+        rights_eligible = 'all'
+    else:
+        rights_eligible = 'eligible'
     if is_all_years:
         tab = 'all'
     else:
@@ -919,7 +945,8 @@ def users(request):
     is_current_q = current_cohort_q(year_int)
     is_rights_q = Q(pk__in=used_ids) & ~is_current_q
 
-    if is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
+    is_non_member_role = bool(is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF))
+    if is_non_member_role:
         qs = qs.filter(role=role)
         current_count = 0
         rights_count = 0
@@ -965,6 +992,14 @@ def users(request):
     elif health == 'muslim':
         qs = qs.filter(is_muslim=True)
 
+    if not is_non_member_role and rights_eligible in ('eligible', 'ineligible'):
+        want_eligible = (rights_eligible == 'eligible')
+        matched_pks = [
+            u.pk for u in qs
+            if _is_student_rights_eligible(u, year_int, setting.max_rights) == want_eligible
+        ]
+        qs = qs.filter(pk__in=matched_pks)
+
     # เรียงลำดับ: เมื่อเลือกทุกปีการศึกษาเรียงจากปีล่าสุดลงไป ส่วนรายปีเรียงนักเรียนปัจจุบันขึ้นก่อน
     if is_all_years:
         qs = qs.order_by('-academic_year', 'camp1_code')
@@ -987,6 +1022,8 @@ def users(request):
     for u in page:
         u.display_level = u.level_for_year(year_int) or u.current_level
         u.is_current_student = bool(u.camp1_code.upper().startswith(yy) or (u.academic_year == year_int))
+        u.is_rights_eligible = _is_student_rights_eligible(u, year_int, setting.max_rights)
+        u.is_max_rights_reached = (getattr(u, 'used_count', 0) >= setting.max_rights)
 
     first_login_pending_count = qs.filter(is_first_login=True).count() if pw_status != 'changed' else 0
     params = request.GET.copy()
@@ -1004,6 +1041,7 @@ def users(request):
     return render(request, 'admin/users.html', {
         'page': page, 'q': q, 'role': role, 'year': year,
         'camp': camp, 'active': active, 'pw_status': pw_status, 'health': health,
+        'rights_eligible': rights_eligible,
         'tab': tab,
         'is_all_years': is_all_years,
         'current_count': current_count,

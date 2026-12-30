@@ -101,6 +101,13 @@
         </select>
       </div>
       <div class="col-md-2">
+        <select class="form-select form-select-sm" name="rights_eligible" onchange="this.form.submit()" title="กรองสิทธิ์การเข้าสอบท้ายค่าย">
+          <option value="eligible" {% if rights_eligible == 'eligible' %}selected{% endif %}>สามารถใช้สิทธิ์ได้</option>
+          <option value="ineligible" {% if rights_eligible == 'ineligible' %}selected{% endif %}>ไม่สามารถใช้สิทธิ์ได้</option>
+          <option value="all" {% if rights_eligible == 'all' %}selected{% endif %}>-- ทุกสถานะสิทธิ์ --</option>
+        </select>
+      </div>
+      <div class="col-md-2">
         <select class="form-select form-select-sm" name="camp" onchange="this.form.submit()">
           <option value="">-- ทุกกลุ่มค่าย --</option>
           <option value="2" {% if camp == '2' %}selected{% endif %}>เฉพาะที่มีรหัสค่าย 2</option>
@@ -108,7 +115,7 @@
         </select>
       </div>
       <div class="col-md-2">
-        <select class="form-select form-select-sm" name="active" onchange="this.form.submit()">
+        <select class="form-select form-select-sm" name="active" onchange="var re=this.form.querySelector('select[name=rights_eligible]'); if(this.value==='0' && re && re.value==='eligible'){re.value='all';} this.form.submit()">
           <option value="">-- ทุกสถานะบัญชี --</option>
           <option value="1" {% if active == '1' %}selected{% endif %}>ใช้งาน</option>
           <option value="0" {% if active == '0' %}selected{% endif %}>ระงับการใช้งาน</option>
@@ -350,7 +357,7 @@
             </div>
           </td>
           <td>{{ u.school_name|default:"-"|truncatechars:35 }}</td>
-          <td class="text-center fw-semibold">{{ u.display_level|default:u.current_level|default:"-" }}</td>
+          <td class="text-center fw-semibold">{% if u.display_level == 'หมดสิทธิ์' %}<span class="badge bg-danger">หมดสิทธิ์</span>{% else %}{{ u.display_level|default:u.current_level|default:"-" }}{% endif %}{% if u.is_max_rights_reached %}<div class="small text-danger">ครบสิทธิ์</div>{% endif %}</td>
           <td class="text-center">
             {% if u.chronic_disease %}
               <div>

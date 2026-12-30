@@ -1661,20 +1661,63 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
         self.admin.save()
 
     def test_admin_users_all_years_filter_and_search(self):
-        for yr, code in ((2566, '66DS01'), (2567, '67DS01'), (2568, '68DS01'), (2569, '69DS01')):
+        from composn.models import ArchiveRecord
+
+        for yr, code, lv in ((2566, '66DS01', 'ม.3'), (2567, '67DS01', 'ม.4'), (2568, '68DS01', 'ม.4'), (2569, '69DS01', 'ม.4')):
             User.objects.create_user(
                 code, role=User.ROLE_MEMBER, first_name=f'นักเรียน{yr}', last_name='ทดสอบ',
-                school_name=f'โรงเรียน {yr}', academic_year=yr, current_level='ม.4', is_first_login=False,
+                school_name=f'โรงเรียน {yr}', academic_year=yr, current_level=lv, is_first_login=False,
             )
+        # นักเรียนที่ไม่สามารถใช้สิทธิ์ได้: 1) จบ ม.6 แล้ว (2566 ม.4 -> 2569 หมดสิทธิ์)
+        User.objects.create_user(
+            '66DS99', role=User.ROLE_MEMBER, first_name='จบแล้ว', last_name='หมดสิทธิ์',
+            school_name='โรงเรียน เก่า', academic_year=2566, current_level='ม.4', is_first_login=False,
+        )
+        # 2) ใช้สิทธิ์ครบ max_rights
+        s = SystemSetting.get()
+        max_r = s.max_rights
+        u_max = User.objects.create_user(
+            '67DS98', role=User.ROLE_MEMBER, first_name='ครบสิทธิ์', last_name='ทดสอบ',
+            school_name='โรงเรียน ครบ', academic_year=2567, current_level='ม.1', is_first_login=False,
+        )
+        for i in range(max_r):
+            ArchiveRecord.objects.create(
+                user=u_max, academic_year=2560 + i, camp_level=1, rights_code='67DS98',
+            )
+        # 3) บัญชีถูกระงับ
+        User.objects.create_user(
+            '68DS97', role=User.ROLE_MEMBER, first_name='ระงับ', last_name='บัญชี',
+            school_name='โรงเรียน ระงับ', academic_year=2568, current_level='ม.4',
+            is_first_login=False, is_active=False,
+        )
 
         ac = Client()
         ac.force_login(self.admin)
 
-        # กรณีบั๊กเดิม: ส่ง tab=current พร้อม year=all ต้องบังคับแสดงทุกปีการศึกษา
+        # กรณีบั๊กเดิม: ส่ง tab=current พร้อม year=all ต้องบังคับแสดงทุกปีการศึกษา (ค่าเริ่มต้น = สามารถใช้สิทธิ์ได้)
         html_all = ac.get(reverse('composn:admin_users') + '?tab=current&year=all').content.decode('utf-8')
         for code in ('66DS01', '67DS01', '68DS01', '69DS01'):
             self.assertIn(code, html_all)
+        for bad in ('66DS99', '67DS98', '68DS97'):
+            self.assertNotIn(bad, html_all)
         self.assertIn('รายชื่อนักเรียนทุกปีการศึกษา', html_all)
+        self.assertIn('option value="eligible" selected', html_all)
+
+        # กรองไม่สามารถใช้สิทธิ์ได้
+        html_inelig = ac.get(reverse('composn:admin_users') + '?year=all&rights_eligible=ineligible').content.decode('utf-8')
+        for bad in ('66DS99', '67DS98', '68DS97'):
+            self.assertIn(bad, html_inelig)
+        for ok in ('66DS01', '67DS01', '68DS01', '69DS01'):
+            self.assertNotIn(ok, html_inelig)
+
+        # กรองทุกสถานะสิทธิ์
+        html_every = ac.get(reverse('composn:admin_users') + '?year=all&rights_eligible=all').content.decode('utf-8')
+        for code in ('66DS01', '67DS01', '68DS01', '69DS01', '66DS99', '67DS98', '68DS97'):
+            self.assertIn(code, html_every)
+
+        # กรองบัญชีถูกระงับโดยไม่ส่ง rights_eligible -> ต้องยังแสดงบัญชีที่ถูกระงับ
+        html_inactive = ac.get(reverse('composn:admin_users') + '?year=all&active=0').content.decode('utf-8')
+        self.assertIn('68DS97', html_inactive)
 
         # ค้นหาข้ามทุกปีการศึกษาได้
         for code, others in (
