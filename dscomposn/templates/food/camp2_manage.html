@@ -86,9 +86,11 @@
     <strong>ปีการศึกษา {{ year }} ยังไม่ได้อนุมัติประกาศผลคะแนน:</strong>
     กรุณาอนุมัติประกาศผลในหน้า "การประกาศผล" ก่อน จึงจะสามารถเปิดขั้นตอน 1.1–1.3 ในเมนูจัดการค่าย 2 ได้
   </div>
+  {% if user.can_scores %}
   <a href="{% url 'food:score_announcement' %}?year={{ year }}&tab=qualification" class="btn btn-warning btn-sm fw-bold text-dark">
     <i class="bi bi-trophy me-1"></i>ไปหน้าอนุมัติประกาศผล
   </a>
+  {% endif %}
 </div>
 {% endif %}
 

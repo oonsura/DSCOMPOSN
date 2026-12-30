@@ -290,7 +290,9 @@ def change_password(request):
             and not user.camp2_code
             and not user.has_seen_camp1_rules
         ):
-            request.session['show_camp1_rules_popup'] = True
+            from .context_processors import is_member_event_menus_hidden
+            if not is_member_event_menus_hidden(request):
+                request.session['show_camp1_rules_popup'] = True
         log_action(user, 'change_password', target=user, request=request)
         messages.success(request, 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว')
         return redirect('composn:home')
@@ -466,7 +468,8 @@ def profile(request):
         or profile_has_camp2_exam_rights
     )
     open_exam_seats = []
-    if not user.camp2_code:
+    from .context_processors import is_member_event_menus_hidden
+    if not user.camp2_code and not is_member_event_menus_hidden(request):
         try:
             from food.models import ExamSeatAssignment
             open_exam_seats = list(
@@ -709,8 +712,6 @@ def member_camp1_rules(request):
 @require_POST
 def member_camp1_rules_ack(request):
     """บันทึกการรับทราบหน้าต่างลอยข้อกำหนดการเข้าค่าย 1 หลัง Login ครั้งแรก"""
-    from .decorators import require_member_event_menu_open
-    require_member_event_menu_open(request, 'เมนูข้อกำหนดการเข้าค่าย 1 ถูกปิดแล้ว')
     request.session.pop('show_camp1_rules_popup', None)
     if not getattr(request, 'is_view_as', False) and not request.user.has_seen_camp1_rules:
         User.objects.filter(pk=request.user.pk).update(has_seen_camp1_rules=True)

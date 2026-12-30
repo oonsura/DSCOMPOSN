@@ -522,10 +522,12 @@
 
           <div class="p-2 rounded bg-light border mb-2 small">
             <div class="form-check mb-1">
+              <input type="hidden" name="alternate" value="0">
               <input class="form-check-input" type="checkbox" name="alternate" value="1" id="aa-alt" {% if active_alternate %}checked{% endif %}>
               <label class="form-check-label fw-semibold" for="aa-alt">จัดแบบเครื่องเว้นเครื่อง (เว้นระยะซ้าย-ขวา)</label>
             </div>
             <div class="form-check mb-1" id="aa-adj-wrap">
+              <input type="hidden" name="skip_adjacent_to_reserve" value="0">
               <input class="form-check-input" type="checkbox" name="skip_adjacent_to_reserve" value="1" id="aa-skip-res" checked>
               <label class="form-check-label" for="aa-skip-res">เว้นที่นั่งติดกับเครื่อง "สำรอง" ด้วย</label>
             </div>
@@ -860,10 +862,12 @@
           {% endfor %}
         </div>
         <div class="form-check mb-1">
+          <input type="hidden" name="alternate" value="0">
           <input class="form-check-input" type="checkbox" name="alternate" value="1" id="mr-alt" checked>
           <label class="form-check-label fw-semibold" for="mr-alt">จัดแบบเครื่องเว้นเครื่อง</label>
         </div>
         <div class="form-check">
+          <input type="hidden" name="skip_adjacent_to_reserve" value="0">
           <input class="form-check-input" type="checkbox" name="skip_adjacent_to_reserve" value="1" id="mr-skip-res" checked>
           <label class="form-check-label" for="mr-skip-res">เว้นที่นั่งติดกับเครื่องสำรอง</label>
         </div>

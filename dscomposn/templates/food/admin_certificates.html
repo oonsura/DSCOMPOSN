@@ -307,7 +307,7 @@
     <a href="{% url 'food:certificates_export_all' %}?year={{ year }}" class="btn btn-warning btn-sm fw-bold text-dark" target="_blank">
       <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i>ดาวน์โหลดเกียรติบัตรทั้งหมด (PDF รวมเล่ม)
     </a>
-    <a href="?year={{ year }}&tab=students&q={{ q }}&status={{ status_filter }}&export=xlsx" class="btn btn-success btn-sm">
+    <a href="?year={{ year }}&tab=students&q={{ q|urlencode }}&status={{ status_filter|urlencode }}&export=xlsx" class="btn btn-success btn-sm">
       <i class="bi bi-file-earmark-excel me-1"></i>Export รายชื่อ (Excel)
     </a>
   </div>

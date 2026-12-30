@@ -1814,3 +1814,174 @@ class AllYearsFilterAndPairedCampPasswordTests(TestCase):
             'birth_date_text': '15/05/2553', 'parent_phone': '0812345678',
         })
         self.assertRedirects(r_ex, reverse('composn:change_password'), fetch_redirect_response=False)
+
+
+class FullAuditRegressionTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.c2_staff = User.objects.create_user('c2_audit', role=User.ROLE_CAMP2_STAFF, is_first_login=False)
+        self.stu = User.objects.create_user(
+            '69DS50', role=User.ROLE_MEMBER, first_name='ออดิต', last_name='ทดสอบ',
+            school_name='โรงเรียนทดสอบ', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+
+    def test_all_users_reset_and_quick_actions_and_camp2_staff_links(self):
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. กรอง role=camp2_staff แล้วกดลิงก์ "ล้าง" (?reset=1) -> ต้องไม่เด้งกลับไปค่าเดิม
+        r1 = ac.get(reverse('composn:admin_all_users') + '?role=camp2_staff')
+        self.assertEqual(r1.status_code, 200)
+        html1 = r1.content.decode('utf-8')
+        self.assertIn('?reset=1', html1)
+        self.assertIn(reverse('composn:admin_user_reset_password', args=[self.c2_staff.pk]), html1)
+        self.assertIn(reverse('composn:admin_user_toggle', args=[self.c2_staff.pk]), html1)
+        self.assertIn('#D9722B', html1)
+
+        r_reset = ac.get(reverse('composn:admin_all_users') + '?reset=1')
+        self.assertEqual(r_reset.status_code, 200)
+        self.assertIn('69DS50', r_reset.content.decode('utf-8'))
+
+        # 2. เจ้าหน้าที่ค่าย 2 ดูรายละเอียดนักเรียน -> ปุ่มกลับชี้ไป camp2_manage (ไม่ติด 403)
+        c2 = Client()
+        c2.force_login(self.c2_staff)
+        detail_html = c2.get(reverse('composn:admin_user_detail', args=[self.stu.pk])).content.decode('utf-8')
+        self.assertIn(f'href="{reverse("food:camp2_manage")}"', detail_html)
+        self.assertNotIn(f'href="{reverse("composn:admin_users")}"', detail_html)
+
+        # 3. หน้าจัดการค่าย 2 เมื่อยังไม่ประกาศผล -> ซ่อนปุ่ม "ไปหน้าอนุมัติประกาศผล" สำหรับเจ้าหน้าที่ค่าย 2
+        c2_mgr_html = c2.get(reverse('food:camp2_manage') + '?year=2569').content.decode('utf-8')
+        self.assertNotIn('ไปหน้าอนุมัติประกาศผล', c2_mgr_html)
+        adm_mgr_html = ac.get(reverse('food:camp2_manage') + '?year=2569').content.decode('utf-8')
+        self.assertIn('ไปหน้าอนุมัติประกาศผล', adm_mgr_html)
+
+    def test_camp2_rights_import_dashboard_and_trash_restore_after_camp1_approval(self):
+        from composn.models import RightsRound, UseRecord
+        from food.models import ScoreApproval
+
+        ScoreApproval.objects.create(academic_year=2569, is_approved=True, approved_by=self.admin)
+        RightsRound.objects.create(academic_year=2569, camp_level=1, is_open=False, opened_by=self.admin)
+        RightsRound.objects.create(academic_year=2569, camp_level=2, is_open=False, opened_by=self.admin)
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # Dashboard ต้องปิดเฉพาะปุ่มเปิดรอบค่าย 1 แต่เปิดรอบค่าย 2 ได้
+        dash_html = ac.get(reverse('composn:admin_dashboard') + '?year=2569').content.decode('utf-8')
+        self.assertIn('name="round_id"', dash_html)
+        c2_round = RightsRound.objects.get(academic_year=2569, camp_level=2)
+        marker = f'<input type="hidden" name="round_id" value="{c2_round.pk}">'
+        idx = dash_html.index(marker)
+        snippet = dash_html[idx:idx + 350]
+        self.assertNotIn('disabled', snippet)
+
+        # Trash restore สำหรับ UseRecord ค่าย 2 ต้องกู้คืนได้แม้ค่าย 1 ประกาศผลแล้ว
+        ur2 = UseRecord.objects.create(
+            user=self.stu, academic_year=2569, camp_level=2,
+            is_used=True, rights_code='68KM99',
+        )
+        ur2.delete(user=self.admin)
+        ac.post(reverse('composn:admin_trash'), {'model': 'use_record', 'id': ur2.pk})
+        self.assertTrue(UseRecord.objects.filter(pk=ur2.pk, is_deleted=False).exists())
+
+    def test_hidden_menu_member_guards_and_camp1_popup_no_loop(self):
+        from composn.models import SiteAnnouncement
+
+        CertificateYearStatus.objects.create(academic_year=2569, is_published=True)
+        ann = SiteAnnouncement.get_by_key(SiteAnnouncement.KEY_CAMP1_RULES)
+        ann.is_active = True
+        ann.content_html = '<p>ข้อกำหนดทดสอบ</p>'
+        ann.save()
+
+        # ตั้งรหัสผ่านครั้งแรก -> ต้องไม่ตั้ง show_camp1_rules_popup เพราะเมนูถูกซ่อนแล้ว
+        self.stu.is_first_login = True
+        self.stu.set_password('69DS50')
+        self.stu.save()
+
+        mc = Client()
+        mc.post(reverse('composn:login'), {'username': '69DS50', 'password': '69DS50'})
+        mc.post(reverse('composn:change_password'), {'action': 'confirm_identity'})
+        mc.post(reverse('composn:change_password'), {
+            'old_password': '69DS50', 'new_password1': 'NewStuPass99', 'new_password2': 'NewStuPass99',
+        })
+        self.assertNotIn('show_camp1_rules_popup', mc.session)
+
+        # แม้มี flag ค้างอยู่ใน session -> popup ต้องไม่เด้ง และ ack ต้องเคลียร์สำเร็จโดยไม่ติด 403
+        s = mc.session
+        s['show_camp1_rules_popup'] = True
+        s.save()
+        ts_html = mc.get(reverse('composn:training_scores')).content.decode('utf-8')
+        self.assertNotIn(reverse('food:member_training_schedule'), ts_html)
+        self.assertNotIn('camp1RulesFirstLoginModal', ts_html)
+
+        ack = mc.post(reverse('composn:member_camp1_rules_ack'))
+        self.assertEqual(ack.status_code, 200)
+        self.assertTrue(ack.json()['ok'])
+        self.assertNotIn('show_camp1_rules_popup', mc.session)
+
+    def test_survey_required_validation_and_signin_year_and_checkbox_off(self):
+        from datetime import date
+        from food.models import CampSurvey, CampSurveyAnswer, CampSurveyQuestion, TrainingDate
+
+        # 1. แบบสอบถาม: ตอบบางข้อแต่เว้นข้อที่จำเป็น -> ต้องไม่บันทึก
+        sv = CampSurvey.objects.create(academic_year=2569, title='แบบสอบถามทดสอบ', is_open=True)
+        q1 = CampSurveyQuestion.objects.create(
+            survey=sv, question_text='ข้อจำเป็น 1', question_type=CampSurveyQuestion.TYPE_TEXT,
+            is_required=True, sort_order=1,
+        )
+        q2 = CampSurveyQuestion.objects.create(
+            survey=sv, question_text='ข้อไม่จำเป็น 2', question_type=CampSurveyQuestion.TYPE_TEXT,
+            is_required=False, sort_order=2,
+        )
+        mc = Client()
+        mc.force_login(self.stu)
+        mc.post(reverse('food:member_surveys'), {
+            'survey_id': str(sv.pk), f'q_{q1.pk}': '', f'q_{q2.pk}': 'ตอบเฉพาะข้อไม่จำเป็น',
+        })
+        self.assertFalse(CampSurveyAnswer.objects.filter(survey=sv, user=self.stu).exists())
+
+        # 2. signin_sheet: ส่ง td_id ของปีเก่าโดยไม่ส่ง year -> ต้องสลับไปใช้ปีของ td_id นั้นอัตโนมัติ
+        td_old = TrainingDate.objects.create(
+            academic_year=2568, date=date(2025, 10, 5), event_type=TrainingDate.TYPE_TRAINING,
+        )
+        ac = Client()
+        ac.force_login(self.admin)
+        sh_html = ac.get(reverse('food:signin_sheet') + f'?td_id={td_old.pk}').content.decode('utf-8')
+        self.assertIn('value="2568" selected', sh_html)
+
+        # 3. staff_attendance: ส่งวันที่ข้ามปี (ปี 2568) กับ year=2569 -> ต้องเพิกเฉยวันที่ปีเก่า
+        TrainingDate.objects.create(
+            academic_year=2569, date=date(2026, 10, 10), event_type=TrainingDate.TYPE_TRAINING,
+        )
+        att_html = ac.get(reverse('food:staff_attendance') + '?year=2569&date=2025-10-05').content.decode('utf-8')
+        self.assertIn('value="2026-10-10" selected', att_html)
+
+        # 4. exam_seating & copy_schedule_slots: ค่า hidden '0' ต้องทำให้ checkbox เป็น False จริง
+        from food.models import TrainingScheduleSlot
+        td_src = TrainingDate.objects.create(
+            academic_year=2569, date=date(2026, 10, 11), event_type=TrainingDate.TYPE_TRAINING,
+        )
+        td_dst = TrainingDate.objects.create(
+            academic_year=2569, date=date(2026, 10, 12), event_type=TrainingDate.TYPE_TRAINING,
+        )
+        TrainingScheduleSlot.objects.create(
+            training_date=td_src, start_time='09:00', end_time='10:00',
+            detail='รายละเอียดต้นฉบับ', room_or_note='ห้อง 101', custom_lecturers='อ.ทดสอบ',
+        )
+        ac.post(reverse('food:score_categories'), {
+            'action': 'copy_schedule_slots', 'year': '2569', 'tab': 'dates',
+            'source_td_id': str(td_src.pk), 'target_td_ids': [str(td_dst.pk)],
+            'copy_mode': 'replace',
+            'include_detail': ['0'],
+            'include_lecturers': ['0'],
+        })
+        copied = td_dst.schedule_slots.first()
+        self.assertIsNotNone(copied)
+        self.assertEqual(copied.detail, 'รอระบุรายละเอียด')
+        self.assertEqual(copied.custom_lecturers, '')

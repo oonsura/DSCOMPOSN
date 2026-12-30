@@ -30,7 +30,7 @@
 <ul class="nav nav-pills gap-2 mb-3 flex-wrap">
   <li class="nav-item">
     <a class="nav-link {% if not role %}active fw-bold{% else %}bg-white border text-dark{% endif %} py-1 px-3"
-       href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if active %}active={{ active }}&{% endif %}{% if pw_status %}pw_status={{ pw_status }}{% endif %}">
+       href="?{% if q %}q={{ q|urlencode }}&{% endif %}{% if active %}active={{ active }}&{% endif %}{% if pw_status %}pw_status={{ pw_status }}{% endif %}{% if not q and not active and not pw_status %}reset=1{% endif %}">
       ทั้งหมด <span class="badge {% if not role %}bg-white text-primary{% else %}bg-secondary{% endif %} ms-1">{{ role_counts.all }}</span>
     </a>
   </li>
@@ -48,9 +48,9 @@
   </li>
   <li class="nav-item">
     <a class="nav-link {% if role == 'camp2_staff' %}active fw-bold text-white{% else %}bg-white border text-dark{% endif %} py-1 px-3"
-       {% if role == 'camp2_staff' %}style="background:#6f42c1;"{% endif %}
+       {% if role == 'camp2_staff' %}style="background:#D9722B;"{% endif %}
        href="?role=camp2_staff{% if q %}&q={{ q|urlencode }}{% endif %}{% if active %}&active={{ active }}{% endif %}{% if pw_status %}&pw_status={{ pw_status }}{% endif %}">
-      เจ้าหน้าที่ค่าย 2 <span class="badge {% if role == 'camp2_staff' %}bg-white text-dark{% else %}text-white{% endif %} ms-1" {% if role != 'camp2_staff' %}style="background:#6f42c1;"{% endif %}>{{ role_counts.camp2_staff }}</span>
+      เจ้าหน้าที่ค่าย 2 <span class="badge {% if role == 'camp2_staff' %}bg-white text-dark{% else %}text-white{% endif %} ms-1" {% if role != 'camp2_staff' %}style="background:#D9722B;"{% endif %}>{{ role_counts.camp2_staff }}</span>
     </a>
   </li>
   <li class="nav-item">
@@ -85,7 +85,7 @@
       </div>
       <div class="col-auto">
         <button class="btn btn-primary btn-sm"><i class="bi bi-search me-1"></i>ค้นหา</button>
-        <a href="{% url 'composn:admin_all_users' %}" class="btn btn-outline-secondary btn-sm">ล้าง</a>
+        <a href="{% url 'composn:admin_all_users' %}?reset=1" class="btn btn-outline-secondary btn-sm">ล้าง</a>
       </div>
     </form>
   </div>
@@ -106,7 +106,7 @@
           <th>รายละเอียด / สิทธิ์</th>
           <th class="text-center">สถานะ</th>
           <th class="text-center">รหัสผ่าน</th>
-          <th class="text-end" style="width:200px;">จัดการ</th>
+          <th class="text-end" style="width:265px;">จัดการ</th>
         </tr>
       </thead>
       <tbody>
@@ -120,7 +120,7 @@
           <td>
             {% if u.role == 'admin' %}<span class="badge bg-primary">ผู้ดูแลระบบ</span>
             {% elif u.role == 'staff' %}<span class="badge bg-warning text-dark">เจ้าหน้าที่</span>
-            {% elif u.role == 'camp2_staff' %}<span class="badge text-white" style="background:#6f42c1;">เจ้าหน้าที่ค่าย 2</span>
+            {% elif u.role == 'camp2_staff' %}<span class="badge text-white" style="background:#D9722B;">เจ้าหน้าที่ค่าย 2</span>
             {% else %}<span class="badge bg-success">นักเรียน</span>{% endif %}
           </td>
           <td class="small">
@@ -155,6 +155,22 @@
             {% endif %}
             <a href="{% url 'composn:admin_user_detail' u.pk %}" class="btn btn-sm btn-outline-secondary py-0 px-2">ดู</a>
             <a href="{% url 'composn:admin_user_edit' u.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2">แก้ไข</a>
+            <form method="post" action="{% url 'composn:admin_user_reset_password' u.pk %}" class="d-inline"
+                  onsubmit="return confirm('Reset รหัสผ่านของ {{ u.display_code|escapejs }} กลับเป็นค่าเริ่มต้น?')">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm btn-outline-warning py-0 px-2" title="Reset รหัสผ่าน"><i class="bi bi-key"></i></button>
+            </form>
+            {% if u.pk != user.pk %}
+            <form method="post" action="{% url 'composn:admin_user_toggle' u.pk %}" class="d-inline">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="btn btn-sm {% if u.is_active %}btn-outline-secondary{% else %}btn-outline-success{% endif %} py-0 px-2"
+                      title="{% if u.is_active %}ระงับ{% else %}เปิด{% endif %}ใช้งาน">
+                <i class="bi bi-{% if u.is_active %}toggle-on{% else %}toggle-off{% endif %}"></i>
+              </button>
+            </form>
+            {% endif %}
           </td>
         </tr>
         {% empty %}

@@ -201,7 +201,7 @@ class RememberPageStateMiddleware:
     SESSION_KEY = '_page_state'
     SKIP_PREFIXES = ('/static/', '/media/', '/login/', '/logout/', '/session-ping/', '/change-password/',
                      '/display/', '/api/', '/django-admin/', '/certificate/verify/')
-    VOLATILE_PARAMS = {'export', 'timeout', 'reset', 'next', 'kind', 'download', 'print', 'format'}
+    VOLATILE_PARAMS = {'export', 'timeout', 'reset', 'next', 'download', 'print', 'format'}
     STRIP_PARAMS = {'show_preview'}
     MAX_PAGES = 80
 

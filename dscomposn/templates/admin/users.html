@@ -408,7 +408,7 @@
                 <i class="bi bi-pencil"></i>
               </a>
               <form class="d-inline" method="post" action="{% url 'composn:admin_user_reset_password' u.pk %}"
-                    onsubmit="return confirm('Reset รหัสผ่านของ {{ u.camp1_code }} ?')">
+                    onsubmit="return confirm('Reset รหัสผ่านของ {{ u.display_code|escapejs }} กลับเป็นค่าเริ่มต้น?')">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm btn-outline-warning py-0 px-2" title="Reset รหัสผ่าน">
@@ -443,11 +443,11 @@
     <span class="text-muted small">ทั้งหมด {{ page.paginator.count }} รายการ</span>
     <div>
       {% if page.has_previous %}
-        <a class="btn btn-sm btn-outline-secondary" href="?{{ querystring }}&page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>
+        <a class="btn btn-sm btn-outline-secondary" href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page.previous_page_number }}">‹ ก่อนหน้า</a>
       {% endif %}
       <span class="mx-2 small">หน้า {{ page.number }}/{{ page.paginator.num_pages }}</span>
       {% if page.has_next %}
-        <a class="btn btn-sm btn-outline-secondary" href="?{{ querystring }}&page={{ page.next_page_number }}">ถัดไป ›</a>
+        <a class="btn btn-sm btn-outline-secondary" href="?{% if querystring %}{{ querystring }}&{% endif %}page={{ page.next_page_number }}">ถัดไป ›</a>
       {% endif %}
     </div>
   </div>

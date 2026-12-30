@@ -111,9 +111,15 @@ def staff_attendance(request):
         td.col_span = len(td.active_period_list) or 1
 
     raw_date = (request.GET.get('date') or request.POST.get('date') or '').strip()
+    date = None
     if raw_date:
-        date = _parse_date(raw_date)
-    else:
+        parsed_raw = _parse_date(raw_date)
+        in_year_tds = any(td.date == parsed_raw or to_ce_date(td.date) == to_ce_date(parsed_raw) for td in training_dates)
+        if training_dates and not in_year_tds and to_ce_date(parsed_raw).year != (year - 543):
+            date = None
+        else:
+            date = parsed_raw
+    if date is None:
         # เลือกวันนี้หากตรงกับวันในตารางอบรม มิฉะนั้นเลือกวันอบรม/สอบล่าสุดที่มาถึงแล้ว
         exact_today = next((td.date for td in training_dates if to_ce_date(td.date) == today), None)
         arrived_tds = [td.date for td in training_dates if td.can_record]
@@ -420,6 +426,11 @@ def signin_sheet(request):
         except ValueError:
             selected_td = None
         if selected_td:
+            if not year_req and selected_td.academic_year != year:
+                year = selected_td.academic_year
+                all_tds = list(TrainingDate.objects.filter(academic_year=year).order_by('date', 'id'))
+                training_dates = [td for td in all_tds if td.event_type != TrainingDate.TYPE_HOLIDAY]
+                td_by_ce = {to_ce_date(td.date): td for td in all_tds}
             ce_start = ce_end = to_ce_date(selected_td.date)
             if selected_td.event_type in ('training', 'exam'):
                 mode = selected_td.event_type
@@ -3199,8 +3210,10 @@ def score_categories(request):
                 copy_mode = request.POST.get('copy_mode', 'replace')
                 if copy_mode not in ('replace', 'append'):
                     copy_mode = 'replace'
-                include_detail = request.POST.get('include_detail', '1') == '1'
-                include_lecturers = request.POST.get('include_lecturers', '1') == '1'
+                det_vals = request.POST.getlist('include_detail')
+                include_detail = True if not det_vals else ('1' in det_vals)
+                lec_vals = request.POST.getlist('include_lecturers')
+                include_lecturers = True if not lec_vals else ('1' in lec_vals)
                 with transaction.atomic():
                     for target_td in targets:
                         if copy_mode == 'replace':

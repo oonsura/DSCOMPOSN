@@ -13,6 +13,7 @@
       <div class="card-body p-4">
         <form method="post" enctype="multipart/form-data">
           {% csrf_token %}
+          {% if year %}<input type="hidden" name="year" value="{{ year }}">{% endif %}
           {% if form.non_field_errors %}
             <div class="alert alert-danger py-2 small">{{ form.non_field_errors.0 }}</div>
           {% endif %}

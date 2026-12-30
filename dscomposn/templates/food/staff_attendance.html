@@ -319,7 +319,7 @@
     <form class="row g-2 align-items-end" method="get">
       <div class="col-md-2">
         <label class="form-label small fw-semibold mb-1">ปีการศึกษา</label>
-        <select class="form-select form-select-sm" name="year" onchange="this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
+        <select class="form-select form-select-sm" name="year" onchange="if(this.form.date){this.form.date.disabled=true;} this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปี {{ y }}</option>
           {% endfor %}

@@ -413,9 +413,13 @@ def exam_plan_action(request):
                 .values_list('user_id', flat=True)
             )
             user_ids = [ex['user_id'] for ex in examinees if ex['user_id'] not in seated_ids]
-        raw_alt = request.POST.get('alternate')
-        alternate = None if raw_alt in (None, '', 'auto') else (raw_alt == '1')
-        skip_adj = request.POST.get('skip_adjacent_to_reserve', '1') == '1'
+        alt_vals = request.POST.getlist('alternate')
+        if not alt_vals or alt_vals == [''] or alt_vals == ['auto']:
+            alternate = None
+        else:
+            alternate = ('1' in alt_vals)
+        skip_vals = request.POST.getlist('skip_adjacent_to_reserve')
+        skip_adj = True if not skip_vals else ('1' in skip_vals)
         res = auto_assign_multi_rooms(
             plan, pr_ids, user_ids, alternate=alternate, skip_adjacent_to_reserve=skip_adj, actor=request.user,
         )
@@ -467,9 +471,13 @@ def exam_plan_action(request):
             return _seating_redirect(request, year=year, date_id=plan.training_date_id, plan_id=plan.pk, room_id=plan_room.pk)
         pattern = request.POST.get('pattern') or plan_room.effective_fill_pattern
         start_seat_id = _safe_int(request.POST.get('start_seat_id'))
-        raw_alt = request.POST.get('alternate')
-        alternate = None if raw_alt in (None, '', 'auto') else (raw_alt == '1')
-        skip_adj = request.POST.get('skip_adjacent_to_reserve', '1') == '1'
+        alt_vals = request.POST.getlist('alternate')
+        if not alt_vals or alt_vals == [''] or alt_vals == ['auto']:
+            alternate = None
+        else:
+            alternate = ('1' in alt_vals)
+        skip_vals = request.POST.getlist('skip_adjacent_to_reserve')
+        skip_adj = True if not skip_vals else ('1' in skip_vals)
         clear_existing = request.POST.get('clear_existing_students') == '1'
 
         cnt, remaining = auto_assign_room(

@@ -596,7 +596,7 @@ def staff_masterlogic(request):
     if active_game is None and games:
         active_game = games[0]
 
-    group_sessions = _get_staff_group_sessions_with_counts(year)
+    group_sessions = _get_staff_group_sessions_with_counts(current_year)
     preselected_gs_id = _safe_int(request.GET.get('group_session'))
     initial_state = serialize_masterlogic_state(active_game, is_teacher=True) if active_game else None
 
@@ -749,11 +749,11 @@ def staff_positionx(request):
     if active_game is None and games:
         active_game = games[0]
 
-    group_sessions = _get_staff_group_sessions_with_counts(year)
+    group_sessions = _get_staff_group_sessions_with_counts(current_year)
     preselected_gs_id = _safe_int(request.GET.get('group_session'))
     default_gs = next((g for g in group_sessions if g.pk == preselected_gs_id), None) if preselected_gs_id else (group_sessions[0] if group_sessions else None)
-    defaults_group = recommended_positionx_defaults(PositionXGame.MODE_GROUP, group_session=default_gs, year=year)
-    defaults_solo = recommended_positionx_defaults(PositionXGame.MODE_SOLO, year=year)
+    defaults_group = recommended_positionx_defaults(PositionXGame.MODE_GROUP, group_session=default_gs, year=current_year)
+    defaults_solo = recommended_positionx_defaults(PositionXGame.MODE_SOLO, year=current_year)
     initial_state = serialize_positionx_state(active_game, is_teacher=True) if active_game else None
     play_history = get_positionx_play_history(year, is_teacher=True)
 
@@ -947,9 +947,9 @@ def staff_trophyline(request):
     if active_game is None and games:
         active_game = games[0]
 
-    group_sessions = _get_staff_group_sessions_with_counts(year)
+    group_sessions = _get_staff_group_sessions_with_counts(current_year)
     preselected_gs_id = _safe_int(request.GET.get('group_session'))
-    defaults_solo = recommended_trophyline_defaults(TrophyLineGame.MODE_SOLO, year=year)
+    defaults_solo = recommended_trophyline_defaults(TrophyLineGame.MODE_SOLO, year=current_year)
     if active_game:
         active_game = enforce_trophyline_countdown(active_game)
     initial_state = serialize_trophyline_state(active_game, is_teacher=True) if active_game else None
@@ -1126,7 +1126,7 @@ def staff_fruitbasket(request):
     if active_game is None and games:
         active_game = games[0]
 
-    group_sessions = _get_staff_group_sessions_with_counts(year)
+    group_sessions = _get_staff_group_sessions_with_counts(current_year)
     preselected_gs_id = _safe_int(request.GET.get('group_session'))
     if active_game:
         active_game = enforce_fruitbasket_countdown(active_game)
@@ -1530,7 +1530,7 @@ def staff_custom_game(request, slug):
     if active_session is None and sessions:
         active_session = sessions[0]
 
-    group_sessions = _get_staff_group_sessions_with_counts(year)
+    group_sessions = _get_staff_group_sessions_with_counts(current_year)
     preselected_gs_id = _safe_int(request.GET.get('group_session'))
     if active_session:
         active_session = enforce_custom_game_countdown(active_session)
@@ -1645,24 +1645,6 @@ def api_custom_game_chat(request, session_id):
     data = _parse_payload(request)
     try:
         send_custom_game_chat(session, request.user, data.get('message'))
-    except ActivityError as e:
-        return JsonResponse({'ok': False, 'error': str(e)}, status=400)
-    session.refresh_from_db()
-    return JsonResponse(serialize_custom_game_state(session, viewer_user=request.user, is_teacher=False))
-
-
-@require_POST
-@current_student_required
-def api_custom_game_action(request, session_id):
-    session = get_object_or_404(CustomGameSession.objects.select_related('app'), pk=session_id)
-    if not session.app.is_enabled:
-        return JsonResponse({'ok': False, 'error': 'เกมนี้ปิดให้บริการชั่วคราว'}, status=403)
-    data = _parse_payload(request)
-    try:
-        action_type = data.get('actionType') if 'actionType' in data else data.get('action_type')
-        payload = data.get('payload') if 'payload' in data else {}
-        rnd = _safe_int(data.get('round'))
-        send_custom_game_action(session, request.user, action_type=action_type or 'action', payload=payload, round_number=rnd)
     except ActivityError as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=400)
     session.refresh_from_db()

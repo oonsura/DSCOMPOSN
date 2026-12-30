@@ -10,7 +10,7 @@
       {% info_tip "จัดการรายการอาหารและเมนูประจำวัน (หัวการ์ดเปลี่ยนสีตามวันในสัปดาห์)" %}
     </h4>
   </div>
-  <a href="{% url 'food:order_create' %}" class="btn btn-primary btn-sm">
+  <a href="{% url 'food:order_create' %}?year={{ year }}" class="btn btn-primary btn-sm">
     <i class="bi bi-plus-circle me-1"></i>สร้างรายการใหม่
   </a>
 </div>
@@ -70,7 +70,7 @@
                 <i class="bi bi-copy"></i>
               </a>
               <form method="post" action="{% url 'food:order_action' o.pk %}" class="d-inline"
-                    onsubmit="return confirm('ลบรายการอาหาร {{ o.restaurant_name }}?')">
+                    onsubmit="return confirm('ลบรายการอาหาร {{ o.restaurant_name|escapejs }}?')">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete">
                 <button type="submit" class="btn btn-light btn-sm text-danger py-0 px-1" title="ลบ">

@@ -88,7 +88,7 @@
     {% else %}
       <div class="row g-3 mb-4">
         <div class="col-md-6">
-          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก \"ยอมรับตามเงื่อนไข\" เข้าอบรมค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก \"ยืนยันเข้าอบรม\" ค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
+          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก “ยอมรับตามเงื่อนไข” เข้าอบรมค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก “ยืนยันเข้าอบรม” ค่าย 2? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
             {% csrf_token %}
             <input type="hidden" name="year" value="{{ year }}">
             <input type="hidden" name="decision" value="confirmed">
@@ -99,7 +99,7 @@
           </form>
         </div>
         <div class="col-md-6">
-          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก \"ขอสละสิทธิ์\" เข้าค่าย 2 กรณีพิเศษ? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก \"ขอสละสิทธิ์เข้าอบรม\"? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
+          <form method="post" onsubmit="return confirm('{% if is_extra %}ยืนยันเลือก “ขอสละสิทธิ์” เข้าค่าย 2 กรณีพิเศษ? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% else %}ยืนยันเลือก “ขอสละสิทธิ์เข้าอบรม”? เมื่อยืนยันแล้วระบบจะล็อกคำตอบทันที{% endif %}');">
             {% csrf_token %}
             <input type="hidden" name="year" value="{{ year }}">
             <input type="hidden" name="decision" value="waived">

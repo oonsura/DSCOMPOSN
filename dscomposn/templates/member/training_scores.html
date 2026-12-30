@@ -51,9 +51,11 @@
     </h4>
   </div>
   <div class="d-flex flex-wrap align-items-center gap-2">
+    {% if not member_has_camp2 and not member_hide_event_menus %}
     <a href="{% url 'food:member_training_schedule' %}{% if selected_year %}?year={{ selected_year }}{% endif %}" class="btn btn-outline-primary btn-sm fw-semibold">
       <i class="bi bi-calendar-week me-1"></i>ตารางการอบรม
     </a>
+    {% endif %}
     {% if member_training_years|length > 1 %}
     <div class="btn-group btn-group-sm">
       {% for myr in member_training_years %}

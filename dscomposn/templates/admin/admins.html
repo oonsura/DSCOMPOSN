@@ -27,7 +27,7 @@
         <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="ค้นหา ชื่อผู้ใช้ / ชื่อ-นามสกุล">
       </div>
       <div class="col-md-3">
-        <select name="role" class="form-select form-select-sm">
+        <select name="role" class="form-select form-select-sm" onchange="this.form.submit()">
           <option value="">-- ทุกบทบาท (Admin + Staff) --</option>
           <option value="admin" {% if role == 'admin' %}selected{% endif %}>ผู้ดูแลระบบ (Admin)</option>
           <option value="staff" {% if role == 'staff' %}selected{% endif %}>เจ้าหน้าที่ (Staff)</option>
@@ -64,7 +64,7 @@
           <td class="fw-semibold">{{ a.get_full_name|default:"-" }}</td>
           <td>
             {% if a.role == 'admin' %}<span class="badge bg-primary">ผู้ดูแลระบบ (Admin)</span>
-            {% elif a.role == 'camp2_staff' %}<span class="badge text-white" style="background:#6f42c1;">เจ้าหน้าที่ค่าย 2</span>
+            {% elif a.role == 'camp2_staff' %}<span class="badge text-white" style="background:#D9722B;">เจ้าหน้าที่ค่าย 2</span>
             {% else %}<span class="badge bg-warning text-dark">เจ้าหน้าที่ (Staff)</span>{% endif %}
           </td>
           <td>
@@ -115,6 +115,7 @@
               <form method="post" action="{% url 'composn:admin_user_delete' a.pk %}" class="d-inline"
                     onsubmit="return confirm('ลบบัญชี {{ a.camp1_code }} ?')">
                 {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm btn-outline-danger py-0 px-2" title="ลบ"><i class="bi bi-trash"></i></button>
               </form>
               {% endif %}

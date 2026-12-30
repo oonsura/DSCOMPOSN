@@ -11,7 +11,7 @@
     {% if not is_admin_viewer %}<span class="badge bg-info text-dark">ดูอย่างเดียว</span>{% endif %}
   </h4>
   <div class="d-flex flex-wrap gap-1">
-    <a class="btn btn-sm btn-outline-secondary" href="{% if obj.role == 'member' or not is_admin_viewer %}{% url 'composn:admin_users' %}{% else %}{% url 'composn:admin_admins' %}{% endif %}"><i class="bi bi-arrow-left me-1"></i>กลับหน้ารายชื่อ</a>
+    <a class="btn btn-sm btn-outline-secondary" href="{% if user.role == 'camp2_staff' %}{% url 'food:camp2_manage' %}{% elif obj.role == 'member' or not is_admin_viewer %}{% url 'composn:admin_users' %}{% else %}{% url 'composn:admin_admins' %}{% endif %}"><i class="bi bi-arrow-left me-1"></i>กลับหน้ารายชื่อ</a>
     {% if is_admin_viewer %}
     {% if not is_view_as %}
     <a class="btn btn-sm btn-success" href="{% url 'composn:admin_user_view_as' obj.pk %}" target="_blank" rel="noopener" title="เปิดหน้าต่างใหม่ดูมุมมองเสมือนผู้ใช้นี้เข้าสู่ระบบ">

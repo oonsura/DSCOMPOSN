@@ -1061,12 +1061,14 @@ class SmokeTests(TestCase):
         ac.post(reverse('food:surveys_manage'), {'action': 'create_default_food_survey'})
         survey = CampSurvey.objects.filter(academic_year=2569).first()
         self.assertIsNotNone(survey)
-        q1 = survey.questions.order_by('sort_order').first()
+        q1, q2, q3 = list(survey.questions.order_by('sort_order')[:3])
 
-        # นักเรียนทำแบบสอบถาม
+        # นักเรียนทำแบบสอบถาม (ตอบคำถามที่จำเป็นครบทั้ง 3 ข้อ)
         mc.post(reverse('food:member_surveys'), {
             'survey_id': str(survey.pk),
             f'q_{q1.pk}': 'อาหารฮาลาล (อิสลาม)',
+            f'q_{q2.pk}': ['ข้าวผัด'],
+            f'q_{q3.pk}': '5',
         })
 
         # ตรวจสอบบน Dashboard ของ Admin ว่าเห็นสรุปศาสนาอิสลาม แพ้อาหาร และผลแบบสอบถาม

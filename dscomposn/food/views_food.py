@@ -236,7 +236,7 @@ def order_create(request):
         messages.success(request, 'สร้างรายการอาหารแล้ว เพิ่มเมนูได้ที่หน้านี้')
         return redirect('food:order_detail', pk=o.pk)
     return render(request, 'food/order_form.html', {
-        'form': form, 'title': 'สร้างรายการอาหาร', 'existing_restaurants': existing_restaurants,
+        'form': form, 'title': 'สร้างรายการอาหาร', 'existing_restaurants': existing_restaurants, 'year': year,
     })
 
 
@@ -921,7 +921,7 @@ def member_surveys(request):
             if q.is_required and not ans_text:
                 missing_required.append(q.question_text)
             answers_to_save.append((q, ans_text))
-        if missing_required and not any(ans for _, ans in answers_to_save):
+        if missing_required:
             messages.error(request, f'กรุณาตอบคำถามที่จำเป็นให้ครบถ้วน: {", ".join(missing_required[:3])}')
             return redirect('food:member_surveys')
         with transaction.atomic():

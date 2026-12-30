@@ -919,7 +919,7 @@ def users(request):
     is_current_q = current_cohort_q(year_int)
     is_rights_q = Q(pk__in=used_ids) & ~is_current_q
 
-    if is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF):
+    if is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF):
         qs = qs.filter(role=role)
         current_count = 0
         rights_count = 0
@@ -1194,7 +1194,7 @@ def user_detail(request, pk):
         'total_score': total, 'score_breakdown': breakdown,
         'logs': AuditLog.objects.filter(Q(user=user) | Q(target_model='User', target_id=user.pk))[:30] if is_admin_viewer else [],
         'action_labels': ACTION_LABELS,
-        'password_form': AdminSetPasswordForm() if is_admin_viewer else None,
+        'password_form': AdminSetPasswordForm(target_user=user) if is_admin_viewer else None,
     }
     return render(request, 'admin/user_detail.html', ctx)
 
@@ -1337,7 +1337,7 @@ def users_bulk_action(request):
     count = qs.count()
     if not count:
         messages.warning(request, 'กรุณาเลือกรายการผู้ใช้ก่อนดำเนินการ')
-        return redirect('composn:admin_users')
+        return _safe_redirect_next(request, 'composn:admin_users')
 
     if action in ('activate', 'deactivate', 'assign_center', 'delete'):
         from food.models import locked_user_ids_for
@@ -2775,7 +2775,10 @@ def trash(request):
         if model:
             obj = get_object_or_404(model.all_objects, pk=request.POST.get('id'), is_deleted=True)
             obj_year = obj.category.academic_year if model.__name__ == 'Score' else getattr(obj, 'academic_year', None)
-            if obj_year and ScoreApproval.is_year_approved(obj_year):
+            is_camp1_rights = model in (UseRecord, ArchiveRecord) and getattr(obj, 'camp_level', 1) == 1
+            if obj_year and ScoreApproval.is_year_approved(obj_year) and (
+                model not in (UseRecord, ArchiveRecord) or is_camp1_rights
+            ):
                 messages.error(request, year_locked_message(obj_year))
                 return redirect(request.get_full_path())
             if model is ArchiveRecord and ArchiveRecord.objects.filter(
@@ -2809,7 +2812,8 @@ def trash(request):
         items = list(qs.order_by('-deleted_at')[:200])
         for item in items:
             iy = item.category.academic_year if key == 'score' else getattr(item, 'academic_year', None)
-            item.is_year_locked = bool(iy in approved_set)
+            is_locked_camp = (key not in ('use_record', 'archive_record')) or (getattr(item, 'camp_level', 1) == 1)
+            item.is_year_locked = bool(iy in approved_set and is_locked_camp)
         sections.append({'key': key, 'label': labels[key], 'items': items})
     return render(request, 'admin/trash.html', {'sections': sections})
 

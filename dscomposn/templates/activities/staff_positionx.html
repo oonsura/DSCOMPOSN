@@ -154,7 +154,7 @@
   <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
     <span class="small fw-semibold text-muted">รอบเกม:</span>
     {% for g in games %}
-      <a href="{% url 'activities:staff_positionx' %}?game={{ g.pk }}"
+      <a href="{% url 'activities:staff_positionx' %}?year={{ academic_year }}&game={{ g.pk }}"
          class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
         {{ g.title }} (X={{ g.position_x }}, {{ g.total_cards }} ใบ)
         <span class="badge {% if g.status == 'playing' %}bg-success{% elif g.status == 'finished' %}bg-secondary{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>

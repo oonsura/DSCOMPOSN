@@ -50,13 +50,13 @@
     <button type="button" onclick="window.print()" class="btn btn-warning btn-sm fw-bold text-dark">
       <i class="bi bi-printer-fill me-1"></i>พิมพ์เอกสาร (A4)
     </button>
-    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}&export=docx" class="btn btn-outline-primary btn-sm fw-semibold">
+    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}&export=docx" class="btn btn-outline-primary btn-sm fw-semibold">
       <i class="bi bi-file-earmark-word-fill me-1 text-primary"></i>Export Word (.docx)
     </a>
-    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}&export=pdf" class="btn btn-outline-danger btn-sm fw-semibold" target="_blank">
+    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}&export=pdf" class="btn btn-outline-danger btn-sm fw-semibold" target="_blank">
       <i class="bi bi-file-earmark-pdf-fill me-1 text-danger"></i>Export PDF
     </a>
-    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}&export=xlsx" class="btn btn-outline-success btn-sm fw-semibold">
+    <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}&export=xlsx" class="btn btn-outline-success btn-sm fw-semibold">
       <i class="bi bi-file-earmark-excel me-1 text-success"></i>Export Excel (.xlsx)
     </a>
     <button type="button" class="btn btn-outline-secondary btn-sm fw-semibold" id="btn-announcement-cert-zip-modal" data-bs-toggle="modal" data-bs-target="#announcementCertZipModal">
@@ -125,11 +125,11 @@
   <div id="announcement-pdf-stage" style="display:none; max-width:210mm; margin:0 auto 32px; background:#525659; border-radius:6px; overflow:hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.28);">
     <div class="bg-dark text-white py-2 px-3 d-flex justify-content-between align-items-center small">
       <span><i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>ตัวอย่างไฟล์ PDF จริง (เรนเดอร์จากระบบ ReportLab 100%)</span>
-      <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}&export=pdf" target="_blank" class="text-white text-decoration-none">
+      <a href="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}&export=pdf" target="_blank" class="text-white text-decoration-none">
         <i class="bi bi-box-arrow-up-right me-1"></i>เปิดในแท็บใหม่
       </a>
     </div>
-    <iframe id="announcement-pdf-iframe" data-src="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}&export=pdf#toolbar=0&navpanes=0&view=Fit" style="width:100%; height:920px; border:none; display:block; background:#fff;"></iframe>
+    <iframe id="announcement-pdf-iframe" data-src="?year={{ year }}&only={% if only_passed %}passed{% else %}all{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}&export=pdf#toolbar=0&navpanes=0&view=Fit" style="width:100%; height:920px; border:none; display:block; background:#fff;"></iframe>
   </div>
 
   <!-- โหมดหน้ากระดาษ A4 HTML (จัดหน้าและพิมพ์) -->
@@ -383,7 +383,7 @@
                 {% info_tip "ค่าเริ่มต้น: 30 คน (ระบบจะคัดเลือกผู้ที่ได้คะแนนรวมสูงสุดตามลำดับจำนวนคนที่ระบุ)" %}
               </label>
               <div class="input-group input-group-sm">
-                <input type="number" min="0" name="max_qualified_count" class="form-control fw-bold text-primary" value="{% if is_approved %}{{ approval.max_qualified_count }}{% else %}{{ setting.max_qualified_count }}{% endif %}" placeholder="30" {% if is_approved %}disabled{% endif %}>
+                <input type="number" min="0" name="max_qualified_count" class="form-control fw-bold text-primary" value="{% if is_approved %}{{ approval.max_qualified_count }}{% else %}{{ effective_max_qualified }}{% endif %}" placeholder="30" {% if is_approved %}disabled{% endif %}>
                 <span class="input-group-text fw-semibold">คน</span>
               </div>
               {% if is_approved %}

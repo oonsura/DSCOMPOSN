@@ -517,14 +517,14 @@
                           <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2 fw-semibold">ปิดรอบ</button>
                         {% else %}
                           <button type="submit" class="btn btn-sm btn-success py-1 px-2 fw-semibold"
-                                  {% if quick_toggles.is_approved %}disabled title="ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว"{% endif %}>
+                                  {% if quick_toggles.is_approved and item.camp_level == 1 %}disabled title="ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว"{% endif %}>
                             เปิดรอบใหม่
                           </button>
                         {% endif %}
                       {% else %}
                         <input type="hidden" name="camp_level" value="{{ item.camp_level }}">
                         <button type="submit" class="btn btn-sm btn-success py-1 px-2 fw-semibold"
-                                {% if quick_toggles.is_approved %}disabled title="ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว"{% endif %}>
+                                {% if quick_toggles.is_approved and item.camp_level == 1 %}disabled title="ปีการศึกษา {{ year }} อนุมัติประกาศผลแล้ว"{% endif %}>
                           เปิดรอบ
                         </button>
                       {% endif %}
@@ -700,6 +700,7 @@
         </div>
       </a>
     </div>
+      </div>
     </div>
   </div>
 

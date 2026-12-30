@@ -183,7 +183,7 @@
     <form method="get" class="row g-2 align-items-end" id="signin-filter-form">
       <div class="col-md-2">
         <label class="form-label small fw-semibold mb-1">ปีการศึกษา</label>
-        <select name="year" class="form-select form-select-sm" onchange="if(this.form.td_id){this.form.td_id.value='';} this.form.submit();">
+        <select name="year" class="form-select form-select-sm" onchange="if(this.form.td_id){this.form.td_id.value='';} if(this.form.date_start){this.form.date_start.value='';} if(this.form.date_end){this.form.date_end.value='';} this.form.submit();">
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปี {{ y }}</option>
           {% endfor %}

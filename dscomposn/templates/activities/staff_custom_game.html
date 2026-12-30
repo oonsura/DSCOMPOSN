@@ -98,7 +98,7 @@
 {% if sessions %}
 <div class="d-flex flex-wrap gap-2 mb-3">
   {% for s in sessions %}
-    <a href="?session={{ s.pk }}" class="btn btn-sm {% if active_session and s.pk == active_session.pk %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
+    <a href="?year={{ academic_year }}&session={{ s.pk }}" class="btn btn-sm {% if active_session and s.pk == active_session.pk %}btn-primary fw-bold{% else %}btn-outline-secondary{% endif %}">
       {{ s.title }} <span class="badge bg-light text-dark ms-1">R{{ s.current_round }}</span>
     </a>
   {% endfor %}

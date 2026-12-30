@@ -297,7 +297,7 @@
   <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
     <span class="small fw-semibold text-muted">รอบเกม:</span>
     {% for g in games %}
-      <a href="{% url 'activities:staff_trophyline' %}?game={{ g.pk }}"
+      <a href="{% url 'activities:staff_trophyline' %}?year={{ academic_year }}&game={{ g.pk }}"
          class="btn btn-sm {% if active_game and active_game.pk == g.pk %}btn-primary{% else %}btn-outline-secondary{% endif %}">
         {{ g.title }} ({{ g.min_number }}–{{ g.max_number }})
         <span class="badge {% if g.status == 'round_open' %}bg-success{% elif g.status == 'revealed' %}bg-dark{% else %}bg-warning text-dark{% endif %} ms-1">{{ g.get_status_display }}</span>

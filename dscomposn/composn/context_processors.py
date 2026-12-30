@@ -368,6 +368,7 @@ def site_context(request):
                 rm = getattr(request, 'resolver_match', None)
                 if (
                     not member_has_camp2
+                    and not hide_menus
                     and sess is not None
                     and sess.get('show_camp1_rules_popup')
                     and (not rm or rm.url_name != 'change_password')
