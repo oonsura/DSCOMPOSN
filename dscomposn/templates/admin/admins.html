@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load composn_tags %}
-{% block title %}ผู้ดูแลและเจ้าหน้าที่{% endblock %}
+{% block title %}ผู้ดูแลและเจ้าหน้าที่{% include 'admin/_set_password_modal.html' %}
+{% endblock %}
 {% block content %}
 <div class="page-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
   <div>
@@ -54,7 +55,7 @@
           <th>สิทธิ์ที่ได้รับ</th>
           <th>สถานะ</th>
           <th>รหัสผ่าน</th>
-          <th style="width:255px;">จัดการ</th>
+          <th style="width:295px;">จัดการ</th>
         </tr>
       </thead>
       <tbody>
@@ -98,8 +99,12 @@
               <a href="{% url 'composn:admin_user_edit' a.pk %}" class="btn btn-sm btn-outline-primary py-0 px-2" title="แก้ไข">
                 <i class="bi bi-pencil"></i> แก้ไข
               </a>
+              <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" title="ตั้งรหัสผ่านใหม่"
+                      onclick="openSetPasswordModal('{% url 'composn:admin_user_set_password' a.pk %}', '{{ a.camp1_code|escapejs }} {{ a.get_full_name|escapejs }}', true)">
+                <i class="bi bi-shield-lock"></i>
+              </button>
               <form method="post" action="{% url 'composn:admin_user_reset_password' a.pk %}" class="d-inline"
-                    onsubmit="return confirm('Reset รหัสผ่านของ {{ a.camp1_code }} เป็น 1234 ?')">
+                    onsubmit="return confirm('Reset รหัสผ่านของ {{ a.camp1_code|escapejs }} กลับเป็นค่าเริ่มต้น ({{ a.default_password_description|escapejs }}) ?')">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm btn-outline-warning py-0 px-2" title="Reset รหัสผ่าน"><i class="bi bi-key"></i></button>
@@ -129,4 +134,5 @@
     </table>
   </div>
 </div>
+{% include 'admin/_set_password_modal.html' %}
 {% endblock %}

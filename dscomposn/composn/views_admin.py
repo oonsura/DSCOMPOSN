@@ -1222,6 +1222,7 @@ def user_edit(request, pk):
         'form': form, 'title': f'แก้ไขผู้ใช้ {user.camp1_code}', 'obj': user,
         'cancel_url': cancel_url, 'staff_perm_fields': STAFF_PERM_FIELDS,
         'allow_photo_upload': True,
+        'password_form': AdminSetPasswordForm(target_user=user),
     })
 
 
@@ -1375,23 +1376,25 @@ def user_toggle(request, pk):
 @require_POST
 def user_reset_password(request, pk):
     """Reset รหัสผ่านกลับเป็นค่าเริ่มต้น (Admin/Staff = 1234, นักเรียน = รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้, นักเรียนใหม่ = ยืนยันด้วยรหัสสอบ)"""
+    from django.contrib.auth import update_session_auth_hash
+
     user = get_object_or_404(User, pk=pk)
-    mode, pw = user.reset_to_default_password(clear_session=(user.pk != request.user.pk))
+    is_self = (user.pk == request.user.pk)
+    mode, _pw = user.reset_to_default_password(clear_session=(not is_self))
+    if is_self:
+        update_session_auth_hash(request, user)
+        User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
+    desc = user.default_password_description
     if mode == 'exam_code':
         log_action(request.user, 'reset_password', target=user, new_value='reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง', request=request)
-        messages.success(request, f'Reset รหัสผ่านของ {user.display_code} แล้ว (นักเรียนต้องเข้าสู่ระบบผ่านแท็บนักเรียนใหม่เพื่อตั้งรหัสผ่านใหม่)')
     elif mode == 'camp1_and_camp2':
         log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น (รหัสค่าย 1 / รหัสค่าย 2)', request=request)
-        messages.success(
-            request,
-            f'Reset รหัสผ่านของ {user.display_code} กลับเป็นค่าเริ่มต้นแล้ว '
-            f'(เข้าด้วย {user.camp1_code} ใช้รหัสผ่าน "{user.camp1_code}" หรือเข้าด้วย {user.camp2_code} ใช้รหัสผ่าน "{user.camp2_code}" '
-            f'และต้องเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)',
-        )
     else:
         log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น', request=request)
-        messages.success(request, f'Reset รหัสผ่านของ {user.display_code} เป็น "{pw}" แล้ว '
-                                  f'(ผู้ใช้ต้องเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)')
+    messages.success(
+        request,
+        f'Reset รหัสผ่านของ {user.display_code} เรียบร้อย — รหัสผ่านเริ่มต้น: {desc} (ต้องเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)',
+    )
     return _safe_redirect_next(request, 'composn:admin_users')
 
 
@@ -1433,10 +1436,20 @@ def users_bulk_action(request):
                            new_value={'bulk_center': center, 'count': len(allowed_pks)}, request=request)
                 messages.success(request, f'กำหนดศูนย์ {center} ให้ {len(allowed_pks)} บัญชีเรียบร้อย')
     elif action == 'reset_password':
-        for u in qs:
+        reset_users = list(qs)
+        for u in reset_users:
             u.reset_to_default_password(clear_session=True)
-        log_action(request.user, 'reset_password', target_model='User', new_value={'bulk_reset': count}, request=request)
-        messages.success(request, f'Reset รหัสผ่าน {count} บัญชีเรียบร้อย')
+        log_action(request.user, 'reset_password', target_model='User', new_value={'bulk_reset': len(reset_users)}, request=request)
+        if len(reset_users) <= 5:
+            details = ', '.join(f'{u.display_code} → {u.default_password_description}' for u in reset_users)
+            messages.success(request, f'Reset รหัสผ่าน {len(reset_users)} บัญชีเรียบร้อย — รหัสผ่านเริ่มต้น: {details}')
+        else:
+            messages.success(
+                request,
+                f'Reset รหัสผ่าน {len(reset_users)} บัญชีเรียบร้อย — '
+                f'รหัสผ่านเริ่มต้น: นักเรียนใช้รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้ที่กรอก, '
+                f'นักเรียนใหม่ยืนยันด้วยรหัสสอบ, เจ้าหน้าที่ใช้ "1234"',
+            )
     elif action == 'delete':
         deletable_members = [u for u in users_list if u.role == User.ROLE_MEMBER and u.can_be_deleted]
         blocked_camp_codes = [u.display_code for u in users_list if u.role == User.ROLE_MEMBER and not u.can_be_deleted]
@@ -1480,18 +1493,28 @@ def users_bulk_action(request):
 @admin_required
 @require_POST
 def user_set_password(request, pk):
+    from django.contrib.auth import update_session_auth_hash
+
     user = get_object_or_404(User, pk=pk)
+    fallback_url = reverse('composn:admin_user_detail', args=[pk])
     form = AdminSetPasswordForm(request.POST, target_user=user)
     if form.is_valid():
         user.set_password(form.cleaned_data['new_password'])
         user.is_first_login = form.cleaned_data['force_change']
-        user.save()
+        if user.pk == request.user.pk:
+            user.save(update_fields=['password', 'is_first_login', 'updated_at'])
+            update_session_auth_hash(request, user)
+            User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
+        else:
+            user.current_session_key = ''
+            user.save(update_fields=['password', 'is_first_login', 'current_session_key', 'updated_at'])
         log_action(request.user, 'set_password', target=user, request=request)
-        messages.success(request, f'เปลี่ยนรหัสผ่านให้ {user.camp1_code} เรียบร้อย')
+        force_note = ' (บังคับเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)' if user.is_first_login else ''
+        messages.success(request, f'เปลี่ยนรหัสผ่านให้ {user.display_code} เรียบร้อย{force_note}')
     else:
         err_msg = ' '.join(e for errs in form.errors.values() for e in errs) or 'รหัสผ่านไม่ถูกต้อง'
         messages.error(request, err_msg)
-    return redirect('composn:admin_user_detail', pk=pk)
+    return _safe_redirect_next(request, fallback_url)
 
 
 # =============================================================================

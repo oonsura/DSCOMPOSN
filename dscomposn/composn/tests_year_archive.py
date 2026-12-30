@@ -2145,3 +2145,99 @@ class FullAuditRegressionTests(TestCase):
         self.assertIsNotNone(copied)
         self.assertEqual(copied.detail, 'รอระบุรายละเอียด')
         self.assertEqual(copied.custom_lecturers, '')
+
+
+class AdminPasswordManagementAndResetNoticeTests(TestCase):
+    def setUp(self):
+        s = SystemSetting.get()
+        s.current_academic_year = 2569
+        s.save()
+        self.admin = User.objects.filter(camp1_code='admin').first() or User.objects.create_superuser('admin', '1234')
+        self.admin.set_password('AdminPass!99')
+        self.admin.is_first_login = False
+        self.admin.save()
+        self.staff = User.objects.create_user('stf_pw', role=User.ROLE_STAFF, is_first_login=False)
+        self.c2_staff = User.objects.create_user('c2_pw', role=User.ROLE_CAMP2_STAFF, is_first_login=False)
+        self.stu = User.objects.create_user(
+            '69DS71', role=User.ROLE_MEMBER, first_name='ตั้งรหัส', last_name='ทดสอบ',
+            school_name='โรงเรียนทดสอบ', academic_year=2569, current_level='ม.4', is_first_login=False,
+        )
+        self.stu_c2 = User.objects.create_user(
+            '68DS72', camp2_code='68KM72', role=User.ROLE_MEMBER, first_name='สองค่าย', last_name='ทดสอบ',
+            school_name='โรงเรียนทดสอบ', academic_year=2568, current_level='ม.4', is_first_login=False,
+        )
+
+    def test_admin_can_set_password_for_all_roles_and_pages_show_controls(self):
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # ปุ่มตั้งรหัสผ่านใหม่แสดงครบทุกหน้าจัดการผู้ใช้
+        for url in (
+            reverse('composn:admin_users') + '?year=all',
+            reverse('composn:admin_all_users'),
+            reverse('composn:admin_admins'),
+        ):
+            html = ac.get(url).content.decode('utf-8')
+            self.assertIn('openSetPasswordModal', html)
+            self.assertIn('adminSetPasswordModal', html)
+
+        # หน้า user_edit และ user_detail มีฟอร์มจัดการรหัสผ่าน + แจ้งรหัสเริ่มต้น
+        for url_name in ('composn:admin_user_edit', 'composn:admin_user_detail'):
+            html = ac.get(reverse(url_name, args=[self.stu_c2.pk])).content.decode('utf-8')
+            self.assertIn('name="new_password"', html)
+            self.assertIn('name="new_password_confirm"', html)
+            self.assertIn('รหัสค่าย 1', html)
+            self.assertIn('68KM72', html)
+
+        # Admin แก้รหัสผ่านของทุกบทบาทได้และ redirect กลับตาม next
+        back_url = reverse('composn:admin_all_users')
+        for target, new_pw in (
+            (self.staff, 'NewStaffPw99'),
+            (self.c2_staff, 'NewCamp2Pw99'),
+            (self.stu, 'StuPw99'),
+            (self.admin, 'NewAdminPw99'),
+        ):
+            if target.pk != self.admin.pk:
+                target.current_session_key = 'stale-session-key'
+                target.save(update_fields=['current_session_key'])
+            r = ac.post(reverse('composn:admin_user_set_password', args=[target.pk]), {
+                'new_password': new_pw, 'new_password_confirm': new_pw,
+                'force_change': '', 'next': back_url,
+            })
+            self.assertRedirects(r, back_url, fetch_redirect_response=False)
+            target.refresh_from_db()
+            self.assertTrue(target.check_password(new_pw))
+            if target.pk != self.admin.pk:
+                self.assertEqual(target.current_session_key, '')
+
+        # หลัง Admin เปลี่ยนรหัสตัวเอง session ยังไม่หลุด
+        self.assertEqual(ac.get(reverse('composn:admin_all_users')).status_code, 200)
+
+    def test_reset_password_notices_show_default_passwords(self):
+        from django.contrib.messages import get_messages
+
+        ac = Client()
+        ac.force_login(self.admin)
+
+        # 1. Reset รายคน: แจ้งรหัสผ่านเริ่มต้นชัดเจนสำหรับทุกประเภทผู้ใช้
+        r_stf = ac.post(reverse('composn:admin_user_reset_password', args=[self.staff.pk]), follow=True)
+        msgs_stf = ' '.join(str(m) for m in get_messages(r_stf.wsgi_request))
+        self.assertIn('"1234"', msgs_stf)
+
+        r_s1 = ac.post(reverse('composn:admin_user_reset_password', args=[self.stu.pk]), follow=True)
+        msgs_s1 = ' '.join(str(m) for m in get_messages(r_s1.wsgi_request))
+        self.assertIn('69DS71', msgs_s1)
+
+        r_s2 = ac.post(reverse('composn:admin_user_reset_password', args=[self.stu_c2.pk]), follow=True)
+        msgs_s2 = ' '.join(str(m) for m in get_messages(r_s2.wsgi_request))
+        self.assertIn('68DS72', msgs_s2)
+        self.assertIn('68KM72', msgs_s2)
+
+        # 2. Bulk Reset <= 5 คน: แสดงรายละเอียดรหัสผ่านเริ่มต้นรายบุคคล
+        r_bulk = ac.post(reverse('composn:admin_users_bulk_action'), {
+            'bulk_action': 'reset_password', 'user_ids': [self.stu.pk, self.stu_c2.pk],
+        }, follow=True)
+        msgs_bulk = ' '.join(str(m) for m in get_messages(r_bulk.wsgi_request))
+        self.assertIn('รหัสผ่านเริ่มต้น:', msgs_bulk)
+        self.assertIn('69DS71', msgs_bulk)
+        self.assertIn('68KM72', msgs_bulk)

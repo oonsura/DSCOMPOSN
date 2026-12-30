@@ -89,8 +89,9 @@
     {% if is_admin_viewer %}
     <div class="card mb-3"><div class="card-body">
       <h6>รหัสผ่าน</h6>
-      <form method="post" action="{% url 'composn:admin_user_reset_password' obj.pk %}" class="mb-3" onsubmit="return confirm('Reset รหัสผ่านกลับเป็นรหัสเริ่มต้น?')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-warning btn-sm">{% if obj.role == 'member' %}{% if obj.camp2_code %}Reset กลับเป็นค่าเริ่มต้น (รหัสค่าย 1 / รหัสค่าย 2){% elif obj.has_camp1_code %}Reset กลับเป็นค่าเริ่มต้น (รหัสค่าย 1){% else %}Reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง{% endif %}{% else %}Reset กลับเป็นค่าเริ่มต้น (1234){% endif %}</button></form>
-      <form method="post" action="{% url 'composn:admin_user_set_password' obj.pk %}">{% csrf_token %}
+      <div class="small text-muted mb-2">รหัสผ่านเริ่มต้น: <strong>{{ obj.default_password_description }}</strong></div>
+      <form method="post" action="{% url 'composn:admin_user_reset_password' obj.pk %}" class="mb-3" onsubmit="return confirm('Reset รหัสผ่านของ {{ obj.display_code|escapejs }} กลับเป็นค่าเริ่มต้น ({{ obj.default_password_description|escapejs }}) ?')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="btn btn-warning btn-sm">{% if obj.role == 'member' %}{% if obj.camp2_code %}Reset กลับเป็นค่าเริ่มต้น (รหัสค่าย 1 / รหัสค่าย 2){% elif obj.has_camp1_code %}Reset กลับเป็นค่าเริ่มต้น (รหัสค่าย 1){% else %}Reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง{% endif %}{% else %}Reset กลับเป็นค่าเริ่มต้น (1234){% endif %}</button></form>
+      <form method="post" action="{% url 'composn:admin_user_set_password' obj.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
         <div class="input-group input-group-sm mb-2">{{ password_form.new_password }}</div>
         <div class="input-group input-group-sm mb-2">{{ password_form.new_password_confirm }}</div>
         <div class="form-check small mb-2">{{ password_form.force_change }} {{ password_form.force_change.label }}</div>

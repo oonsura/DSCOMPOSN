@@ -88,6 +88,41 @@
     <a class="btn btn-outline-secondary ms-1" href="{% if cancel_url %}{% url cancel_url %}{% else %}{% url 'composn:admin_users' %}{% endif %}">ยกเลิก</a>
   </div>
 </form></div></div>
+{% if obj and password_form %}
+<div class="card mt-3 border-primary-subtle">
+  <div class="card-header bg-light fw-semibold py-2">
+    <i class="bi bi-shield-lock me-2 text-primary"></i>จัดการรหัสผ่าน
+  </div>
+  <div class="card-body">
+    <div class="small text-muted mb-2">รหัสผ่านเริ่มต้น: <strong>{{ obj.default_password_description }}</strong></div>
+    <form method="post" action="{% url 'composn:admin_user_reset_password' obj.pk %}" class="mb-3"
+          onsubmit="return confirm('Reset รหัสผ่านของ {{ obj.display_code|escapejs }} กลับเป็นค่าเริ่มต้น ({{ obj.default_password_description|escapejs }}) ?')">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn btn-warning btn-sm fw-semibold"><i class="bi bi-key me-1"></i>Reset รหัสผ่านกลับเป็นค่าเริ่มต้น</button>
+    </form>
+    <hr class="my-3">
+    <form method="post" action="{% url 'composn:admin_user_set_password' obj.pk %}" class="row g-2 align-items-end">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold mb-1">{{ password_form.new_password.label }}</label>
+        {{ password_form.new_password }}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold mb-1">{{ password_form.new_password_confirm.label }}</label>
+        {{ password_form.new_password_confirm }}
+      </div>
+      <div class="col-md-4">
+        <button class="btn btn-outline-primary btn-sm fw-semibold"><i class="bi bi-check2-circle me-1"></i>ตั้งรหัสผ่านใหม่</button>
+      </div>
+      <div class="col-12">
+        <div class="form-check small">{{ password_form.force_change }} <label class="form-check-label" for="{{ password_form.force_change.id_for_label }}">{{ password_form.force_change.label }}</label></div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 {% block extra_js %}
 <script>

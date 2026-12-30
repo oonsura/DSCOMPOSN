@@ -389,6 +389,21 @@ class User(AbstractBaseUser, PermissionsMixin):
         self.save(update_fields=update_fields)
         return mode, default_pw
 
+    @property
+    def default_password_description(self):
+        """คำอธิบายรหัสผ่านเริ่มต้นสำหรับแจ้งผู้ดูแลระบบเมื่อ Reset รหัสผ่าน"""
+        if self.role == self.ROLE_MEMBER:
+            if self.has_camp1_code and self.camp2_code:
+                return f'รหัสค่าย 1 "{self.camp1_code}" หรือรหัสค่าย 2 "{self.camp2_code}" ตามชื่อผู้ใช้ที่กรอก'
+            if self.has_camp1_code:
+                return f'รหัสค่าย 1 "{self.camp1_code}"'
+            if self.camp2_code:
+                return f'รหัสค่าย 2 "{self.camp2_code}"'
+            if self.exam_code:
+                return f'ยืนยันตัวตนด้วยรหัสสอบ "{self.exam_code}" + วันเกิด + เบอร์ผู้ปกครอง (แท็บนักเรียนใหม่)'
+            return f'รหัสผู้ใช้ "{self.camp1_code}"'
+        return '"1234"'
+
     # ---------- Helpers ----------
     def get_full_name(self):
         return f'{self.first_name} {self.last_name}'.strip()

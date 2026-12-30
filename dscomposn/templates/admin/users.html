@@ -180,7 +180,7 @@
           <i class="bi bi-slash-circle me-1"></i>ระงับการใช้งาน
         </button>
         <button type="submit" name="bulk_action" value="reset_password" class="btn btn-warning btn-sm text-dark"
-                onclick="return confirm('Reset รหัสผ่านของผู้ใช้ที่เลือกกลับเป็นค่าเริ่มต้น?')">
+                onclick="return confirm('Reset รหัสผ่านของผู้ใช้ที่เลือกกลับเป็นค่าเริ่มต้น? (นักเรียนใช้รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้ที่กรอก, นักเรียนใหม่ยืนยันด้วยรหัสสอบ)')">
           <i class="bi bi-key me-1"></i>Reset รหัส
         </button>
         <button type="button" class="btn btn-danger btn-sm" onclick="openBulkDeleteModal()">
@@ -277,7 +277,7 @@
           <th class="text-center">แพ้อาหาร</th>
           <th class="text-center">สถานะ</th>
           <th class="text-center">รหัสผ่าน</th>
-          <th style="width:{% if is_admin_viewer %}225px{% else %}76px{% endif %};">จัดการ</th>
+          <th style="width:{% if is_admin_viewer %}260px{% else %}76px{% endif %};">จัดการ</th>
         </tr>
       </thead>
       <tbody>
@@ -423,8 +423,12 @@
               <a class="btn btn-sm btn-outline-primary py-0 px-2" href="{% url 'composn:admin_user_edit' u.pk %}" title="แก้ไข">
                 <i class="bi bi-pencil"></i>
               </a>
+              <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" title="ตั้งรหัสผ่านใหม่"
+                      onclick="openSetPasswordModal('{% url 'composn:admin_user_set_password' u.pk %}', '{{ u.display_code|escapejs }} {{ u.get_full_name|escapejs }}', {% if u.role == 'member' %}false{% else %}true{% endif %})">
+                <i class="bi bi-shield-lock"></i>
+              </button>
               <form class="d-inline" method="post" action="{% url 'composn:admin_user_reset_password' u.pk %}"
-                    onsubmit="return confirm('Reset รหัสผ่านของ {{ u.display_code|escapejs }} กลับเป็นค่าเริ่มต้น?')">
+                    onsubmit="return confirm('Reset รหัสผ่านของ {{ u.display_code|escapejs }} กลับเป็นค่าเริ่มต้น ({{ u.default_password_description|escapejs }}) ?')">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
                 <button class="btn btn-sm btn-outline-warning py-0 px-2" title="Reset รหัสผ่าน">
@@ -523,6 +527,7 @@
     </div>
   </div>
 </div>
+{% include 'admin/_set_password_modal.html' %}
 {% endif %}
 {% endblock %}
 {% block extra_js %}
