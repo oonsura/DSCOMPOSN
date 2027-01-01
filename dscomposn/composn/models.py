@@ -127,6 +127,20 @@ class SoftDeleteModel(models.Model):
         self.save(update_fields=['is_deleted', 'deleted_at', 'deleted_by'])
 
 
+def purge_session_key(session_key):
+    """ลบ session ออกจากทั้ง session store (รวม cache ของ cached_db) และตาราง Session"""
+    if not session_key:
+        return
+    try:
+        import importlib
+        from django.contrib.sessions.models import Session
+        engine = importlib.import_module(settings.SESSION_ENGINE)
+        engine.SessionStore(session_key=session_key).delete()
+        Session.objects.filter(session_key=session_key).delete()
+    except Exception:
+        pass
+
+
 # =============================================================================
 # User
 # =============================================================================
@@ -383,10 +397,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
         self.is_first_login = True
         update_fields = ['password', 'is_first_login', 'updated_at']
+        old_session_key = ''
         if clear_session:
+            old_session_key = self.current_session_key or ''
             self.current_session_key = ''
             update_fields.append('current_session_key')
         self.save(update_fields=update_fields)
+        if old_session_key:
+            purge_session_key(old_session_key)
         return mode, default_pw
 
     @property

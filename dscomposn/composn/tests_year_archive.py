@@ -2306,3 +2306,100 @@ class AdminPasswordManagementAndResetNoticeTests(TestCase):
         self.assertIn('รหัสผ่านเริ่มต้น:', msgs_bulk)
         self.assertIn('69DS71', msgs_bulk)
         self.assertIn('68KM72', msgs_bulk)
+
+    def test_status_dot_white_for_unchanged_password_and_red_for_suspended(self):
+        suspended = User.objects.create_user(
+            '69DS79', role=User.ROLE_MEMBER, first_name='ระงับ', last_name='ทดสอบ',
+            school_name='โรงเรียนทดสอบ', academic_year=2569, current_level='ม.4',
+            is_first_login=False, is_active=False,
+        )
+        ac = Client()
+        ac.force_login(self.admin)
+
+        url = reverse('composn:admin_users') + '?year=2569&rights_eligible=all'
+        h_before = ac.get(url).content.decode('utf-8')
+        # คำอธิบายสัญลักษณ์แยกวงกลมขาว (ยังไม่เปลี่ยนรหัส) กับวงกลมแดง (ระงับใช้งาน)
+        self.assertIn('status-dot status-dot-white me-1"></span>ยังไม่เปลี่ยนรหัส', h_before)
+        self.assertIn('status-dot status-dot-red me-1"></span>ระงับใช้งาน', h_before)
+        # นักเรียนที่ถูกระงับแสดงจุดแดง
+        self.assertIn('status-dot status-dot-red" title="ระงับการใช้งาน"', h_before)
+        self.assertFalse(self.stu.is_first_login)
+
+        # Reset รายคน -> ต้องบังคับเปลี่ยนรหัส (is_first_login=True) และแสดงวงกลมสีขาว
+        ac.post(reverse('composn:admin_user_reset_password', args=[self.stu.pk]))
+        self.stu.refresh_from_db()
+        self.assertTrue(self.stu.is_first_login)
+        h_after = ac.get(url).content.decode('utf-8')
+        self.assertIn('status-dot status-dot-white" title="ยังไม่เปลี่ยนรหัสผ่าน"', h_after)
+        self.assertNotIn('status-dot status-dot-red" title="ยังไม่เปลี่ยนรหัสผ่าน"', h_after)
+
+        # Bulk Reset -> ต้องบังคับเปลี่ยนรหัสเช่นเดียวกัน
+        self.stu.is_first_login = False
+        self.stu.save(update_fields=['is_first_login'])
+        ac.post(reverse('composn:admin_users_bulk_action'), {
+            'bulk_action': 'reset_password', 'user_ids': [self.stu.pk],
+        })
+        self.stu.refresh_from_db()
+        self.assertTrue(self.stu.is_first_login)
+        self.assertTrue(suspended.pk)
+
+    def test_reset_and_set_password_purge_active_session_and_unlock_lockout(self):
+        # 1. Session ที่เปิดอยู่ต้องหลุดทันทีหลัง Admin Reset รหัสผ่าน
+        sc_active = Client()
+        self.stu.set_password('MyOldPw99!')
+        self.stu.save(update_fields=['password'])
+        rl = sc_active.post(reverse('composn:login'), {'username': '69DS71', 'password': 'MyOldPw99!'})
+        self.assertRedirects(rl, reverse('composn:home'), fetch_redirect_response=False)
+        self.assertEqual(sc_active.get(reverse('composn:profile')).status_code, 200)
+
+        ac = Client()
+        ac.force_login(self.admin)
+        ac.post(reverse('composn:admin_user_reset_password', args=[self.stu.pk]))
+        r_kicked = sc_active.get(reverse('composn:profile'))
+        self.assertEqual(r_kicked.status_code, 302)
+        self.assertIn('/login/', r_kicked['Location'])
+
+        # 2. ถ้าบัญชีถูกล็อกชั่วคราว (429) หลังกรอกรหัสผิดเกินกำหนด Reset รหัสผ่านต้องปลดล็อกให้อัตโนมัติ
+        bad_c = Client()
+        for _ in range(6):
+            bad_c.post(reverse('composn:login'), {'username': '69DS71', 'password': 'wrong'})
+        r_locked = bad_c.post(reverse('composn:login'), {'username': '69DS71', 'password': '69DS71'})
+        self.assertEqual(r_locked.status_code, 429)
+
+        ac.post(reverse('composn:admin_user_reset_password', args=[self.stu.pk]))
+        c_new = Client()
+        r_ok = c_new.post(reverse('composn:login'), {'username': '69DS71', 'password': '69DS71'})
+        self.assertRedirects(r_ok, reverse('composn:change_password'), fetch_redirect_response=False)
+        # เข้าหน้าอื่นก่อนเปลี่ยนรหัสผ่านไม่ได้
+        r_block = c_new.get(reverse('composn:profile'))
+        self.assertRedirects(r_block, reverse('composn:change_password'), fetch_redirect_response=False)
+
+        # 3. กรณี Admin ตั้งรหัสผ่านใหม่ (user_set_password) ต้องปลดล็อกและล้าง session เดิมทันทีเช่นกัน
+        self.stu.is_first_login = False
+        self.stu.save(update_fields=['is_first_login'])
+        c_live = Client()
+        c_live.post(reverse('composn:login'), {'username': '69DS71', 'password': '69DS71'})
+        bad_c2 = Client()
+        for _ in range(6):
+            bad_c2.post(reverse('composn:login'), {'username': '69DS71', 'password': 'wrong'})
+        ac.post(reverse('composn:admin_user_set_password', args=[self.stu.pk]), {
+            'new_password': 'AdminSetPw88', 'new_password_confirm': 'AdminSetPw88', 'force_change': 'on',
+        })
+        self.assertEqual(c_live.get(reverse('composn:profile')).status_code, 302)
+        c_after = Client()
+        r_after = c_after.post(reverse('composn:login'), {'username': '69DS71', 'password': 'AdminSetPw88'})
+        self.assertRedirects(r_after, reverse('composn:change_password'), fetch_redirect_response=False)
+
+    def test_current_year_camp2_rights_used_filter_without_camp1_approval(self):
+        from composn.models import UseRecord
+
+        # ปี 2569 ยังไม่มีการอนุมัติประกาศผลค่าย 1 แต่มีนักเรียนรุ่น 2568 กดใช้สิทธิ์ค่าย 2 ในปี 2569
+        UseRecord.objects.create(
+            user=self.stu_c2, academic_year=2569, camp_level=2, is_used=True, rights_code='68KM72',
+        )
+        ac = Client()
+        ac.force_login(self.admin)
+        r = ac.get(reverse('composn:admin_users') + '?year=2569&camp=2&rights_used=used&tab=rights')
+        html = r.content.decode('utf-8')
+        self.assertIn('68KM72', html)
+        self.assertEqual(r.context['rights_count'], 1)

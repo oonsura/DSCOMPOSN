@@ -117,7 +117,7 @@
                 กู้คืน
               </button>
               {% endif %}
-              <form class="d-inline" method="post" onsubmit="return confirm('ลบไฟล์สำรอง {{ f.name }}?')">
+              <form class="d-inline" method="post" onsubmit="return confirm('ลบไฟล์สำรอง {{ f.name|escapejs }}?')">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="delete_full_backup">
                 <input type="hidden" name="name" value="{{ f.name }}">

@@ -13,6 +13,10 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.2);
   }
   .status-dot-green { background-color: #28a745; }
+  .status-dot-white {
+    background-color: #ffffff;
+    border: 2px solid #6c757d;
+  }
   .status-dot-red { background-color: #dc3545; }
   .tri-btn {
     background: transparent;
@@ -156,7 +160,8 @@
       </div>
       <div class="col-auto ms-auto small text-muted d-flex flex-wrap align-items-center gap-3">
         <span><span class="status-dot status-dot-green me-1"></span>ใช้งาน / เปลี่ยนรหัสแล้ว</span>
-        <span><span class="status-dot status-dot-red me-1"></span>ระงับ / ยังไม่เปลี่ยนรหัส</span>
+        <span><span class="status-dot status-dot-white me-1"></span>ยังไม่เปลี่ยนรหัส</span>
+        <span><span class="status-dot status-dot-red me-1"></span>ระงับใช้งาน</span>
         <span><i class="bi bi-triangle-fill tri-pink me-1"></i>โรคประจำตัว</span>
         <span><i class="bi bi-triangle-fill tri-purple me-1"></i>แพ้อาหาร</span>
       </div>
@@ -406,7 +411,7 @@
           </td>
           <td class="text-center">
             {% if u.is_first_login %}
-              <span class="status-dot status-dot-red" title="ยังไม่เปลี่ยนรหัสผ่าน"></span>
+              <span class="status-dot status-dot-white" title="ยังไม่เปลี่ยนรหัสผ่าน"></span>
             {% else %}
               <span class="status-dot status-dot-green" title="เปลี่ยนรหัสผ่านแล้ว"></span>
             {% endif %}

@@ -40,8 +40,10 @@ from .models import (ArchiveRecord, AuditLog, CAMP_CODE_REGEX, DASHBOARD_PRESETS
                      DASHBOARD_SUMMARY_CHOICES, DASHBOARD_WIDGET_CHOICES, DASHBOARD_WIDGET_GROUPS,
                      DEFAULT_DASHBOARD_WIDGETS, LevelChangeRequest, MAX_ACADEMIC_YEAR, MIN_ACADEMIC_YEAR,
                      PROFILE_EDITABLE_CHOICES, RightsRound,
-                     SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User)
+                     SchoolChangeRequest, SiteAnnouncement, SystemSetting, UseRecord, User,
+                     purge_session_key)
 from .roster import current_cohort_q, rights_user_ids_for_year
+from .security import check_login_lockout, unlock_login
 from .system_backup import (SystemBackupError, create_full_backup, get_system_health_stats,
                             is_sqlite_backup_supported, list_full_backups, prune_auto_backups,
                             repair_sqlite_and_clean_sessions, restore_full_backup, safe_full_backup_path)
@@ -57,6 +59,13 @@ def _lock_helpers():
         ScoreApproval, approved_years_set, camp2_code_year, user_approved_years, year_locked_message,
     )
     return ScoreApproval, approved_years_set, camp2_code_year, user_approved_years, year_locked_message
+
+
+def _unlock_user_if_locked(user, by=None, request=None):
+    """ปลดล็อกบัญชีอัตโนมัติหากกำลังถูกระงับชั่วคราว (429) จากการกรอกรหัสผิดเกินกำหนด"""
+    code = (user.camp1_code or user.camp2_code or user.exam_code or '').strip()
+    if code and check_login_lockout(code)['locked']:
+        unlock_login('username', code, by=by, request=request)
 
 
 def _paginate(request, qs, per_page=50):
@@ -958,7 +967,7 @@ def users(request):
         cur_year, camp_level=2 if camp == '2' else rights_camp_level,
     )
     is_current_q = current_cohort_q(cur_year)
-    is_rights_q = Q(pk__in=used_ids) & ~is_current_q
+    is_rights_q = Q(pk__in=used_ids_for_rights_filter) & ~is_current_q
 
     is_non_member_role = bool(is_admin_viewer and role in (User.ROLE_ADMIN, User.ROLE_STAFF, User.ROLE_CAMP2_STAFF))
     if is_non_member_role:
@@ -966,7 +975,7 @@ def users(request):
     elif is_all_years:
         base_qs = qs.filter(role=User.ROLE_MEMBER)
     elif is_cur_year_view:
-        base_qs = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids))
+        base_qs = qs.filter(role=User.ROLE_MEMBER).filter(is_current_q | Q(pk__in=used_ids_for_rights_filter))
     else:
         base_qs = qs.filter(role=User.ROLE_MEMBER).filter(current_cohort_q(year_int))
 
@@ -1395,6 +1404,7 @@ def user_reset_password(request, pk):
     if is_self:
         update_session_auth_hash(request, user)
         User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
+    _unlock_user_if_locked(user, by=request.user, request=request)
     desc = user.default_password_description
     if mode == 'exam_code':
         log_action(request.user, 'reset_password', target=user, new_value='reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง', request=request)
@@ -1450,6 +1460,7 @@ def users_bulk_action(request):
         reset_users = list(qs)
         for u in reset_users:
             u.reset_to_default_password(clear_session=True)
+            _unlock_user_if_locked(u, by=request.user, request=request)
         log_action(request.user, 'reset_password', target_model='User', new_value={'bulk_reset': len(reset_users)}, request=request)
         if len(reset_users) <= 5:
             details = ', '.join(f'{u.display_code} → {u.default_password_description}' for u in reset_users)
@@ -1517,8 +1528,12 @@ def user_set_password(request, pk):
             update_session_auth_hash(request, user)
             User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
         else:
+            old_session_key = user.current_session_key or ''
             user.current_session_key = ''
             user.save(update_fields=['password', 'is_first_login', 'current_session_key', 'updated_at'])
+            if old_session_key:
+                purge_session_key(old_session_key)
+        _unlock_user_if_locked(user, by=request.user, request=request)
         log_action(request.user, 'set_password', target=user, request=request)
         force_note = ' (บังคับเปลี่ยนรหัสผ่านเมื่อ Login ครั้งถัดไป)' if user.is_first_login else ''
         messages.success(request, f'เปลี่ยนรหัสผ่านให้ {user.display_code} เรียบร้อย{force_note}')
