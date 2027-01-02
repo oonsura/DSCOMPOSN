@@ -2567,3 +2567,13 @@ class Track2FoodRegressionTests(TestCase):
         sc.post(reverse('food:exam_rooms_manage'), {'action': 'toggle_room_active', 'room_id': str(room.pk)})
         plan.refresh_from_db()
         self.assertFalse(plan.is_open)
+
+    def test_preview_score_excel_rejects_oversized_file(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .excel_import import MAX_TABULAR_UPLOAD_BYTES, preview_score_excel
+
+        big_file = SimpleUploadedFile('scores.csv', b'a,b\n', content_type='text/csv')
+        big_file.size = MAX_TABULAR_UPLOAD_BYTES + 1
+        res = preview_score_excel(big_file, User.objects.none(), [], exam_no=1, year=2569)
+        self.assertFalse(res['success'])
+        self.assertIn('ขนาดใหญ่เกินกำหนด', res['error_message'])

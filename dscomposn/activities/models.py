@@ -706,6 +706,9 @@ class FruitBasketTeamMessage(models.Model):
         verbose_name = 'แชทวางแผนทีม Fruit Basket'
         verbose_name_plural = 'แชทวางแผนทีม Fruit Basket'
         ordering = ['created_at', 'id']
+        indexes = [
+            models.Index(fields=['table', 'participant', 'id'], name='idx_fbmsg_tbl_part_id'),
+        ]
 
 
 # =============================================================================

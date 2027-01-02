@@ -498,7 +498,8 @@ def order_export(request, pk):
     o = get_object_or_404(FoodOrder, pk=pk)
     rows = [[s.camp_code_snapshot, s.full_name_snapshot, s.food_menu.menu_name, s.quantity,
              s.selected_at] for s in o.selections.select_related('food_menu').order_by('camp_code_snapshot')]
-    summary = [[m.menu_name, m.total_selected()] for m in o.menus.all()]
+    menus_with_total = o.menus.annotate(total_qty=Sum('selections__quantity'))
+    summary = [[m.menu_name, int(m.total_qty or 0)] for m in menus_with_total]
     wb = build_workbook([
         ('สรุปเมนู', ['เมนู', 'จำนวนรวม'], summary),
         ('รายชื่อ', ['รหัสค่าย 1', 'ชื่อ-นามสกุล', 'เมนู', 'จำนวน', 'เวลาเลือก'], rows)])
@@ -874,7 +875,7 @@ def surveys_manage(request):
             'order': o,
             'total_quantity': total_sel,
             'user_count': user_cnt,
-            'menu_count': o.menus.count(),
+            'menu_count': len(o.menus.all()),
         })
 
     return render(request, 'food/surveys_manage.html', {

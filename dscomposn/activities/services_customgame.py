@@ -396,25 +396,25 @@ def _throttle(kind, session_id, user_id, seconds):
 
 def enforce_custom_game_countdown(session):
     """ปิดรับคำตอบ/การกระทำอัตโนมัติบนเซิร์ฟเวอร์เมื่อเวลา countdown หมด (ป้องกันเกมค้างหากครูหลุด)"""
+    now = timezone.now()
     if (
         not session
         or session.status != CustomGameSession.STATUS_PLAYING
         or session.countdown_ends_at is None
-        or timezone.now() < session.countdown_ends_at
+        or now < session.countdown_ends_at
     ):
         return session
-    with transaction.atomic():
-        s = CustomGameSession.objects.select_for_update().get(pk=session.pk)
-        if (
-            s.status == CustomGameSession.STATUS_PLAYING
-            and s.countdown_ends_at is not None
-            and timezone.now() >= s.countdown_ends_at
-        ):
-            s.countdown_ends_at = None
-            s.round_locked = True
-            s.save(update_fields=['countdown_ends_at', 'round_locked'])
+    claimed = CustomGameSession.objects.filter(
+        pk=session.pk,
+        status=CustomGameSession.STATUS_PLAYING,
+        countdown_ends_at__isnull=False,
+        countdown_ends_at__lte=now,
+    ).update(countdown_ends_at=None, round_locked=True)
+    if claimed:
+        with transaction.atomic():
+            s = CustomGameSession.objects.select_for_update().get(pk=session.pk)
             s.bump_revision()
-    session.refresh_from_db()
+        session.refresh_from_db()
     return session
 
 
@@ -805,7 +805,7 @@ def add_custom_game_scores(session, updates):
         s = CustomGameSession.objects.select_for_update().get(pk=session.pk)
         existing = {
             sc.user_id: sc
-            for sc in CustomGameScore.objects.filter(session=s, user_id__in=valid_uids)
+            for sc in CustomGameScore.objects.select_for_update().filter(session=s, user_id__in=valid_uids)
         }
         for uid, has_set, val, meta in normalized:
             if uid not in valid_uids:

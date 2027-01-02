@@ -71,14 +71,14 @@
   <div class="card-body py-2">
     <form method="get" class="row g-2 align-items-center">
       <div class="col-md-3">
-        <select name="year" class="form-select form-select-sm" onchange="this.form.submit()" title="เลือกปีการศึกษา">
+        <select name="year" class="form-select form-select-sm" aria-label="เลือกปีการศึกษา" onchange="this.form.submit()" title="เลือกปีการศึกษา">
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปีการศึกษา {{ y }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-3">
-        <select name="only" class="form-select form-select-sm" onchange="this.form.submit()">
+        <select name="only" class="form-select form-select-sm" aria-label="กรองผู้ผ่านการคัดเลือก" onchange="this.form.submit()">
           <option value="passed" {% if only_passed %}selected{% endif %}>เฉพาะผู้ผ่านการคัดเลือก ({{ passed_count }} คน)</option>
           <option value="all" {% if not only_passed %}selected{% endif %}>แสดงทั้งหมด ({{ all_count }} คน)</option>
         </select>

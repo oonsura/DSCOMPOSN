@@ -4,6 +4,8 @@ Middleware ความปลอดภัย
 - SingleSessionMiddleware: 1 Account ใช้ได้เครื่องเดียว หาก Login ซ้ำให้เครื่องเก่าหลุด
 - ForcePasswordChangeMiddleware: บังคับเปลี่ยนรหัสผ่านครั้งแรก
 """
+import logging
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.contrib import messages
@@ -17,6 +19,8 @@ VIEW_AS_PARAM = '_view_as'
 VIEW_AS_HEADER = 'X-View-As'
 VIEW_AS_SALT = 'dscomposn-admin-view-as'
 VIEW_AS_MAX_AGE = 4 * 3600
+
+logger = logging.getLogger(__name__)
 
 
 def make_view_as_token(admin_user, session_key, target_user):
@@ -125,6 +129,17 @@ class SingleSessionMiddleware:
                 request.path.startswith('/api/')
                 or request.headers.get('x-requested-with') == 'XMLHttpRequest'
             )
+            if not user.is_active:
+                old_key = user.current_session_key or ''
+                if old_key:
+                    from .models import User, purge_session_key
+                    User.objects.filter(pk=user.pk, current_session_key=old_key).update(current_session_key='')
+                    purge_session_key(old_key)
+                logout(request)
+                messages.warning(request, 'บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อผู้ดูแลระบบ')
+                if is_api_or_xhr:
+                    return JsonResponse({'ok': False, 'error': 'account_inactive'}, status=401)
+                return redirect('composn:login')
             key = request.session.session_key
             if user.current_session_key and key and user.current_session_key != key:
                 from .audit import log_action
@@ -137,7 +152,6 @@ class SingleSessionMiddleware:
 
             # บังคับใช้เวลาตัดการเชื่อมต่ออัตโนมัติ (auto_logout_minutes) จากการตั้งค่าระบบ
             try:
-                import time
                 from .models import SystemSetting
                 setting = getattr(request, '_site_setting', None) or SystemSetting.get()
                 mins = max(0, int(getattr(setting, 'auto_logout_minutes', 5)))
@@ -151,7 +165,11 @@ class SingleSessionMiddleware:
                 if mins > 0:
                     timeout_sec = mins * 60
                     last_ts = request.session.get('_last_activity')
-                    if last_ts is not None and (now_ts - float(last_ts)) > timeout_sec:
+                    try:
+                        last_ts_val = float(last_ts) if last_ts is not None else None
+                    except (TypeError, ValueError):
+                        last_ts_val = None
+                    if last_ts_val is not None and (now_ts - last_ts_val) > timeout_sec:
                         if user.current_session_key == key:
                             from .models import User
                             User.objects.filter(pk=user.pk, current_session_key=key).update(current_session_key='')
@@ -159,16 +177,20 @@ class SingleSessionMiddleware:
                         if is_api_or_xhr:
                             return JsonResponse({'ok': False, 'error': 'session_timeout'}, status=401)
                         return redirect('/login/?timeout=1')
-                    if (not is_passive_poll or ping_active) and (last_ts is None or (now_ts - float(last_ts)) >= 25):
+                    if (not is_passive_poll or ping_active) and (last_ts_val is None or (now_ts - last_ts_val) >= 25):
                         request.session['_last_activity'] = now_ts
                         request.session.set_expiry(max(timeout_sec + 60, 300))
                 elif not is_passive_poll or ping_active:
                     last_ts = request.session.get('_last_activity')
-                    if last_ts is None or (now_ts - float(last_ts)) >= 60:
+                    try:
+                        last_ts_val = float(last_ts) if last_ts is not None else None
+                    except (TypeError, ValueError):
+                        last_ts_val = None
+                    if last_ts_val is None or (now_ts - last_ts_val) >= 60:
                         request.session['_last_activity'] = now_ts
                         request.session.set_expiry(86400)
             except Exception:
-                pass
+                logger.exception('Unexpected error enforcing auto-logout in SingleSessionMiddleware')
         return self.get_response(request)
 
 
@@ -291,6 +313,17 @@ class SecurityHeadersMiddleware:
             response['Referrer-Policy'] = 'same-origin'
         if not response.has_header('Permissions-Policy'):
             response['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+        if not response.has_header('Content-Security-Policy'):
+            response['Content-Security-Policy'] = (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: blob:; "
+                "font-src 'self' data:; "
+                "object-src 'none'; "
+                "base-uri 'self'; "
+                "frame-ancestors 'self'"
+            )
 
         user = getattr(request, 'user', None)
         is_public_static = request.path.startswith(('/static/', '/media/system/'))

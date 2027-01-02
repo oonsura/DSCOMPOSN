@@ -29,8 +29,8 @@ from django.db.models import FileField
 from django.utils import timezone
 
 from .system_backup import (MAX_BACKUP_UPLOAD_BYTES, MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES,
-                            SQLITE_HEADER_MAGIC, SystemBackupError, create_full_backup,
-                            is_sqlite_backup_supported)
+                            SQLITE_HEADER_MAGIC, SystemBackupError, _RESTORE_LOCK,
+                            create_full_backup, is_sqlite_backup_supported)
 
 logger = logging.getLogger(__name__)
 
@@ -450,7 +450,7 @@ def restore_multiple_year_archives(sources, media_root=None, backup_dir=None,
         raise SystemBackupError('จำนวนปีการศึกษาที่ระบุไม่ตรงกับจำนวนไฟล์')
 
     media_root = Path(media_root) if media_root is not None else Path(settings.MEDIA_ROOT)
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with _RESTORE_LOCK, tempfile.TemporaryDirectory() as tmpdir:
         tmp_root = Path(tmpdir)
         staged = []
         for idx, src in enumerate(sources):

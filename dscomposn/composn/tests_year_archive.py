@@ -2278,7 +2278,7 @@ class AdminPasswordManagementAndResetNoticeTests(TestCase):
         # 1. Reset รายคน: แจ้งรหัสผ่านเริ่มต้นชัดเจนสำหรับทุกประเภทผู้ใช้
         r_stf = ac.post(reverse('composn:admin_user_reset_password', args=[self.staff.pk]), follow=True)
         msgs_stf = ' '.join(str(m) for m in get_messages(r_stf.wsgi_request))
-        self.assertIn('"1234"', msgs_stf)
+        self.assertIn('รหัสผ่านชั่วคราว "', msgs_stf)
 
         r_s1 = ac.post(reverse('composn:admin_user_reset_password', args=[self.stu.pk]), follow=True)
         msgs_s1 = ' '.join(str(m) for m in get_messages(r_s1.wsgi_request))

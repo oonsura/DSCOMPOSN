@@ -15,8 +15,12 @@ import re
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
+
+MAX_TABULAR_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_TABULAR_ROWS = 5000
 
 from composn.audit import log_action
 from composn.excel import build_workbook
@@ -204,12 +208,23 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
       has_header, has_resolvable_unmatched, exam_no
     """
     fname = (getattr(file_obj, 'name', '') or '').lower()
+    fsize = getattr(file_obj, 'size', None)
+    if fsize is not None and fsize > MAX_TABULAR_UPLOAD_BYTES:
+        return {
+            'success': False,
+            'error_message': f'ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด {MAX_TABULAR_UPLOAD_BYTES // (1024 * 1024)} MB)',
+        }
     if hasattr(file_obj, 'seek'):
         file_obj.seek(0)
     all_rows = []
     if fname.endswith('.csv'):
         try:
-            raw = file_obj.read()
+            raw = file_obj.read(MAX_TABULAR_UPLOAD_BYTES + 1)
+            if isinstance(raw, (bytes, str)) and len(raw) > MAX_TABULAR_UPLOAD_BYTES:
+                return {
+                    'success': False,
+                    'error_message': f'ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด {MAX_TABULAR_UPLOAD_BYTES // (1024 * 1024)} MB)',
+                }
             if isinstance(raw, bytes):
                 for enc in ('utf-8-sig', 'utf-8', 'cp874', 'tis-620'):
                     try:
@@ -222,6 +237,11 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             else:
                 text = str(raw)
             for excel_rownum, r in enumerate(csv.reader(io.StringIO(text)), start=1):
+                if excel_rownum > MAX_TABULAR_ROWS:
+                    return {
+                        'success': False,
+                        'error_message': f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {MAX_TABULAR_ROWS} แถว)',
+                    }
                 if r and any(str(v or '').strip() != '' for v in r):
                     all_rows.append((excel_rownum, _clean_tabular_row(r)))
         except Exception as e:
@@ -234,6 +254,12 @@ def preview_score_excel(file_obj, allowed_members, sub_cols, exam_no=1, year=Non
             wb = load_workbook(file_obj, read_only=True, data_only=True)
             ws = wb.worksheets[0]
             for excel_rownum, r in enumerate(ws.iter_rows(values_only=True), start=1):
+                if excel_rownum > MAX_TABULAR_ROWS:
+                    wb.close()
+                    return {
+                        'success': False,
+                        'error_message': f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {MAX_TABULAR_ROWS} แถว)',
+                    }
                 if r and any(v not in (None, '') and str(v).strip() != '' for v in r):
                     all_rows.append((excel_rownum, _clean_tabular_row(r)))
             wb.close()
@@ -728,38 +754,39 @@ def execute_score_import(preview_data, admin_user, exam_no, selected_sub_cols, r
     from composn.models import User
     user_cache = {}
 
-    for r in preview_data.get('rows', []):
-        uid = None
-        if r.get('is_valid') and r.get('user_pk'):
-            uid = r['user_pk']
-        elif r.get('can_override') and not r.get('has_score_errors') and r.get('scores_to_save'):
-            chosen = override_users.get(str(r.get('rownum'))) or override_users.get(r.get('rownum'))
-            if chosen:
-                try:
-                    chosen_int = int(chosen)
-                except (TypeError, ValueError):
-                    chosen_int = None
-                if chosen_int and (allowed_user_ids is None or chosen_int in allowed_user_ids):
-                    uid = chosen_int
-        if not uid:
-            continue
-
-        u = user_cache.get(uid) or User.objects.filter(pk=uid).first()
-        if not u:
-            continue
-        user_cache[uid] = u
-
-        for sc_pk, sc_str in (r.get('scores_to_save') or {}).items():
-            sc = sub_col_map.get(int(sc_pk))
-            if not sc:
+    with transaction.atomic():
+        for r in preview_data.get('rows', []):
+            uid = None
+            if r.get('is_valid') and r.get('user_pk'):
+                uid = r['user_pk']
+            elif r.get('can_override') and not r.get('has_score_errors') and r.get('scores_to_save'):
+                chosen = override_users.get(str(r.get('rownum'))) or override_users.get(r.get('rownum'))
+                if chosen:
+                    try:
+                        chosen_int = int(chosen)
+                    except (TypeError, ValueError):
+                        chosen_int = None
+                    if chosen_int and (allowed_user_ids is None or chosen_int in allowed_user_ids):
+                        uid = chosen_int
+            if not uid:
                 continue
-            try:
-                sc_val = Decimal(sc_str)
-                save_score(u, sc, exam_no, sc_val, sc.default_max_score,
-                           recorded_by=admin_user, request=request)
-                saved_count += 1
-            except (InvalidOperation, FoodError) as e:
-                errors.append(f'{u.camp1_code} {sc.name}: {str(e)}')
+
+            u = user_cache.get(uid) or User.objects.filter(pk=uid).first()
+            if not u:
+                continue
+            user_cache[uid] = u
+
+            for sc_pk, sc_str in (r.get('scores_to_save') or {}).items():
+                sc = sub_col_map.get(int(sc_pk))
+                if not sc:
+                    continue
+                try:
+                    sc_val = Decimal(sc_str)
+                    save_score(u, sc, exam_no, sc_val, sc.default_max_score,
+                               recorded_by=admin_user, request=request)
+                    saved_count += 1
+                except (InvalidOperation, FoodError) as e:
+                    errors.append(f'{u.camp1_code} {sc.name}: {str(e)}')
 
     log_action(admin_user, 'import_scores', target=admin_user,
                new_value={'saved_count': saved_count, 'exam_no': exam_no}, request=request)

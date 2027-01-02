@@ -156,6 +156,9 @@ def _check_teacher_or_current_student_api(request, year=None):
         return JsonResponse({'ok': False, 'error': 'กรุณาเข้าสู่ระบบ'}, status=401)
     if _is_teacher_user(request.user):
         return None
+    from composn.context_processors import is_member_event_menus_hidden
+    if is_member_event_menus_hidden(request):
+        return JsonResponse({'ok': False, 'error': 'เมนูกิจกรรมถูกปิดแล้ว (ผ่านปีการศึกษาหรือเปิดแสดงเกียรติบัตรแล้ว)'}, status=403)
     # แคชผลตรวจสิทธิ์สั้นๆ เพื่อลด query ตอน poll สถานะทุก 2 วินาทีจากนักเรียนหลายคน
     ck = f'dscomposn:act_student_ok:{request.user.pk}:{year}'
     if cache.get(ck):

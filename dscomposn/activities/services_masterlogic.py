@@ -12,7 +12,13 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .helpers import get_current_students_qs, is_current_student, student_display_dict
+from .helpers import (
+    get_active_session_keys,
+    get_current_students_qs,
+    get_today_login_bounds,
+    is_current_student,
+    student_display_dict,
+)
 from .models import (
     ActivityGroupMember,
     ActivityGroupSession,
@@ -396,13 +402,15 @@ def serialize_masterlogic_state(game, viewer_user=None, is_teacher=False):
 
     my_board_data = None
     if my_board:
+        bounds = get_today_login_bounds()
+        active_keys = get_active_session_keys()
         active_u = _active_turn_user(my_board)
         turn_members = []
         active_uid = active_u.pk if active_u else None
         for uid in (my_board.turn_order or []):
             u = users_by_id.get(uid)
             if u:
-                d = student_display_dict(u)
+                d = student_display_dict(u, bounds=bounds, active_keys=active_keys)
                 d['is_current_turn'] = (uid == active_uid)
                 d['is_me'] = bool(viewer_user and uid == viewer_user.pk)
                 turn_members.append(d)

@@ -1137,8 +1137,14 @@ def user_create(request):
         if form.cleaned_data.get('auto_levels'):
             levels.apply_levels(user)
         pw = form.cleaned_data.get('password')
+        generated_pw = ''
         if not pw:
-            pw = user.camp1_code if user.role == User.ROLE_MEMBER else '1234'
+            if user.role == User.ROLE_MEMBER:
+                pw = user.camp1_code
+            else:
+                from django.utils.crypto import get_random_string
+                pw = get_random_string(8)
+                generated_pw = pw
         user.set_password(pw)
         user.is_first_login = True
         user.is_superuser = user.role == User.ROLE_ADMIN
@@ -1148,7 +1154,13 @@ def user_create(request):
         log_action(request.user, 'create_user', target=user,
                    new_value=model_snapshot(user, ['camp1_code', 'role', 'first_name', 'last_name']),
                    request=request)
-        messages.success(request, f'เพิ่มผู้ใช้ {user.camp1_code} เรียบร้อย')
+        if generated_pw:
+            messages.success(
+                request,
+                f'เพิ่มผู้ใช้ {user.camp1_code} เรียบร้อย — รหัสผ่านชั่วคราว: "{generated_pw}" (ต้องเปลี่ยนเมื่อ Login ครั้งแรก)',
+            )
+        else:
+            messages.success(request, f'เพิ่มผู้ใช้ {user.camp1_code} เรียบร้อย')
         return redirect('composn:admin_user_detail', pk=user.pk)
     return render(request, 'admin/user_form.html', {
         'form': form, 'title': 'เพิ่มผู้ใช้', 'staff_perm_fields': STAFF_PERM_FIELDS,
@@ -1366,8 +1378,12 @@ def user_delete(request, pk):
         log_action(request.user, 'delete_user', target_model='User', target_id=uid, old_value=snap, request=request)
         messages.success(request, f'ลบผู้ใช้ {user.display_code} เรียบร้อย')
     except ProtectedError:
+        old_key = user.current_session_key or ''
         user.is_active = False
-        user.save(update_fields=['is_active', 'updated_at'])
+        user.current_session_key = ''
+        user.save(update_fields=['is_active', 'current_session_key', 'updated_at'])
+        if old_key:
+            purge_session_key(old_key)
         log_action(request.user, 'toggle_user', target=user, old_value={'is_active': True},
                    new_value={'is_active': False, 'reason': 'ลบไม่ได้เพราะมีประวัติ'}, request=request)
         messages.warning(request, f'ผู้ใช้ {user.display_code} มีประวัติการใช้สิทธิ์/เวลาเรียน/คะแนน '
@@ -1383,9 +1399,13 @@ def user_toggle(request, pk):
         messages.error(request, 'ไม่สามารถระงับการใช้งานบัญชีของตนเองได้')
     else:
         user.is_active = not user.is_active
+        old_key = ''
         if not user.is_active:
+            old_key = user.current_session_key or ''
             user.current_session_key = ''
         user.save(update_fields=['is_active', 'current_session_key', 'updated_at'])
+        if old_key:
+            purge_session_key(old_key)
         log_action(request.user, 'toggle_user', target=user, old_value={'is_active': not user.is_active},
                    new_value={'is_active': user.is_active}, request=request)
         messages.success(request, f'{"เปิด" if user.is_active else "ระงับ"}การใช้งาน {user.display_code} แล้ว')
@@ -1395,7 +1415,7 @@ def user_toggle(request, pk):
 @admin_required
 @require_POST
 def user_reset_password(request, pk):
-    """Reset รหัสผ่านกลับเป็นค่าเริ่มต้น (Admin/Staff = 1234, นักเรียน = รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้, นักเรียนใหม่ = ยืนยันด้วยรหัสสอบ)"""
+    """Reset รหัสผ่านกลับเป็นค่าเริ่มต้น (Admin/Staff = สุ่มรหัสชั่วคราว, นักเรียน = รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้, นักเรียนใหม่ = ยืนยันด้วยรหัสสอบ)"""
     from django.contrib.auth import update_session_auth_hash
 
     user = get_object_or_404(User, pk=pk)
@@ -1405,11 +1425,13 @@ def user_reset_password(request, pk):
         update_session_auth_hash(request, user)
         User.objects.filter(pk=user.pk).update(current_session_key=request.session.session_key or '')
     _unlock_user_if_locked(user, by=request.user, request=request)
-    desc = user.default_password_description
+    desc = f'รหัสผ่านชั่วคราว "{_pw}"' if mode == 'staff_default' else user.default_password_description
     if mode == 'exam_code':
         log_action(request.user, 'reset_password', target=user, new_value='reset ให้ยืนยันตัวตนด้วยรหัสสอบอีกครั้ง', request=request)
     elif mode == 'camp1_and_camp2':
         log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น (รหัสค่าย 1 / รหัสค่าย 2)', request=request)
+    elif mode == 'staff_default':
+        log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสผ่านชั่วคราวแบบสุ่ม', request=request)
     else:
         log_action(request.user, 'reset_password', target=user, new_value='reset เป็นรหัสเริ่มต้น', request=request)
     messages.success(
@@ -1444,7 +1466,10 @@ def users_bulk_action(request):
     elif action == 'deactivate':
         allowed_pks = [u.pk for u in users_list]
         if allowed_pks:
+            old_keys = [u.current_session_key for u in users_list if u.current_session_key]
             User.objects.filter(pk__in=allowed_pks).update(is_active=False, current_session_key='')
+            for k in old_keys:
+                purge_session_key(k)
             log_action(request.user, 'toggle_user', target_model='User', new_value={'bulk_deactivate': len(allowed_pks)}, request=request)
             messages.success(request, f'ระงับการใช้งาน {len(allowed_pks)} บัญชีเรียบร้อย')
     elif action == 'assign_center':
@@ -1458,19 +1483,24 @@ def users_bulk_action(request):
                 messages.success(request, f'กำหนดศูนย์ {center} ให้ {len(allowed_pks)} บัญชีเรียบร้อย')
     elif action == 'reset_password':
         reset_users = list(qs)
+        reset_results = []
         for u in reset_users:
-            u.reset_to_default_password(clear_session=True)
+            mode, pw = u.reset_to_default_password(clear_session=True)
             _unlock_user_if_locked(u, by=request.user, request=request)
+            reset_results.append((u, mode, pw))
         log_action(request.user, 'reset_password', target_model='User', new_value={'bulk_reset': len(reset_users)}, request=request)
         if len(reset_users) <= 5:
-            details = ', '.join(f'{u.display_code} → {u.default_password_description}' for u in reset_users)
+            details = ', '.join(
+                f'{u.display_code} → "{pw}"' if mode == 'staff_default' else f'{u.display_code} → {u.default_password_description}'
+                for u, mode, pw in reset_results
+            )
             messages.success(request, f'Reset รหัสผ่าน {len(reset_users)} บัญชีเรียบร้อย — รหัสผ่านเริ่มต้น: {details}')
         else:
             messages.success(
                 request,
                 f'Reset รหัสผ่าน {len(reset_users)} บัญชีเรียบร้อย — '
                 f'รหัสผ่านเริ่มต้น: นักเรียนใช้รหัสค่าย 1 / รหัสค่าย 2 ตามชื่อผู้ใช้ที่กรอก, '
-                f'นักเรียนใหม่ยืนยันด้วยรหัสสอบ, เจ้าหน้าที่ใช้ "1234"',
+                f'นักเรียนใหม่ยืนยันด้วยรหัสสอบ, เจ้าหน้าที่ใช้รหัสชั่วคราวแบบสุ่ม (แนะนำ Reset รายบุคคลเพื่อดูรหัส)',
             )
     elif action == 'delete':
         deletable_members = [u for u in users_list if u.role == User.ROLE_MEMBER and u.can_be_deleted]
@@ -1492,8 +1522,12 @@ def users_bulk_action(request):
                     u.delete()
                 deleted += 1
             except ProtectedError:
+                old_key = u.current_session_key or ''
                 u.is_active = False
-                u.save(update_fields=['is_active', 'updated_at'])
+                u.current_session_key = ''
+                u.save(update_fields=['is_active', 'current_session_key', 'updated_at'])
+                if old_key:
+                    purge_session_key(old_key)
                 deactivated += 1
         if deleted or deactivated:
             log_action(request.user, 'delete_user', target_model='User',
@@ -2439,6 +2473,13 @@ def system_settings(request):
         if form.is_valid():
             setting = form.save(commit=False)
         else:
+            submitted_errors = [
+                f'{form.fields[fname].label or fname}: {" ".join(errs)}'
+                for fname, errs in form.errors.items()
+                if fname in request.POST and fname in form.fields
+            ]
+            if submitted_errors:
+                messages.warning(request, 'ค่าที่กรอกบางส่วนไม่ถูกต้อง: ' + ' | '.join(submitted_errors[:5]))
             if 'site_title' in request.POST and request.POST.get('site_title', '').strip():
                 setting.site_title = request.POST.get('site_title').strip()
             if 'site_title_line2' in request.POST:

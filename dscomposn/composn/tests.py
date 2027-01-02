@@ -7114,5 +7114,35 @@ class SystemBackupRestoreTests(TestCase):
                 self.assertIn(r_trav.status_code, (400, 404))
 
 
+class SecurityAuditRegressionTests(TestCase):
+    """ทดสอบการแก้ไขความปลอดภัยจาก Audit (Inactive Session Kick & CSP Header)"""
+
+    def test_deactivated_user_session_is_kicked_immediately(self):
+        staff = User.objects.create_user(
+            'STAFF99', 'StaffPass99', role=User.ROLE_STAFF, first_name='Staff',
+            is_first_login=False, staff_can_view_users=True,
+        )
+        c = Client()
+        r_login = c.post(reverse('composn:login'), {'username': 'STAFF99', 'password': 'StaffPass99'})
+        self.assertEqual(r_login.status_code, 302)
+        self.assertEqual(c.get(reverse('composn:admin_users')).status_code, 200)
+
+        staff.is_active = False
+        staff.current_session_key = ''
+        staff.save(update_fields=['is_active', 'current_session_key'])
+
+        r_after = c.get(reverse('composn:admin_users'))
+        self.assertEqual(r_after.status_code, 302)
+        self.assertIn('/login/', r_after['Location'])
+        r_api = c.get(reverse('composn:admin_users'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r_api.status_code, 401)
+
+    def test_security_headers_include_csp(self):
+        r = self.client.get(reverse('composn:login'))
+        self.assertIn('Content-Security-Policy', r.headers)
+        self.assertIn("object-src 'none'", r.headers['Content-Security-Policy'])
+        self.assertIn("frame-ancestors 'self'", r.headers['Content-Security-Policy'])
+
+
 
 

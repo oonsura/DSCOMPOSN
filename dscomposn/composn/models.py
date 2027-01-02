@@ -391,7 +391,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             else:
                 mode, default_pw = 'camp2', base_pw
         else:
-            default_pw = '1234'
+            from django.utils.crypto import get_random_string
+            default_pw = get_random_string(8)
             self.set_password(default_pw)
             mode = 'staff_default'
 
@@ -420,7 +421,7 @@ class User(AbstractBaseUser, PermissionsMixin):
             if self.exam_code:
                 return f'ยืนยันตัวตนด้วยรหัสสอบ "{self.exam_code}" + วันเกิด + เบอร์ผู้ปกครอง (แท็บนักเรียนใหม่)'
             return f'รหัสผู้ใช้ "{self.camp1_code}"'
-        return '"1234"'
+        return 'รหัสผ่านชั่วคราวแบบสุ่ม (แสดงครั้งเดียวหลัง Reset)'
 
     # ---------- Helpers ----------
     def get_full_name(self):

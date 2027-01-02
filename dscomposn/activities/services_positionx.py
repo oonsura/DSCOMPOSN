@@ -650,7 +650,7 @@ def get_positionx_play_history(academic_year, viewer_user=None, is_teacher=False
     }
 
 
-def _serialize_single_table(table, game, viewer_user=None, show_scoreboard=True):
+def _serialize_single_table(table, game, viewer_user=None, show_scoreboard=True, bounds=None, active_keys=None):
     players = list(table.players.select_related('user').order_by('penalty_score', 'user__camp1_code'))
     # คะแนนน้อยที่สุดชนะ คะแนนมากที่สุดแพ้
     max_score = max((p.penalty_score for p in players), default=0)
@@ -662,7 +662,7 @@ def _serialize_single_table(table, game, viewer_user=None, show_scoreboard=True)
     for idx, p in enumerate(players, start=1):
         if p.selected_card is not None:
             selected_count += 1
-        d = student_display_dict(p.user)
+        d = student_display_dict(p.user, bounds=bounds, active_keys=active_keys)
         is_me = bool(viewer_user and p.user_id == viewer_user.pk)
         if is_me:
             my_player = p
@@ -682,7 +682,7 @@ def _serialize_single_table(table, game, viewer_user=None, show_scoreboard=True)
                 'is_loser': bool(show_scoreboard and table.phase == PositionXTable.PHASE_FINISHED and players and p.penalty_score == max_score and max_score > min_score),
             })
 
-    choosing_u_data = student_display_dict(table.choosing_user) if table.choosing_user else None
+    choosing_u_data = student_display_dict(table.choosing_user, bounds=bounds, active_keys=active_keys) if table.choosing_user else None
 
     def _filter_log_rows(entries):
         if show_scoreboard or not viewer_user:
@@ -742,8 +742,10 @@ def serialize_positionx_state(game, viewer_user=None, is_teacher=False, table_id
                 my_table = None
                 waiting_next_game = True
 
+    bounds = get_today_login_bounds()
+    active_keys = get_active_session_keys()
     if is_teacher:
-        tables_data = [_serialize_single_table(t, game, viewer_user=None, show_scoreboard=True) for t in tables]
+        tables_data = [_serialize_single_table(t, game, viewer_user=None, show_scoreboard=True, bounds=bounds, active_keys=active_keys) for t in tables]
         active_table = None
         if table_id:
             active_table = next((td for td in tables_data if td['id'] == int(table_id)), None)
@@ -753,13 +755,13 @@ def serialize_positionx_state(game, viewer_user=None, is_teacher=False, table_id
     else:
         tables_data = []
         active_table = (
-            _serialize_single_table(my_table, game, viewer_user=viewer_user, show_scoreboard=show_scoreboard)
+            _serialize_single_table(my_table, game, viewer_user=viewer_user, show_scoreboard=show_scoreboard, bounds=bounds, active_keys=active_keys)
             if my_table else None
         )
         all_tables_summary = []
         if not waiting_next_game and show_scoreboard and game.mode == PositionXGame.MODE_GROUP and game.status == PositionXGame.STATUS_FINISHED:
             for t in tables:
-                st = _serialize_single_table(t, game, viewer_user=viewer_user, show_scoreboard=True)
+                st = _serialize_single_table(t, game, viewer_user=viewer_user, show_scoreboard=True, bounds=bounds, active_keys=active_keys)
                 all_tables_summary.append({
                     'id': st['id'],
                     'label': st['label'],

@@ -2242,3 +2242,31 @@ class PackageAAndSDKv2Tests(TestCase):
             data=json.dumps({'actionType': 'play', 'payload': {'round2': True}}),
             content_type='application/json',
         ).status_code, 200)
+
+    def test_fruitbasket_hidden_scoreboard_rounds_history(self):
+        from .models import FruitBasketGame, FruitBasketParticipant, FruitBasketTable
+        from .services_fruitbasket import _serialize_fruitbasket_table
+
+        setting = SystemSetting.get()
+        yr = setting.current_academic_year
+        yy = f'{yr % 100:02d}'
+        u1 = User.objects.create_user(f'{yy}DS91', 'pw1234', role=User.ROLE_MEMBER, academic_year=yr, is_first_login=False)
+        game = FruitBasketGame.objects.create(
+            title='FB Hidden History', academic_year=yr, mode=FruitBasketGame.MODE_SOLO,
+            show_scoreboard_to_students=False,
+        )
+        tbl = FruitBasketTable.objects.create(game=game)
+        p1 = FruitBasketParticipant.objects.create(table=tbl, user=u1)
+        tbl.rounds_history = [{
+            'round': 1,
+            'open_baskets': ['apple'],
+            'baskets': [{'fruit': 'apple', 'players': [{'participant_id': p1.pk, 'points_earned': 7}]}],
+        }]
+        tbl.save(update_fields=['rounds_history'])
+
+        data = _serialize_fruitbasket_table(
+            tbl, game, viewer_user=u1, viewer_participant=p1, is_teacher=False, show_scoreboard=False,
+        )
+        self.assertEqual(len(data['rounds_history']), 1)
+        self.assertEqual(data['rounds_history'][0]['round_number'], 1)
+        self.assertEqual(data['rounds_history'][0]['my_points'], 7)

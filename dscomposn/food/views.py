@@ -908,169 +908,170 @@ def staff_scores(request):
                 raw_rows.append(parts)
 
             header_paste = parse_pasted_scores_with_headers(raw_rows, sub_cols)
-            if header_paste:
-                writable_set = set(writable_sub_cols)
-                c_idx = header_paste['code_col_idx']
-                n_idx = header_paste['name_col_idx']
-                ln_idx = header_paste['lname_col_idx']
-                pf_idx = header_paste['prefix_col_idx']
-                for r in header_paste['data_rows']:
-                    raw_code = str(r[c_idx]).strip().upper() if (c_idx is not None and c_idx < len(r)) else ''
-                    raw_prefix = str(r[pf_idx]).strip() if (pf_idx is not None and pf_idx < len(r)) else ''
-                    raw_name = str(r[n_idx]).strip() if (n_idx is not None and n_idx < len(r)) else ''
-                    if raw_prefix and raw_name and not raw_name.startswith(raw_prefix):
-                        raw_name = f'{raw_prefix}{raw_name}'
-                    if ln_idx is not None and ln_idx < len(r) and str(r[ln_idx]).strip():
-                        raw_name = f'{raw_name} {str(r[ln_idx]).strip()}'.strip()
-                    u = user_map.get(raw_code) if raw_code else None
-                    if not u and raw_name:
-                        u = user_by_name.get(norm_thai_name(raw_name))
-                    if not u:
-                        if raw_code or raw_name:
-                            errors.append(f'ไม่พบนักเรียน "{raw_code or raw_name}" ในระบบปีการศึกษา {year}')
-                        continue
-                    for col_i, sc_col in header_paste['matched_sub_pairs']:
-                        if col_i >= len(r) or sc_col not in writable_set:
+            with transaction.atomic():
+                if header_paste:
+                    writable_set = set(writable_sub_cols)
+                    c_idx = header_paste['code_col_idx']
+                    n_idx = header_paste['name_col_idx']
+                    ln_idx = header_paste['lname_col_idx']
+                    pf_idx = header_paste['prefix_col_idx']
+                    for r in header_paste['data_rows']:
+                        raw_code = str(r[c_idx]).strip().upper() if (c_idx is not None and c_idx < len(r)) else ''
+                        raw_prefix = str(r[pf_idx]).strip() if (pf_idx is not None and pf_idx < len(r)) else ''
+                        raw_name = str(r[n_idx]).strip() if (n_idx is not None and n_idx < len(r)) else ''
+                        if raw_prefix and raw_name and not raw_name.startswith(raw_prefix):
+                            raw_name = f'{raw_prefix}{raw_name}'
+                        if ln_idx is not None and ln_idx < len(r) and str(r[ln_idx]).strip():
+                            raw_name = f'{raw_name} {str(r[ln_idx]).strip()}'.strip()
+                        u = user_map.get(raw_code) if raw_code else None
+                        if not u and raw_name:
+                            u = user_by_name.get(norm_thai_name(raw_name))
+                        if not u:
+                            if raw_code or raw_name:
+                                errors.append(f'ไม่พบนักเรียน "{raw_code or raw_name}" ในระบบปีการศึกษา {year}')
                             continue
-                        cell_val = str(r[col_i] or '').strip()
-                        if cell_val == '':
-                            continue
-                        try:
-                            sc_val = to_decimal(cell_val)
-                            save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
-                                       recorded_by=request.user, request=request)
-                            saved += 1
-                        except FoodError as e:
-                            errors.append(str(e))
-            else:
-                # ตรวจสอบว่ามีรหัสค่ายหรือชื่อ-นามสกุลนำหน้าหรือไม่
-                has_codes = any(bool(r and re.match(r'^\d{2}(DS|KM)\d{2}$', str(r[0] or '').strip().upper())) for r in raw_rows)
-                has_names = (not has_codes) and any(bool(r and norm_thai_name(r[0]) in user_by_name) for r in raw_rows)
-                paste_orientation = request.POST.get('paste_orientation', 'auto')
-
-                if has_codes or has_names:
-                    for r in raw_rows:
-                        if not r:
-                            continue
-                        c0_raw = str(r[0] or '').strip()
-                        c0 = c0_raw.upper()
-                        if has_codes:
-                            if not re.match(r'^\d{2}(DS|KM)\d{2}$', c0):
+                        for col_i, sc_col in header_paste['matched_sub_pairs']:
+                            if col_i >= len(r) or sc_col not in writable_set:
                                 continue
-                            u = user_map.get(c0)
-                            if not u:
-                                errors.append(f'ไม่พบรหัส {c0}')
-                                continue
-                            # ตรวจสอบว่าเป็นไฟล์ที่ Export ออกไป (มีคอลัมน์ รหัส1, ชื่อ นำหน้า 2 คอลัมน์ หรือแบบเดิม 5 คอลัมน์) หรือเป็น [รหัส, คะแนนย่อย1, คะแนนย่อย2, ...]
-                            if len(r) >= 5 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[2] or '')):
-                                score_cells = r[5:5 + len(sub_cols)]
-                            elif len(r) >= 2 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[1] or '')):
-                                score_cells = r[2:2 + len(sub_cols)]
-                            else:
-                                score_cells = r[1:]
-                        else:
-                            if not c0_raw or any(kw in c0_raw.lower() for kw in ['ชื่อ', 'รหัส', 'name', 'code']):
-                                continue
-                            u = user_by_name.get(norm_thai_name(c0_raw))
-                            if not u:
-                                errors.append(f'ไม่พบชื่อ "{c0_raw}" ในระบบปีการศึกษา {year}')
-                                continue
-                            score_cells = r[1:]
-
-                        # ถ้าระบุ target_cat เฉพาะเจาะจง 1 หมวด และวางมาแค่ 1-2 คอลัมน์คะแนน
-                        if target_cat and len(sub_cols) == 1:
-                            if target_cat not in writable_sub_cols:
-                                errors.append(f'หมวด "{target_cat.name}" ปิดรับคะแนนแล้ว')
-                                continue
-                            sc_raw = score_cells[0] if score_cells else ''
-                            mx_raw = score_cells[1] if len(score_cells) > 1 else None
-                            if sc_raw == '':
+                            cell_val = str(r[col_i] or '').strip()
+                            if cell_val == '':
                                 continue
                             try:
-                                sc_val = to_decimal(sc_raw)
-                                mx_val = to_decimal(mx_raw) if mx_raw not in (None, '') else (to_decimal(request.POST.get('default_max')) or target_cat.default_max_score)
-                                save_score(u, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
+                                sc_val = to_decimal(cell_val)
+                                save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
+                                           recorded_by=request.user, request=request)
                                 saved += 1
                             except FoodError as e:
                                 errors.append(str(e))
-                        else:
-                            # วางพร้อมกันหลายหัวข้อย่อยตามลำดับคอลัมน์
-                            writable_set = set(writable_sub_cols)
-                            for idx_col, sc_col in enumerate(sub_cols):
-                                if idx_col >= len(score_cells):
-                                    break
-                                if sc_col not in writable_set:
-                                    continue
-                                cell_val = score_cells[idx_col]
-                                if cell_val == '':
-                                    continue
-                                try:
-                                    sc_val = to_decimal(cell_val)
-                                    save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
-                                               recorded_by=request.user, request=request)
-                                    saved += 1
-                                except FoodError as e:
-                                    errors.append(str(e))
                 else:
-                    # กรณีคัดลอกเฉพาะคะแนนตัวเลขมาวาง (ไม่มีรหัสค่าย/ชื่อนำหน้า) รองรับทั้งแนวตั้ง แนวนอน และตาราง 2D
-                    members_list = list(members)
-                    num_rows = len(raw_rows)
-                    num_cols = max((len(r) for r in raw_rows), default=0)
+                    # ตรวจสอบว่ามีรหัสค่ายหรือชื่อ-นามสกุลนำหน้าหรือไม่
+                    has_codes = any(bool(r and re.match(r'^\d{2}(DS|KM)\d{2}$', str(r[0] or '').strip().upper())) for r in raw_rows)
+                    has_names = (not has_codes) and any(bool(r and norm_thai_name(r[0]) in user_by_name) for r in raw_rows)
+                    paste_orientation = request.POST.get('paste_orientation', 'auto')
 
-                    target_sc_col = target_cat or sub_cols[0]
-                    target_col_idx = sub_cols.index(target_sc_col) if target_sc_col in sub_cols else 0
-                    remaining_cols = len(sub_cols) - target_col_idx
+                    if has_codes or has_names:
+                        for r in raw_rows:
+                            if not r:
+                                continue
+                            c0_raw = str(r[0] or '').strip()
+                            c0 = c0_raw.upper()
+                            if has_codes:
+                                if not re.match(r'^\d{2}(DS|KM)\d{2}$', c0):
+                                    continue
+                                u = user_map.get(c0)
+                                if not u:
+                                    errors.append(f'ไม่พบรหัส {c0}')
+                                    continue
+                                # ตรวจสอบว่าเป็นไฟล์ที่ Export ออกไป (มีคอลัมน์ รหัส1, ชื่อ นำหน้า 2 คอลัมน์ หรือแบบเดิม 5 คอลัมน์) หรือเป็น [รหัส, คะแนนย่อย1, คะแนนย่อย2, ...]
+                                if len(r) >= 5 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[2] or '')):
+                                    score_cells = r[5:5 + len(sub_cols)]
+                                elif len(r) >= 2 + len(sub_cols) and not re.match(r'^-?\d+(\.\d+)?$', str(r[1] or '')):
+                                    score_cells = r[2:2 + len(sub_cols)]
+                                else:
+                                    score_cells = r[1:]
+                            else:
+                                if not c0_raw or any(kw in c0_raw.lower() for kw in ['ชื่อ', 'รหัส', 'name', 'code']):
+                                    continue
+                                u = user_by_name.get(norm_thai_name(c0_raw))
+                                if not u:
+                                    errors.append(f'ไม่พบชื่อ "{c0_raw}" ในระบบปีการศึกษา {year}')
+                                    continue
+                                score_cells = r[1:]
 
-                    # ถ้าเลือกแนวตั้ง หรือข้อมูลเป็นคอลัมน์เดียวหลายแถว หรือแถวเดียวที่ยาวเกินจำนวนคอลัมน์ที่เหลือ -> วางแนวตั้ง
-                    # ส่วนตาราง 2 มิติ (หลายแถว x หลายคอลัมน์) ให้วางตามแถว x คอลัมน์
-                    is_vertical = (paste_orientation == 'vertical') or (
-                        paste_orientation != 'horizontal' and (
-                            num_cols == 1 or len(sub_cols) == 1 or (num_rows == 1 and num_cols > remaining_cols)
-                        )
-                    )
-
-                    if is_vertical:
-                        # วางแนวตั้ง: หยอดคะแนนลงตามลำดับรายชื่อนักเรียนในหัวข้อคะแนนที่เลือก
-                        if target_sc_col not in writable_sub_cols:
-                            errors.append(f'หมวด "{target_sc_col.name}" ปิดรับคะแนนแล้ว')
-                        else:
-                            flat_vals = []
-                            for r in raw_rows:
-                                flat_vals.extend(r)
-                            for idx_u, sc_raw in enumerate(flat_vals):
-                                if idx_u >= len(members_list):
-                                    break
+                            # ถ้าระบุ target_cat เฉพาะเจาะจง 1 หมวด และวางมาแค่ 1-2 คอลัมน์คะแนน
+                            if target_cat and len(sub_cols) == 1:
+                                if target_cat not in writable_sub_cols:
+                                    errors.append(f'หมวด "{target_cat.name}" ปิดรับคะแนนแล้ว')
+                                    continue
+                                sc_raw = score_cells[0] if score_cells else ''
+                                mx_raw = score_cells[1] if len(score_cells) > 1 else None
                                 if sc_raw == '':
                                     continue
-                                u = members_list[idx_u]
                                 try:
                                     sc_val = to_decimal(sc_raw)
-                                    save_score(u, target_sc_col, exam_no, sc_val, target_sc_col.default_max_score,
-                                               recorded_by=request.user, request=request)
+                                    mx_val = to_decimal(mx_raw) if mx_raw not in (None, '') else (to_decimal(request.POST.get('default_max')) or target_cat.default_max_score)
+                                    save_score(u, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
                                     saved += 1
                                 except FoodError as e:
                                     errors.append(str(e))
+                            else:
+                                # วางพร้อมกันหลายหัวข้อย่อยตามลำดับคอลัมน์
+                                writable_set = set(writable_sub_cols)
+                                for idx_col, sc_col in enumerate(sub_cols):
+                                    if idx_col >= len(score_cells):
+                                        break
+                                    if sc_col not in writable_set:
+                                        continue
+                                    cell_val = score_cells[idx_col]
+                                    if cell_val == '':
+                                        continue
+                                    try:
+                                        sc_val = to_decimal(cell_val)
+                                        save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
+                                                   recorded_by=request.user, request=request)
+                                        saved += 1
+                                    except FoodError as e:
+                                        errors.append(str(e))
                     else:
-                        # วางแนวนอน / ตาราง 2D: หยอดคะแนนข้ามหัวข้อย่อยของนักเรียนแต่ละคน
-                        writable_set = set(writable_sub_cols)
-                        for idx_u, r in enumerate(raw_rows):
-                            if idx_u >= len(members_list):
-                                break
-                            u = members_list[idx_u]
-                            for idx_col, cell_val in enumerate(r):
-                                actual_col = target_col_idx + idx_col
-                                if actual_col >= len(sub_cols):
+                        # กรณีคัดลอกเฉพาะคะแนนตัวเลขมาวาง (ไม่มีรหัสค่าย/ชื่อนำหน้า) รองรับทั้งแนวตั้ง แนวนอน และตาราง 2D
+                        members_list = list(members)
+                        num_rows = len(raw_rows)
+                        num_cols = max((len(r) for r in raw_rows), default=0)
+
+                        target_sc_col = target_cat or sub_cols[0]
+                        target_col_idx = sub_cols.index(target_sc_col) if target_sc_col in sub_cols else 0
+                        remaining_cols = len(sub_cols) - target_col_idx
+
+                        # ถ้าเลือกแนวตั้ง หรือข้อมูลเป็นคอลัมน์เดียวหลายแถว หรือแถวเดียวที่ยาวเกินจำนวนคอลัมน์ที่เหลือ -> วางแนวตั้ง
+                        # ส่วนตาราง 2 มิติ (หลายแถว x หลายคอลัมน์) ให้วางตามแถว x คอลัมน์
+                        is_vertical = (paste_orientation == 'vertical') or (
+                            paste_orientation != 'horizontal' and (
+                                num_cols == 1 or len(sub_cols) == 1 or (num_rows == 1 and num_cols > remaining_cols)
+                            )
+                        )
+
+                        if is_vertical:
+                            # วางแนวตั้ง: หยอดคะแนนลงตามลำดับรายชื่อนักเรียนในหัวข้อคะแนนที่เลือก
+                            if target_sc_col not in writable_sub_cols:
+                                errors.append(f'หมวด "{target_sc_col.name}" ปิดรับคะแนนแล้ว')
+                            else:
+                                flat_vals = []
+                                for r in raw_rows:
+                                    flat_vals.extend(r)
+                                for idx_u, sc_raw in enumerate(flat_vals):
+                                    if idx_u >= len(members_list):
+                                        break
+                                    if sc_raw == '':
+                                        continue
+                                    u = members_list[idx_u]
+                                    try:
+                                        sc_val = to_decimal(sc_raw)
+                                        save_score(u, target_sc_col, exam_no, sc_val, target_sc_col.default_max_score,
+                                                   recorded_by=request.user, request=request)
+                                        saved += 1
+                                    except FoodError as e:
+                                        errors.append(str(e))
+                        else:
+                            # วางแนวนอน / ตาราง 2D: หยอดคะแนนข้ามหัวข้อย่อยของนักเรียนแต่ละคน
+                            writable_set = set(writable_sub_cols)
+                            for idx_u, r in enumerate(raw_rows):
+                                if idx_u >= len(members_list):
                                     break
-                                sc_col = sub_cols[actual_col]
-                                if sc_col not in writable_set or cell_val == '':
-                                    continue
-                                try:
-                                    sc_val = to_decimal(cell_val)
-                                    save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
-                                               recorded_by=request.user, request=request)
-                                    saved += 1
-                                except FoodError as e:
-                                    errors.append(str(e))
+                                u = members_list[idx_u]
+                                for idx_col, cell_val in enumerate(r):
+                                    actual_col = target_col_idx + idx_col
+                                    if actual_col >= len(sub_cols):
+                                        break
+                                    sc_col = sub_cols[actual_col]
+                                    if sc_col not in writable_set or cell_val == '':
+                                        continue
+                                    try:
+                                        sc_val = to_decimal(cell_val)
+                                        save_score(u, sc_col, exam_no, sc_val, sc_col.default_max_score,
+                                                   recorded_by=request.user, request=request)
+                                        saved += 1
+                                    except FoodError as e:
+                                        errors.append(str(e))
 
             if errors:
                 messages.warning(request, f'พบข้อผิดพลาด {len(errors)} รายการ: ' + '; '.join(errors[:8]))
@@ -1086,33 +1087,34 @@ def staff_scores(request):
             errors.append(str(e))
         is_admin = request.user.is_admin_role
         open_sub_ids = {sc.pk for sc in sub_cols if is_admin or sc.is_currently_open()}
-        for m in members:
-            # กรณีส่งแบบเก่า score_<user_id>
-            legacy_key = f'score_{m.pk}'
-            if legacy_key in request.POST and target_cat:
-                if target_cat.pk not in open_sub_ids:
+        with transaction.atomic():
+            for m in members:
+                # กรณีส่งแบบเก่า score_<user_id>
+                legacy_key = f'score_{m.pk}'
+                if legacy_key in request.POST and target_cat:
+                    if target_cat.pk not in open_sub_ids:
+                        continue
+                    try:
+                        sc_val = to_decimal(request.POST.get(legacy_key))
+                        mx_val = to_decimal(request.POST.get(f'max_{m.pk}')) or default_max or target_cat.default_max_score
+                        save_score(m, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
+                        saved += 1
+                    except FoodError as e:
+                        errors.append(str(e))
                     continue
-                try:
-                    sc_val = to_decimal(request.POST.get(legacy_key))
-                    mx_val = to_decimal(request.POST.get(f'max_{m.pk}')) or default_max or target_cat.default_max_score
-                    save_score(m, target_cat, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
-                    saved += 1
-                except FoodError as e:
-                    errors.append(str(e))
-                continue
 
-            # กรณีส่งแบบตาราง Excel หลายคอลัมน์พร้อมกัน score_<user_id>_<cat_id>
-            for sc_col in sub_cols:
-                cell_key = f'score_{m.pk}_{sc_col.pk}'
-                if cell_key not in request.POST or sc_col.pk not in open_sub_ids:
-                    continue
-                try:
-                    sc_val = to_decimal(request.POST.get(cell_key))
-                    mx_val = sc_col.default_max_score or default_max or Decimal('100')
-                    save_score(m, sc_col, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
-                    saved += 1
-                except FoodError as e:
-                    errors.append(str(e))
+                # กรณีส่งแบบตาราง Excel หลายคอลัมน์พร้อมกัน score_<user_id>_<cat_id>
+                for sc_col in sub_cols:
+                    cell_key = f'score_{m.pk}_{sc_col.pk}'
+                    if cell_key not in request.POST or sc_col.pk not in open_sub_ids:
+                        continue
+                    try:
+                        sc_val = to_decimal(request.POST.get(cell_key))
+                        mx_val = sc_col.default_max_score or default_max or Decimal('100')
+                        save_score(m, sc_col, exam_no, sc_val, mx_val, recorded_by=request.user, request=request)
+                        saved += 1
+                    except FoodError as e:
+                        errors.append(str(e))
 
         if errors:
             messages.error(request, 'บันทึกไม่สำเร็จบางรายการ: ' + '; '.join(errors[:10]))
@@ -2449,7 +2451,7 @@ def certificate_download(request, user_id):
     """ดาวน์โหลดเกียรติบัตรของนักเรียนรายบุคคล (PDF)"""
     from django.urls import reverse
     from .certificate_pdf import check_certificate_eligibility, build_certificate_pdf
-    user = get_object_or_404(User, pk=user_id)
+    user = get_object_or_404(User, pk=user_id, role=User.ROLE_MEMBER)
     year_req = request.GET.get('year')
     try:
         year = int(year_req) if year_req else current_year()

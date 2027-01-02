@@ -37,7 +37,7 @@
         <div class="mb-3">
           <img src="{{ user.profile_photo.url }}"
                alt="รูปประจำตัว {{ user.get_full_name }}"
-               onclick="openPhotoLightbox('{{ user.profile_photo.url }}', '{{ user.camp1_code }} {{ user.get_full_name|escapejs }}')"
+               onclick="openPhotoLightbox('{{ user.profile_photo.url|escapejs }}', '{{ user.camp1_code|escapejs }} {{ user.get_full_name|escapejs }}')"
                class="rounded-circle border border-3 border-primary shadow-sm"
                style="width:128px;height:128px;object-fit:cover;cursor:zoom-in;"
                title="คลิกเพื่อดูรูปขนาดใหญ่ (ย่อ/ขยายได้)">

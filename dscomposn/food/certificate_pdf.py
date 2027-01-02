@@ -762,12 +762,19 @@ def parse_recipients_upload_with_meta(uploaded_file, default_type=CertificateRec
     รองรับการสลับลำดับคอลัมน์โดยตรวจจับจากชื่อหัวคอลัมน์
     คืนค่า (rows_list, errors_list, meta)
     """
+    max_upload_bytes = 10 * 1024 * 1024
+    max_upload_rows = 5000
     name = (getattr(uploaded_file, 'name', '') or '').lower()
+    fsize = getattr(uploaded_file, 'size', None)
+    if fsize is not None and fsize > max_upload_bytes:
+        return [], ['ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด 10 MB)'], {}
     if hasattr(uploaded_file, 'seek'):
         uploaded_file.seek(0)
     raw_rows = []
     if name.endswith('.csv'):
-        raw_bytes = uploaded_file.read()
+        raw_bytes = uploaded_file.read(max_upload_bytes + 1)
+        if isinstance(raw_bytes, (bytes, str)) and len(raw_bytes) > max_upload_bytes:
+            return [], ['ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด 10 MB)'], {}
         if isinstance(raw_bytes, bytes):
             text = None
             for enc in ('utf-8-sig', 'cp874', 'tis-620', 'utf-8'):
@@ -782,6 +789,8 @@ def parse_recipients_upload_with_meta(uploaded_file, default_type=CertificateRec
             text = str(raw_bytes)
         reader = csv.reader(io.StringIO(text))
         for idx, r in enumerate(reader, start=1):
+            if idx > max_upload_rows:
+                return [], [f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {max_upload_rows} แถว)'], {}
             cells = [str(c or '').strip() for c in r]
             if any(cells):
                 raw_rows.append((idx, cells))
@@ -790,6 +799,9 @@ def parse_recipients_upload_with_meta(uploaded_file, default_type=CertificateRec
             wb = load_workbook(uploaded_file, read_only=True, data_only=True)
             ws = wb.worksheets[0]
             for idx, r in enumerate(ws.iter_rows(values_only=True), start=1):
+                if idx > max_upload_rows:
+                    wb.close()
+                    return [], [f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {max_upload_rows} แถว)'], {}
                 cells = [
                     str(int(c)) if (isinstance(c, float) and c.is_integer()) else (str(c).strip() if c is not None else '')
                     for c in r

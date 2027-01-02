@@ -1261,12 +1261,19 @@ def _serialize_fruitbasket_table(table, game, viewer_user=None, viewer_participa
         visible_rounds_history = []
         for rh in rounds_history:
             my_round_pts = 0
-            for res in (rh.get('results') or []):
-                if res.get('participant_id') == viewer_participant.pk:
-                    my_round_pts = int(res.get('points', 0))
-                    break
+            baskets_list = rh.get('baskets') or []
+            if baskets_list:
+                for b in baskets_list:
+                    for pl in (b.get('players') or []):
+                        if pl.get('participant_id') == viewer_participant.pk:
+                            my_round_pts += int(pl.get('points_earned', 0) or 0)
+            else:
+                for res in (rh.get('results') or []):
+                    if res.get('participant_id') == viewer_participant.pk:
+                        my_round_pts = int(res.get('points', 0) or 0)
+                        break
             visible_rounds_history.append({
-                'round_number': rh.get('round_number'),
+                'round_number': rh.get('round') if rh.get('round') is not None else rh.get('round_number'),
                 'open_baskets': rh.get('open_baskets', []),
                 'my_points': my_round_pts,
             })

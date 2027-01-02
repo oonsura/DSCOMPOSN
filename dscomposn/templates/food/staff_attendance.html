@@ -319,7 +319,7 @@
     <form class="row g-2 align-items-end" method="get">
       <div class="col-md-2">
         <label class="form-label small fw-semibold mb-1">ปีการศึกษา</label>
-        <select class="form-select form-select-sm" name="year" onchange="if(this.form.date){this.form.date.disabled=true;} this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
+        <select class="form-select form-select-sm" name="year" aria-label="เลือกปีการศึกษา" onchange="if(this.form.date){this.form.date.disabled=true;} this.form.submit()" title="เลือกปีการศึกษาที่มีข้อมูล">
           {% for y in academic_year_choices %}
             <option value="{{ y }}" {% if y|stringformat:"s" == year|stringformat:"s" %}selected{% endif %}>ปี {{ y }}</option>
           {% endfor %}
@@ -328,7 +328,7 @@
       {% if training_dates %}
       <div class="col-md-4">
         <label class="form-label small fw-semibold mb-1">วันที่ปักหมุด / บันทึก</label>
-        <select class="form-select form-select-sm" name="date" onchange="this.form.submit()">
+        <select class="form-select form-select-sm" name="date" aria-label="เลือกวันที่ปักหมุด" onchange="this.form.submit()">
           {% for td in training_dates %}
           <option value="{{ td.date|date:'Y-m-d' }}" {% if td.date == date %}selected{% endif %}>
             {{ td.date|day_short_thai }} {{ td.date|date_thai }} · {{ td.get_event_type_display }}{% if td.event_type == 'exam' %} ({{ td.get_exam_period_display }}){% endif %}{% if td.is_future %} [ยังไม่ถึงวัน]{% endif %}{% if td.title %} ({{ td.title }}){% endif %}
@@ -344,7 +344,7 @@
       {% endif %}
       <div class="col-md-2">
         <label class="form-label small fw-semibold mb-1">ช่วงหมายเหตุ</label>
-        <select class="form-select form-select-sm" name="period" onchange="this.form.submit()">
+        <select class="form-select form-select-sm" name="period" aria-label="เลือกช่วงหมายเหตุ" onchange="this.form.submit()">
           {% for k, v in period_choices %}<option value="{{ k }}" {% if period == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
         </select>
       </div>

@@ -1367,13 +1367,31 @@
     if (!data || !data.slots || !data.slots.length) {
       copyPreviewBox.innerHTML = '<span class="text-muted">ยังไม่มีช่วงเวลาในวันต้นทางที่เลือก</span>';
     } else {
-      var html = '<div class="fw-semibold mb-1 text-success"><i class="bi bi-list-ul me-1"></i>ตัวอย่างช่วงเวลาที่จะคัดลอก (' + data.slots.length + ' ช่วง):</div><ul class="mb-0 ps-3">';
+      copyPreviewBox.innerHTML = '';
+      var headerDiv = document.createElement('div');
+      headerDiv.className = 'fw-semibold mb-1 text-success';
+      var iconEl = document.createElement('i');
+      iconEl.className = 'bi bi-list-ul me-1';
+      headerDiv.appendChild(iconEl);
+      headerDiv.appendChild(document.createTextNode('ตัวอย่างช่วงเวลาที่จะคัดลอก (' + data.slots.length + ' ช่วง):'));
+      var ulEl = document.createElement('ul');
+      ulEl.className = 'mb-0 ps-3';
       data.slots.forEach(function (s) {
-        var lecs = (s.lecturer_names && s.lecturer_names.length) ? ' — วิทยากร: ' + s.lecturer_names.join(', ') : '';
-        html += '<li><strong>' + s.time_range + '</strong> ' + (s.detail || '') + '<span class="text-muted">' + lecs + '</span></li>';
+        var liEl = document.createElement('li');
+        var strongEl = document.createElement('strong');
+        strongEl.textContent = s.time_range || '';
+        liEl.appendChild(strongEl);
+        liEl.appendChild(document.createTextNode(' ' + (s.detail || '')));
+        if (s.lecturer_names && s.lecturer_names.length) {
+          var mutedEl = document.createElement('span');
+          mutedEl.className = 'text-muted';
+          mutedEl.textContent = ' — วิทยากร: ' + s.lecturer_names.join(', ');
+          liEl.appendChild(mutedEl);
+        }
+        ulEl.appendChild(liEl);
       });
-      html += '</ul>';
-      copyPreviewBox.innerHTML = html;
+      copyPreviewBox.appendChild(headerDiv);
+      copyPreviewBox.appendChild(ulEl);
     }
     document.querySelectorAll('#copy-target-days-list .copy-target-item').forEach(function (row) {
       var isSame = (row.getAttribute('data-td-id') === String(srcId));

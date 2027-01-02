@@ -536,7 +536,7 @@ def auto_assign_room(
             plan_room=plan_room, status=ExamSeatAssignment.STATUS_ASSIGNED,
         ).delete()
 
-    plan = plan_room.plan
+    plan = ExamSeatingPlan.objects.select_for_update().get(pk=plan_room.plan_id)
     room = plan_room.room
 
     eligible_ids = {ex['user_id'] for ex in get_exam_examinees(plan.academic_year)}
@@ -651,6 +651,7 @@ def assign_single_seat(plan_room, seat, user, actor=None, overwrite_reserve=Fals
         raise SeatingError('ที่นั่งนี้ถูกปิดใช้งาน')
     if not user or not getattr(user, 'is_active', False):
         raise SeatingError('บัญชีผู้เข้าสอบนี้ถูกปิดใช้งาน')
+    ExamSeatingPlan.objects.select_for_update().get(pk=plan_room.plan_id)
     eligible_ids = {ex['user_id'] for ex in get_exam_examinees(plan_room.plan.academic_year)}
     if user.pk not in eligible_ids:
         raise SeatingError(f'{user.camp1_code} ไม่มีสิทธิ์สอบในปีการศึกษา {plan_room.plan.academic_year}')
@@ -711,8 +712,9 @@ def move_or_swap_seat(source_assignment, target_plan_room, target_seat, actor=No
     if source_assignment.plan_room_id == target_plan_room.pk and source_assignment.seat_id == target_seat.pk:
         return 'same'
 
+    ExamSeatingPlan.objects.select_for_update().get(pk=source_assignment.plan_id)
     actor_user = actor if getattr(actor, 'is_authenticated', False) else None
-    target_asgn = ExamSeatAssignment.objects.filter(
+    target_asgn = ExamSeatAssignment.objects.select_for_update().filter(
         plan_room=target_plan_room, seat=target_seat,
     ).select_related('user').first()
 

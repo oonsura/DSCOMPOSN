@@ -144,6 +144,12 @@ def login_view(request):
             else:
                 log_action(None, 'login_failed', target_model='User',
                            new_value={'username': uname_norm, 'mode': 'exam_code'}, request=request)
+                after_lock = check_login_lockout(uname_norm, client_ip)
+                if after_lock['locked']:
+                    messages.warning(
+                        request,
+                        f'กรอกข้อมูลไม่ถูกต้องเกินกำหนด ระบบระงับการเข้าสู่ระบบชั่วคราว {after_lock["remaining_minutes"]} นาที',
+                    )
         else:
             raw_username = request.POST.get('username', '')
             uname_norm = normalize_username(raw_username)
