@@ -691,13 +691,22 @@ def parse_date(value):
     return d
 
 
+MAX_IMPORT_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_IMPORT_ROWS = 10000
+
+
 def _load_sheet_rows(uploaded_file):
     fname = getattr(uploaded_file, 'name', '') or ''
+    fsize = getattr(uploaded_file, 'size', None)
+    if fsize is not None and fsize > MAX_IMPORT_UPLOAD_BYTES:
+        raise ValueError(f'ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด {MAX_IMPORT_UPLOAD_BYTES // (1024 * 1024)} MB)')
     if hasattr(uploaded_file, 'seek'):
         uploaded_file.seek(0)
     if fname.lower().endswith('.csv'):
         import csv
-        raw = uploaded_file.read()
+        raw = uploaded_file.read(MAX_IMPORT_UPLOAD_BYTES + 1)
+        if isinstance(raw, (bytes, str)) and len(raw) > MAX_IMPORT_UPLOAD_BYTES:
+            raise ValueError(f'ไฟล์มีขนาดใหญ่เกินกำหนด (สูงสุด {MAX_IMPORT_UPLOAD_BYTES // (1024 * 1024)} MB)')
         if isinstance(raw, bytes):
             for enc in ('utf-8-sig', 'utf-8', 'cp874', 'tis-620'):
                 try:
@@ -709,7 +718,11 @@ def _load_sheet_rows(uploaded_file):
                 text = raw.decode('utf-8', errors='replace')
         else:
             text = str(raw)
-        rows = [tuple(r) for r in csv.reader(text.splitlines())]
+        rows = []
+        for idx, r in enumerate(csv.reader(text.splitlines()), start=1):
+            if idx > MAX_IMPORT_ROWS:
+                raise ValueError(f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {MAX_IMPORT_ROWS} แถว)')
+            rows.append(tuple(r))
         if not rows:
             raise ValueError('ไฟล์ว่างเปล่า')
         return rows
@@ -717,9 +730,15 @@ def _load_sheet_rows(uploaded_file):
         wb = load_workbook(uploaded_file, read_only=True, data_only=True)
     except Exception:
         raise ValueError('ไม่สามารถอ่านไฟล์ได้ กรุณาใช้ไฟล์ Excel (.xlsx) หรือ CSV (.csv)')
-    ws = wb.worksheets[0]
-    rows = list(ws.iter_rows(values_only=True))
-    wb.close()
+    try:
+        ws = wb.worksheets[0]
+        rows = []
+        for idx, r in enumerate(ws.iter_rows(values_only=True), start=1):
+            if idx > MAX_IMPORT_ROWS:
+                raise ValueError(f'ไฟล์มีจำนวนแถวเกินกำหนด (สูงสุด {MAX_IMPORT_ROWS} แถว)')
+            rows.append(tuple(r))
+    finally:
+        wb.close()
     if not rows:
         raise ValueError('ไฟล์ว่างเปล่า')
     return rows

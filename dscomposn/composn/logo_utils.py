@@ -63,7 +63,7 @@ def _is_monochrome_black_on_white(rgba_img):
     if sum(1 for r, g, b in corners if r >= 230 and g >= 230 and b >= 230) < 3:
         return False
 
-    data = list(rgba_img.getdata())
+    data = list(getattr(rgba_img, 'get_flattened_data', rgba_img.getdata)())
     total = len(data)
     step = max(1, total // 4000)
     sampled = data[::step]
@@ -81,7 +81,7 @@ def _is_monochrome_black_on_white(rgba_img):
 def _monochrome_luminance_to_alpha(rgba_img):
     """แปลงภาพขาว-ดำเป็นสีดำโปร่งใสตามค่าความสว่าง (luminance-to-alpha)"""
     new_pixels = []
-    for r, g, b, a in rgba_img.getdata():
+    for r, g, b, a in getattr(rgba_img, 'get_flattened_data', rgba_img.getdata)():
         if a == 0:
             new_pixels.append((0, 0, 0, 0))
             continue

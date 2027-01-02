@@ -1011,8 +1011,12 @@ def users(request):
 
     if not is_non_member_role and rights_eligible in ('eligible', 'ineligible'):
         want_eligible = (rights_eligible == 'eligible')
+        scan_qs = base_qs.only(
+            'id', 'is_active', 'academic_year', 'camp1_code', 'camp2_code', 'current_level',
+            'year_plus_1', 'year_plus_2', 'year_plus_3', 'year_plus_4', 'year_plus_5',
+        )
         matched_pks = [
-            u.pk for u in base_qs
+            u.pk for u in scan_qs
             if _is_student_rights_eligible(
                 u, cur_year, setting.max_rights, confirmed_in_year_ids=used_ids_for_rights_filter,
             ) == want_eligible

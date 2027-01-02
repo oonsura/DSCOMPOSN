@@ -818,12 +818,25 @@ def staff_scores(request):
 
             preview_res['file_name'] = getattr(excel_file, 'name', '')
             preview_res['main_label'] = f'{selected_main.main_no}. {selected_main.name}'
-            request.session['score_import_preview'] = {
+            import secrets
+            from django.core.cache import cache as _preview_cache
+            old_tok = request.session.pop('score_import_preview_token', None)
+            if old_tok:
+                _preview_cache.delete(f'dscomposn:score_preview:{request.user.pk}:{old_tok}')
+            request.session.pop('score_import_preview', None)
+            payload = {
                 'main_id': selected_main.pk,
                 'exam_no': exam_no,
                 'year': year,
                 'data': preview_res,
             }
+            tok = secrets.token_urlsafe(12)
+            ck = f'dscomposn:score_preview:{request.user.pk}:{tok}'
+            _preview_cache.set(ck, payload, 3600)
+            if _preview_cache.get(ck) is not None:
+                request.session['score_import_preview_token'] = tok
+            else:
+                request.session['score_import_preview'] = payload
             if preview_res.get('has_problems'):
                 msg = f'ตรวจสอบไฟล์ "{preview_res["file_name"]}" สำหรับหัวข้อ "{preview_res["main_label"]}": ' \
                       f'พร้อมนำเข้า {preview_res["valid_count"]} คน, พบปัญหา {preview_res["invalid_count"]} คน'
@@ -838,13 +851,20 @@ def staff_scores(request):
 
         # ยืนยันนำเข้าคะแนนหลังตรวจสอบ Preview
         if action == 'confirm_import_excel':
-            pdata = request.session.get('score_import_preview')
+            from django.core.cache import cache as _preview_cache
+            tok = request.session.get('score_import_preview_token')
+            pdata = _preview_cache.get(f'dscomposn:score_preview:{request.user.pk}:{tok}') if tok else None
+            if pdata is None:
+                pdata = request.session.get('score_import_preview')
             if not pdata or not pdata.get('data'):
                 messages.error(request, 'ไม่พบข้อมูล Preview หรือหมดอายุ กรุณาอัปโหลดไฟล์ใหม่อีกครั้ง')
                 return redirect(_scores_url())
             if str(pdata.get('main_id')) != str(selected_main.pk) or pdata.get('exam_no') != exam_no:
                 messages.error(request, 'ข้อมูล Preview ไม่ตรงกับหัวข้อคะแนน/ครั้งที่สอบที่เลือก กรุณาอัปโหลดไฟล์ใหม่อีกครั้ง')
                 return redirect(_scores_url())
+            if tok:
+                _preview_cache.delete(f'dscomposn:score_preview:{request.user.pk}:{tok}')
+            request.session.pop('score_import_preview_token', None)
             request.session.pop('score_import_preview', None)
 
             override_users = {
@@ -867,6 +887,10 @@ def staff_scores(request):
 
         # ยกเลิก Preview
         if action == 'cancel_import_preview':
+            from django.core.cache import cache as _preview_cache
+            tok = request.session.pop('score_import_preview_token', None)
+            if tok:
+                _preview_cache.delete(f'dscomposn:score_preview:{request.user.pk}:{tok}')
             request.session.pop('score_import_preview', None)
             return redirect(_scores_url())
 
@@ -1151,7 +1175,11 @@ def staff_scores(request):
     # แสดง Preview ที่ยังค้างอยู่เสมอ (แม้ออกไปหน้าอื่นแล้วกลับมา) จนกว่าจะกดยืนยันหรือยกเลิก
     score_import_preview = None
     pending_import = None
-    pdata = request.session.get('score_import_preview')
+    from django.core.cache import cache as _preview_cache
+    tok = request.session.get('score_import_preview_token')
+    pdata = _preview_cache.get(f'dscomposn:score_preview:{request.user.pk}:{tok}') if tok else None
+    if pdata is None:
+        pdata = request.session.get('score_import_preview')
     if pdata and pdata.get('data') and selected_main:
         if str(pdata.get('main_id')) == str(selected_main.pk) and pdata.get('exam_no') == exam_no:
             score_import_preview = pdata.get('data')
